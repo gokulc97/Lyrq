@@ -36,6 +36,12 @@ export const VISUAL_EFFECT_OPTIONS: readonly VisualEffectPresetOption[] = [
     desc: 'A stable, harmonized two-colour cinematic palette.',
     badge: 'RANDOM',
   },
+  {
+    id: 'solid_color',
+    label: 'Solid Color',
+    desc: 'Uses your Primary color as background and Secondary color for lyrics text.',
+    badge: 'SOLID',
+  },
 ];
 
 const VALID_VISUAL_EFFECTS = new Set<string>(VISUAL_EFFECT_OPTIONS.map(option => option.id));

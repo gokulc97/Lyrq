@@ -47,6 +47,7 @@ interface AnimatedLyricLineProps {
   docLanguage?: string;
   customFonts: CustomFontEntry[];
   isLightTheme: boolean;
+  solidThemeTextColor: string | null;
   mutedColor: string;
   accentColor: string;
   basePositionMs: number;
@@ -72,6 +73,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   docLanguage,
   customFonts,
   isLightTheme,
+  solidThemeTextColor,
   mutedColor,
   accentColor,
   basePositionMs,
@@ -104,6 +106,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
     displayMode,
     isLightTheme,
     enableGlow,
+    solidThemeTextColor ? {enabled: true, textColor: solidThemeTextColor} : undefined,
   );
   const brightLineColor = resolvedColors.activeColor;
   const pastLineColor = resolvedColors.completedColor;
@@ -241,6 +244,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     prev.presentation !== next.presentation ||
     prev.styleSettings !== next.styleSettings ||
     prev.isLightTheme !== next.isLightTheme ||
+    prev.solidThemeTextColor !== next.solidThemeTextColor ||
     prev.accentColor !== next.accentColor
   ) {
     return false;
@@ -307,6 +311,8 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
   const session = useMusicStore(s => s.session);
   const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const customFonts = useSettingsStore(s => s.customFonts);
+  const visualEffectType = useSettingsStore(s => s.visualEffects.effectType);
+  const solidThemeTextColor = visualEffectType === 'solid_color' ? theme.textPrimary : null;
   const usesNativeProgressive =
     useNativeKaraoke && (displayMode === 'syllable' || displayMode === 'word');
   const lastPositionMs = useLyricsStore(s =>
@@ -471,6 +477,7 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
           docLanguage={activeDoc.language}
           customFonts={customFonts}
           isLightTheme={isLightTheme}
+          solidThemeTextColor={solidThemeTextColor}
           mutedColor={theme.textMuted}
           accentColor={theme.accent}
           basePositionMs={basePositionMs}

@@ -68,17 +68,37 @@ export function withColorAlpha(color: string, alpha: number): string {
   return color;
 }
 
+export interface SolidThemeOverride {
+  enabled: boolean;
+  textColor: string;
+}
+
 /**
  * Resolves cumulative active highlight color, completed (past-line) color,
  * upcoming dimmed color, and glow color strictly for the current displayMode
- * and theme brightness.
+ * and theme brightness (or Solid Color theme-pair override when active).
  */
 export function resolveLyricsColorsForMode(
   styleSettings: LyricsStyleSettings,
   displayMode: LyricsDisplayMode,
   isLightTheme: boolean,
   enableGlow: boolean,
+  solidThemeOverride?: SolidThemeOverride,
 ): ResolvedLyricsColors {
+  if (solidThemeOverride?.enabled) {
+    const solidText = solidThemeOverride.textColor;
+    const glowAlpha = isLightTheme ? 0.22 : 0.65;
+    const zeroGlow = isLightTheme ? 'rgba(15, 23, 42, 0.0)' : 'rgba(255, 255, 255, 0.0)';
+    return {
+      activeColor: solidText,
+      completedColor: withColorAlpha(solidText, 0.56),
+      upcomingColor: withColorAlpha(solidText, 0.34),
+      glowColor: enableGlow ? withColorAlpha(solidText, glowAlpha) : zeroGlow,
+      selectedActiveSwatch: solidText,
+      selectedCompletedSwatch: DEFAULT_COMPLETED_COLOR_TOKEN,
+    };
+  }
+
   const defaultActive = isLightTheme ? '#0F172A' : '#FFFFFF';
   const defaultCompleted = isLightTheme
     ? 'rgba(15, 23, 42, 0.44)'

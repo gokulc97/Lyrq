@@ -1682,8 +1682,17 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     );
 
     const resolvedColors = useMemo(
-      () => resolveLyricsColorsForMode(styleSettings, displayMode, isLightTheme, true),
-      [styleSettings, displayMode, isLightTheme],
+      () =>
+        resolveLyricsColorsForMode(
+          styleSettings,
+          displayMode,
+          isLightTheme,
+          true,
+          effectsType === 'solid_color'
+            ? {enabled: true, textColor: theme.textPrimary}
+            : undefined,
+        ),
+      [styleSettings, displayMode, isLightTheme, effectsType, theme.textPrimary],
     );
 
     const fontSize = compact

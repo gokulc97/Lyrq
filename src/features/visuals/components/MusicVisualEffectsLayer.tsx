@@ -9,6 +9,7 @@ import Animated, {
 import Svg, {Defs, LinearGradient, Path, RadialGradient, Rect, Stop} from 'react-native-svg';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useTheme} from '@/core/theme/ThemeContext';
 import {VisualEffectType} from '@/core/types';
 import {CinematicRenderPalette, resolveCinematicPalette} from '../utils/backgroundPalette';
 import {normalizeVisualEffectType} from '../utils/lyricsEnergy';
@@ -26,6 +27,7 @@ interface LayerSnapshot {
   key: string;
   effectType: VisualEffectType;
   palette: CinematicRenderPalette;
+  solidBackgroundColor: string;
   grainIntensity: number;
   transitionDurationMs: number;
 }
@@ -43,6 +45,7 @@ export const MusicVisualEffectsLayer: React.FC<MusicVisualEffectsLayerProps> = (
   forceEnable = false,
 }) => {
   const uid = useId().replace(/[^a-zA-Z0-9_]/g, '_');
+  const theme = useTheme();
   const effects = useSettingsStore(s => s.visualEffects);
   const artworkUri = useMusicStore(s => s.session?.artworkUri);
   const artworkPrimary = useMusicStore(s => s.session?.artworkPrimaryColor);
@@ -71,17 +74,20 @@ export const MusicVisualEffectsLayer: React.FC<MusicVisualEffectsLayerProps> = (
       artworkIdentity,
     );
     const grainIntensity =
-      effectType === 'none' ? 0 : Math.min(0.12, Math.max(0, effects.grainIntensity));
+      effectType === 'none' || effectType === 'solid_color'
+        ? 0
+        : Math.min(0.12, Math.max(0, effects.grainIntensity));
     return {
       key: [
         effectType,
-        palette.key,
+        effectType === 'solid_color' ? theme.background : palette.key,
         palette.primary,
         palette.secondary,
         String(grainIntensity),
       ].join(':'),
       effectType,
       palette,
+      solidBackgroundColor: theme.background,
       grainIntensity,
       transitionDurationMs: Math.min(1400, Math.max(240, effects.transitionDurationMs)),
     };
@@ -93,6 +99,7 @@ export const MusicVisualEffectsLayer: React.FC<MusicVisualEffectsLayerProps> = (
     effects.grainIntensity,
     effects.randomPalette,
     effects.transitionDurationMs,
+    theme.background,
   ]);
 
   const [renderedTarget, setRenderedTarget] = useState<LayerSnapshot>(target);
@@ -188,6 +195,14 @@ const AtmosphericGradient = React.memo<AtmosphericGradientProps>(
 
     // None deliberately produces no SVG child. Its parent View is exactly #000000.
     if (snapshot.effectType === 'none') return null;
+
+    if (snapshot.effectType === 'solid_color') {
+      return (
+        <View
+          style={[StyleSheet.absoluteFill, {backgroundColor: snapshot.solidBackgroundColor}]}
+        />
+      );
+    }
 
     const intensity = variant === 'ambient' ? 0.72 : variant === 'card' ? 0.82 : 1;
     const {palette} = snapshot;

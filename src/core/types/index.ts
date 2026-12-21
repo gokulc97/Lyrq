@@ -73,7 +73,8 @@ export type VisualEffectType =
   | 'none'
   | 'reference_gradient'
   | 'album_art_generated'
-  | 'random';
+  | 'random'
+  | 'solid_color';
 
 export interface GeneratedBackgroundPalette {
   id: string;

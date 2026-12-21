@@ -56,6 +56,8 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const visualEffectTypeRaw = useSettingsStore(s => s.visualEffects.effectType);
+  const homeControlsAutoHide = useSettingsStore(s => s.homeControlsAutoHide);
+  const homeControlsAutoHideMs = useSettingsStore(s => s.homeControlsAutoHideMs);
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
   const regenerateRandomBackground = useSettingsStore(s => s.regenerateRandomBackground);
@@ -87,17 +89,19 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
     }
   }, []);
 
+  const hideDelayMs = homeControlsAutoHideMs || CONTROLS_HIDE_DELAY_MS;
+
   const scheduleHide = useCallback(() => {
     clearHideTimer();
-    if (menuOpenRef.current) return;
+    if (!homeControlsAutoHide || menuOpenRef.current) return;
     hideTimerRef.current = setTimeout(() => {
       if (!menuOpenRef.current) {
         controlsVisibleRef.current = false;
         setControlsVisible(false);
       }
       hideTimerRef.current = null;
-    }, CONTROLS_HIDE_DELAY_MS);
-  }, [clearHideTimer]);
+    }, hideDelayMs);
+  }, [clearHideTimer, hideDelayMs, homeControlsAutoHide]);
 
   const handleUserInteraction = useCallback(
     (throttled = false) => {

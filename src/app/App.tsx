@@ -38,6 +38,7 @@ const AppRuntimeBridge: React.FC<{children: React.ReactNode}> = ({children}) => 
   return (
     <>
       <StatusBar
+        hidden
         translucent
         backgroundColor="transparent"
         barStyle={theme.isLight ? 'dark-content' : 'light-content'}

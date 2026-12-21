@@ -189,6 +189,7 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
   const session = useMusicStore(s => s.session);
   const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const customFonts = useSettingsStore(s => s.customFonts);
+  const visualEffectType = useSettingsStore(s => s.visualEffects.effectType);
   const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
 
   const [boundaryTick, setBoundaryTick] = useState(0);
@@ -362,6 +363,7 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
     'syllable',
     isLightTheme,
     true,
+    visualEffectType === 'solid_color' ? {enabled: true, textColor: theme.textPrimary} : undefined,
   );
 
   const basePositionMs = session

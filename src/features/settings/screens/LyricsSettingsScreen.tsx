@@ -30,6 +30,8 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
   const autoLyricsSearch = useSettingsStore(s => s.autoLyricsSearch);
   const foregroundServiceEnabled = useSettingsStore(s => s.foregroundServiceEnabled);
   const preferredSyncMode = useSettingsStore(s => s.preferredSyncMode);
+  const homeControlsAutoHide = useSettingsStore(s => s.homeControlsAutoHide);
+  const homeControlsAutoHideMs = useSettingsStore(s => s.homeControlsAutoHideMs);
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateSurfaces = useSettingsStore(s => s.updateSurfaces);
   const updateWidgetSurface = useSettingsStore(s => s.updateWidgetSurface);
@@ -163,6 +165,63 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
         </View>
       </View>
 
+      <Text style={[styles.section, {color: theme.textMuted}]}>
+        HOME PAGE CONTROLS AUTO-HIDE
+      </Text>
+      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+        <View style={styles.toggleRow}>
+          <View style={{flex: 1, paddingRight: 10}}>
+            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+              Auto-Hide Clickable Icons
+            </Text>
+            <Text style={{color: theme.textSecondary, fontSize: 11}}>
+              Hides Play/Pause, Next, Previous, Settings & Expand icons; tap screen to reveal
+            </Text>
+          </View>
+          <Switch
+            testID="home-controls-autohide-toggle"
+            value={homeControlsAutoHide}
+            onValueChange={v => updateSettings({homeControlsAutoHide: v})}
+          />
+        </View>
+
+        {homeControlsAutoHide ? (
+          <View style={styles.delayBlock}>
+            <Text style={{color: theme.textPrimary, fontWeight: '700', fontSize: 13}}>
+              Hide Icons After: {Math.round(homeControlsAutoHideMs / 1000)}s
+            </Text>
+            <View style={styles.delayRow}>
+              {[2000, 3000, 5000, 8000, 10000].map(ms => {
+                const selected = homeControlsAutoHideMs === ms;
+                const sec = ms / 1000;
+                return (
+                  <Pressable
+                    key={ms}
+                    testID={`home-controls-delay-${sec}s`}
+                    onPress={() => updateSettings({homeControlsAutoHideMs: ms})}
+                    style={[
+                      styles.delayChip,
+                      {
+                        backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                        borderColor: selected ? theme.accent : theme.cardBorder,
+                      },
+                    ]}>
+                    <Text
+                      style={{
+                        color: selected ? theme.onAccent : theme.textPrimary,
+                        fontSize: 12,
+                        fontWeight: '800',
+                      }}>
+                      {sec}s
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+      </View>
+
       <Text style={[styles.section, {color: theme.textMuted}]}>SEARCH, SYNC & STUDIO</Text>
 
       <NavRow
@@ -254,6 +313,14 @@ const styles = StyleSheet.create({
   iconBox: {width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14, marginTop: 4},
   toggleRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+  delayBlock: {gap: 8},
+  delayRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  delayChip: {
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
   navRow: {
     borderWidth: 1,
     borderRadius: radii.md,

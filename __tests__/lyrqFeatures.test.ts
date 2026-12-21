@@ -1,16 +1,42 @@
+jest.mock('react-native-reanimated', () => {
+  const React = require('react');
+  const {View} = require('react-native');
+  return {
+    __esModule: true,
+    default: {
+      View: ({children, ...rest}: any) => React.createElement(View, rest, children),
+    },
+    useAnimatedStyle: (fn: () => any) => fn(),
+    useSharedValue: (val: any) => ({value: val}),
+    withTiming: (val: any) => val,
+    withRepeat: (val: any) => val,
+    Easing: {
+      inOut: (fn: any) => fn,
+      sin: (x: number) => x,
+      quad: (x: number) => x,
+      cubic: (x: number) => x,
+    },
+  };
+});
+
 import React from 'react';
 import {Pressable} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
+import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {DEFAULT_COLOR_PAIRS} from '@/core/constants/colorPairs';
+import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
 import {createThemeFromColorPair} from '@/core/theme/themes';
+import {ThemeProvider} from '@/core/theme/ThemeContext';
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {
   lyricsDiscoveryEngine,
   resolveEffectiveDisplayMode,
 } from '@/features/lyrics/engine/lyricsDiscoveryEngine';
+import {HomeLyricsScreen} from '@/features/lyrics/screens/HomeLyricsScreen';
 import {lyricsHistoryService} from '@/features/lyrics/services/lyricsHistoryService';
+import {resolveLyricsColorsForMode} from '@/features/lyrics/synchronization/lyricsColorResolver';
 import {
   getAllFontOptions,
   resolveAppFontFamily,
@@ -18,6 +44,7 @@ import {
 } from '@/features/lyrics/synchronization/lyricsFontResolver';
 import {ColorSettingsScreen} from '@/features/settings/screens/ColorSettingsScreen';
 import {FontSettingsScreen} from '@/features/settings/screens/FontSettingsScreen';
+import {LyricsSettingsScreen} from '@/features/settings/screens/LyricsSettingsScreen';
 import {SurfaceCustomizationScreen} from '@/features/settings/screens/SurfaceCustomizationScreen';
 
 describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () => {
@@ -243,6 +270,141 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(useSettingsStore.getState().surfaces.lockscreen.backgroundMode).toBe('transparent');
     } finally {
       if (tree) act(() => tree!.unmount());
+    }
+  });
+
+  it('supports Solid Color lyrics background using Primary bg & Secondary text, Home tap-to-reveal auto-hide, and Player/Expand navigation', () => {
+    jest.useFakeTimers();
+    const pair = DEFAULT_COLOR_PAIRS[1]!; // Midnight Ice: primary #081426, secondary #67E8F9
+    const theme = createThemeFromColorPair(pair, false);
+    const solidColors = resolveLyricsColorsForMode(DEFAULT_LYRICS_STYLE, 'word', theme.isLight, true, {
+      enabled: true,
+      textColor: theme.textPrimary,
+    });
+    expect(solidColors.activeColor).toBe(pair.secondary);
+
+    const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
+    const mockHomeRoute = {key: 'HomeLyrics', name: 'HomeLyrics'} as any;
+    const mockSettingsRoute = {key: 'LyricsSettings', name: 'LyricsSettings'} as any;
+
+    useSettingsStore.getState().selectColorPair(pair.id);
+    useSettingsStore.getState().updateVisualEffects({effectType: 'solid_color', enabled: true});
+    useSettingsStore.getState().updateSettings({
+      homeControlsAutoHide: true,
+      homeControlsAutoHideMs: 3000,
+    });
+    useMusicStore.getState().setSession({
+      sessionId: 's-home-1',
+      packageName: 'com.spotify.music',
+      appName: 'Spotify',
+      title: 'Toxic',
+      artist: 'Britney Spears',
+      album: 'In the Zone',
+      artworkUri: null,
+      artworkPrimaryColor: null,
+      artworkSecondaryColor: null,
+      artworkAccentColor: null,
+      durationMs: 199_000,
+      positionMs: 74_000,
+      isPlaying: true,
+      playbackState: 'playing',
+      playbackSpeed: 1,
+      canPlay: true,
+      canPause: true,
+      canSkipNext: true,
+      canSkipPrevious: true,
+      canSeek: true,
+      updatedAt: Date.now(),
+    });
+
+    let homeTree: renderer.ReactTestRenderer | null = null;
+    let settingsTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        homeTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(HomeLyricsScreen, {navigation: mockNav, route: mockHomeRoute}),
+          ),
+        );
+      });
+
+      expect(homeTree!.root.findByProps({testID: 'music-effects-card-solid_color'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-player-title'}).props.children).toBe('Toxic');
+      expect(homeTree!.root.findByProps({testID: 'home-player-artist-album'}).props.children).toBe(
+        'Britney Spears · In the Zone',
+      );
+      expect(homeTree!.root.findByProps({testID: 'home-player-time-elapsed'})).toBeTruthy();
+
+      // Initially controls are hidden until screen tap
+      expect(
+        homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
+      ).toBe('none');
+      expect(
+        homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
+      ).toBe('none');
+
+      // Tap screen (lyrics area) -> shows icons on BOTH player card & lyrics side for 3s
+      act(() => {
+        homeTree!.root
+          .findByProps({testID: 'home-lyrics-tap-area'})
+          .props.onStartShouldSetResponderCapture();
+      });
+      expect(
+        homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
+      ).toBe('auto');
+      expect(
+        homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
+      ).toBe('auto');
+
+      // Auto-hides after 3000ms
+      act(() => {
+        jest.advanceTimersByTime(3100);
+      });
+      expect(
+        homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
+      ).toBe('none');
+      expect(
+        homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
+      ).toBe('none');
+
+      // Clicking Player Card opens dedicated FullScreenMusicPlayer; Expand icon opens FullScreenLyrics
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-player-card'}).props.onPress();
+      });
+      expect(mockNav.navigate).toHaveBeenCalledWith('FullScreenMusicPlayer');
+
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress();
+      });
+      expect(mockNav.navigate).toHaveBeenCalledWith('FullScreenLyrics');
+
+      // Settings allows customizing auto-hide delay and toggle
+      act(() => {
+        settingsTree = renderer.create(
+          React.createElement(LyricsSettingsScreen, {
+            navigation: mockNav,
+            route: mockSettingsRoute,
+          }),
+        );
+      });
+      act(() => {
+        settingsTree!.root.findByProps({testID: 'home-controls-delay-5s'}).props.onPress();
+      });
+      expect(useSettingsStore.getState().homeControlsAutoHideMs).toBe(5000);
+    } finally {
+      if (homeTree) act(() => homeTree!.unmount());
+      if (settingsTree) act(() => settingsTree!.unmount());
+      useSettingsStore.getState().selectColorPair(DEFAULT_COLOR_PAIRS[0]!.id);
+      useSettingsStore
+        .getState()
+        .updateVisualEffects({effectType: 'reference_gradient', enabled: true});
+      useSettingsStore.getState().updateSettings({
+        homeControlsAutoHide: true,
+        homeControlsAutoHideMs: 3000,
+      });
+      jest.useRealTimers();
     }
   });
 });

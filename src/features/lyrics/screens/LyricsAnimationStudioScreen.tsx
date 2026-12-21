@@ -105,6 +105,9 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
     displayMode,
     theme.mode === 'light',
     true,
+    activeEffectType === 'solid_color'
+      ? {enabled: true, textColor: theme.textPrimary}
+      : undefined,
   );
 
   const updateCurrentModeColor = (patch: {activeColor?: string; completedColor?: string}) => {
@@ -332,19 +335,33 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           forceEnable
         />
         <View style={styles.effectPreviewOverlay}>
-          <Text style={{color: theme.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.1}}>
+          <Text
+            style={{
+              color: activeEffectType === 'solid_color' ? theme.textPrimary : theme.accent,
+              fontSize: 10,
+              fontWeight: '900',
+              letterSpacing: 1.1,
+            }}>
             LIVE PREVIEW · {activeEffectOption.badge}
           </Text>
           <Text
             style={{
-              color: '#FFFFFF',
+              color: activeEffectType === 'solid_color' ? theme.textPrimary : '#FFFFFF',
               fontSize: 18,
               fontFamily: previewFont,
               textAlign: 'center',
             }}>
             Under the moonlight
           </Text>
-          <Text style={{color: 'rgba(255,255,255,0.65)', fontSize: 11, textAlign: 'center'}}>
+          <Text
+            style={{
+              color:
+                activeEffectType === 'solid_color'
+                  ? theme.textSecondary
+                  : 'rgba(255,255,255,0.65)',
+              fontSize: 11,
+              textAlign: 'center',
+            }}>
             {activeEffectOption.desc}
           </Text>
         </View>
@@ -377,7 +394,13 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
                   previewEffectType={ef.id}
                   forceEnable
                 />
-                <Text style={styles.thumbnailSample}>Aa</Text>
+                <Text
+                  style={[
+                    styles.thumbnailSample,
+                    ef.id === 'solid_color' ? {color: theme.textPrimary} : null,
+                  ]}>
+                  Aa
+                </Text>
               </View>
               <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
                 {ef.label}

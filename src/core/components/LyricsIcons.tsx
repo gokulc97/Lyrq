@@ -242,3 +242,77 @@ export const PlayTriangleIcon: React.FC<IconProps> = ({size = 13, color = '#FFFF
     </Svg>
   );
 };
+
+export const PauseBarsIcon: React.FC<IconProps> = ({size = 24, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={6} y={5} width={4.2} height={14} rx={1.6} fill={color} />
+      <Rect x={13.8} y={5} width={4.2} height={14} rx={1.6} fill={color} />
+    </Svg>
+  );
+};
+
+export const PreviousTrackIcon: React.FC<IconProps> = ({size = 22, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M11.6 6.2C11.6 5.4 10.7 4.9 10.0 5.4L3.4 11.2C2.9 11.6 2.9 12.4 3.4 12.8L10.0 18.6C10.7 19.1 11.6 18.6 11.6 17.8V6.2Z"
+        fill={color}
+      />
+      <Path
+        d="M20.4 6.2C20.4 5.4 19.5 4.9 18.8 5.4L12.2 11.2C11.7 11.6 11.7 12.4 12.2 12.8L18.8 18.6C19.5 19.1 20.4 18.6 20.4 17.8V6.2Z"
+        fill={color}
+      />
+    </Svg>
+  );
+};
+
+export const NextTrackIcon: React.FC<IconProps> = ({size = 22, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3.6 6.2C3.6 5.4 4.5 4.9 5.2 5.4L11.8 11.2C12.3 11.6 12.3 12.4 11.8 12.8L5.2 18.6C4.5 19.1 3.6 18.6 3.6 17.8V6.2Z"
+        fill={color}
+      />
+      <Path
+        d="M12.4 6.2C12.4 5.4 13.3 4.9 14.0 5.4L20.6 11.2C21.1 11.6 21.1 12.4 20.6 12.8L14.0 18.6C13.3 19.1 12.4 18.6 12.4 17.8V6.2Z"
+        fill={color}
+      />
+    </Svg>
+  );
+};
+
+export const QuoteBubbleIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4.5 6.5C4.5 5.1 5.6 4 7 4H17C18.4 4 19.5 5.1 19.5 6.5V14.5C19.5 15.9 18.4 17 17 17H10.5L6.5 20.5V17H7C5.6 17 4.5 15.9 4.5 14.5V6.5Z"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M9.5 9.5H10.5V11.2C10.5 12 9.9 12.5 9.2 12.5M13.5 9.5H14.5V11.2C14.5 12 13.9 12.5 13.2 12.5"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+};
+
+export const PlaylistIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={5.5} cy={7} r={1.2} fill={color} />
+      <Circle cx={5.5} cy={12} r={1.2} fill={color} />
+      <Circle cx={5.5} cy={17} r={1.2} fill={color} />
+      <Path
+        d="M9.5 7H19.5M9.5 12H19.5M9.5 17H19.5"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+};

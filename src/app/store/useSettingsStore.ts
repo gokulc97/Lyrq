@@ -48,6 +48,8 @@ interface PersistedSettings {
   autoConvertToPhoneme: boolean;
   lyricsSyncOffsetMs: number;
   showAudioOutputIndicator: boolean;
+  homeControlsAutoHide: boolean;
+  homeControlsAutoHideMs: number;
 
   colorPairs: ColorPair[];
   selectedColorPairId: string;
@@ -122,6 +124,11 @@ const initialPersisted: PersistedSettings = {
   autoConvertToPhoneme: rawInitial.autoConvertToPhoneme ?? true,
   lyricsSyncOffsetMs: rawInitial.lyricsSyncOffsetMs ?? 0,
   showAudioOutputIndicator: rawInitial.showAudioOutputIndicator ?? true,
+  homeControlsAutoHide: rawInitial.homeControlsAutoHide ?? true,
+  homeControlsAutoHideMs:
+    typeof rawInitial.homeControlsAutoHideMs === 'number'
+      ? Math.min(15_000, Math.max(1_500, Math.round(rawInitial.homeControlsAutoHideMs)))
+      : 3_000,
   colorPairs: initialColorPairs,
   selectedColorPairId: rawInitial.selectedColorPairId ?? initialColorPairs[0]!.id,
   swapColors: rawInitial.swapColors ?? false,
@@ -170,6 +177,8 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     autoConvertToPhoneme: s.autoConvertToPhoneme,
     lyricsSyncOffsetMs: s.lyricsSyncOffsetMs,
     showAudioOutputIndicator: s.showAudioOutputIndicator,
+    homeControlsAutoHide: s.homeControlsAutoHide,
+    homeControlsAutoHideMs: s.homeControlsAutoHideMs,
     colorPairs: s.colorPairs,
     selectedColorPairId: s.selectedColorPairId,
     swapColors: s.swapColors,

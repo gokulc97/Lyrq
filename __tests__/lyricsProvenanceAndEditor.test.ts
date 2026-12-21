@@ -855,13 +855,14 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     }
   });
 
-  it('uses only the four cinematic lyric backgrounds across settings and lyric surfaces', () => {
+  it('uses the five lyric backgrounds including Solid Color across settings and lyric surfaces', () => {
     const labels = VISUAL_EFFECT_OPTIONS.map(o => o.label);
     expect(labels).toEqual([
       'None',
       'Reference Gradient',
       'Album Art Generated',
       'Random',
+      'Solid Color',
     ]);
     expect(labels).not.toContain('Aurora');
     expect(labels).not.toContain('Fluid Gradient Flow');
@@ -877,8 +878,9 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     expect(normalizeVisualEffectType('moving_grid')).toBe('reference_gradient');
     expect(normalizeVisualEffectType('not-a-background')).toBe('reference_gradient');
     expect(normalizeVisualEffectType('none')).toBe('none');
+    expect(normalizeVisualEffectType('solid_color')).toBe('solid_color');
 
-    // LyricsAnimationStudio exposes only the shared four-mode background selection and previews the chosen treatment.
+    // LyricsAnimationStudio exposes the shared background selection including Solid Color.
     let studioBgTree: renderer.ReactTestRenderer | null = null;
     try {
       act(() => {
@@ -890,6 +892,7 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
       expect(studioTexts()).toContain('Reference Gradient');
       expect(studioTexts()).toContain('Album Art Generated');
       expect(studioTexts()).toContain('Random');
+      expect(studioTexts()).toContain('Solid Color');
       expect(studioTexts()).not.toContain('Aurora');
       expect(studioTexts()).not.toContain('Moving Grid Lines');
       expect(studioTexts()).not.toContain('Fluid Gradient Flow');
