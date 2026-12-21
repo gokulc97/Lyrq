@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Image,
   Pressable,
@@ -8,7 +8,6 @@ import {
   View,
 } from 'react-native';
 import Animated, {useAnimatedStyle, withTiming} from 'react-native-reanimated';
-import Svg, {Defs, LinearGradient, RadialGradient, Rect, Stop} from 'react-native-svg';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -27,7 +26,7 @@ import {
   SettingsIcon,
 } from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
-import {blendHexColors, hexWithAlpha} from '@/core/theme/themes';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
@@ -49,45 +48,42 @@ import {mockBridge} from '@/native/android/LyrqNative';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HomeLyrics'>;
 
-const WAVEFORM_BARS = [
-  0.34, 0.56, 0.88, 0.48, 0.72, 0.96, 0.62, 0.42, 0.79, 0.54,
-  0.91, 0.68, 0.38, 0.84, 0.58, 0.44, 0.74, 0.94, 0.52, 0.66,
-  0.36, 0.82, 0.61, 0.45, 0.89, 0.55, 0.71, 0.4, 0.64, 0.77,
-  0.49, 0.35, 0.59, 0.43,
-];
-
-interface WaveformProgressProps {
+interface ScrubberBarProps {
   progress: number;
-  playedColor: string;
-  unplayedColor: string;
-  height?: number;
+  fillColor: string;
+  trackColor: string;
+  knobColor: string;
 }
 
-const WaveformProgressBar: React.FC<WaveformProgressProps> = React.memo(
-  ({progress, playedColor, unplayedColor, height = 26}) => {
-    const clamped = Math.max(0, Math.min(1, progress));
-    const activeCount = Math.round(clamped * WAVEFORM_BARS.length);
+const ScrubberBar: React.FC<ScrubberBarProps> = React.memo(
+  ({progress, fillColor, trackColor, knobColor}) => {
+    const pct = Math.max(0, Math.min(1, progress)) * 100;
     return (
-      <View style={[styles.waveformRow, {height}]}>
-        {WAVEFORM_BARS.map((amp, idx) => (
+      <View style={styles.scrubberOuter}>
+        <View style={[styles.scrubberTrack, {backgroundColor: trackColor}]}>
           <View
-            key={idx}
             style={[
-              styles.waveformBar,
-              {
-                height: Math.max(4, Math.round(amp * height)),
-                backgroundColor: idx < activeCount ? playedColor : unplayedColor,
-              },
+              styles.scrubberFill,
+              {width: `${pct}%`, backgroundColor: fillColor},
             ]}
           />
-        ))}
+        </View>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.scrubberKnob,
+            {
+              left: `${pct}%`,
+              backgroundColor: knobColor,
+            },
+          ]}
+        />
       </View>
     );
   },
 );
 
 export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
-  const uid = useId().replace(/[^a-zA-Z0-9_]/g, '_');
   const theme = useTheme();
   const insets = useSafeInsets();
   const {width, height} = useWindowDimensions();
@@ -112,10 +108,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const [artLoadFailed, setArtLoadFailed] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(!homeControlsAutoHide);
-  const [playerCardSize, setPlayerCardSize] = useState({
-    width: isLandscape ? Math.round(width * 0.5) : width,
-    height: isLandscape ? height : Math.round(height * 0.5),
-  });
   const controlsVisibleRef = useRef(controlsVisible);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   controlsVisibleRef.current = controlsVisible;
@@ -163,12 +155,12 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   }, [homeControlsAutoHide, clearHideTimer]);
 
   const controlsAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(controlsVisible ? 1 : 0, {duration: 200}),
+    opacity: withTiming(controlsVisible ? 1 : 0, {duration: 220}),
   }));
 
   const effectivePresentation = normalizeFullScreenStyle(presentation);
   const effectiveVisualType = normalizeVisualEffectType(visualEffects.effectType);
-  const isSolidLyricsBg = effectiveVisualType === 'solid_color';
+  const isSolidThemeBg = effectiveVisualType === 'solid_color';
   const progress =
     session && session.durationMs > 0 ? Math.min(1, positionMs / session.durationMs) : 0;
 
@@ -183,33 +175,28 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     customFonts,
   );
 
-  // Player Card uses its own studio theme palette (independent of Lyrics Background settings)
-  const playerTintColor =
-    session?.artworkAccentColor || session?.artworkPrimaryColor || theme.accent;
-  const playerBgTop = blendHexColors(theme.background, playerTintColor, 0.24);
-  const playerBgBottom = theme.background;
-  const playerSurfaceGlass = hexWithAlpha(theme.surfaceElevated, 0.84);
-  const playerBorderGlass = hexWithAlpha(theme.textPrimary, 0.16);
-  const playerOverlayBackdrop = theme.isLight
-    ? 'rgba(248, 250, 252, 0.82)'
-    : 'rgba(10, 12, 20, 0.72)';
-
-  // Lyrics Card overlay pill styling adapts cleanly to active Lyrics Background
-  const lyricsOverlayFg = isSolidLyricsBg ? theme.textPrimary : '#FFFFFF';
-  const lyricsOverlayPill = isSolidLyricsBg
-    ? hexWithAlpha(theme.surfaceElevated, 0.9)
-    : 'rgba(12, 14, 22, 0.62)';
-  const lyricsOverlayBorder = isSolidLyricsBg
+  // Contrast-aware palette over the unified selected background
+  const fgPrimary = isSolidThemeBg ? theme.textPrimary : '#FFFFFF';
+  const fgSecondary = isSolidThemeBg ? theme.textSecondary : 'rgba(255, 255, 255, 0.72)';
+  const fgMuted = isSolidThemeBg ? theme.textMuted : 'rgba(255, 255, 255, 0.5)';
+  const scrubberFill = isSolidThemeBg ? theme.textPrimary : 'rgba(255, 255, 255, 0.88)';
+  const scrubberTrack = isSolidThemeBg
+    ? hexWithAlpha(theme.textPrimary, 0.22)
+    : 'rgba(255, 255, 255, 0.22)';
+  const glassPillBg = isSolidThemeBg
+    ? hexWithAlpha(theme.surfaceElevated, 0.88)
+    : 'rgba(255, 255, 255, 0.14)';
+  const glassPillBorder = isSolidThemeBg
     ? theme.cardBorder
     : 'rgba(255, 255, 255, 0.22)';
+  const artPlaceholderBg = isSolidThemeBg
+    ? theme.surfaceElevated
+    : 'rgba(255, 255, 255, 0.08)';
 
   const showArtwork = Boolean(session?.artworkUri && !artLoadFailed);
-  const halfWidth = Math.max(200, Math.round(playerCardSize.width));
-  const halfHeight = Math.max(200, Math.round(playerCardSize.height));
-
   const artworkSize = isLandscape
-    ? Math.round(Math.max(92, Math.min(halfWidth * 0.34, halfHeight * 0.48, 160)))
-    : Math.round(Math.max(88, Math.min(halfWidth * 0.34, halfHeight * 0.44, 152)));
+    ? Math.round(Math.max(128, Math.min(height * 0.48, width * 0.25, 224)))
+    : Math.round(Math.max(92, Math.min(width * 0.28, height * 0.16, 122)));
 
   const outputSpecText = useMemo(() => {
     const parts: string[] = [];
@@ -226,7 +213,12 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       parts.push(Number.isInteger(khz) ? `${khz} kHz` : `${khz.toFixed(1)} kHz`);
     }
     return parts.join(' · ');
-  }, [audioOutput.bitsPerSample, audioOutput.bluetoothCodec, audioOutput.connectionType, audioOutput.sampleRateHz]);
+  }, [
+    audioOutput.bitsPerSample,
+    audioOutput.bluetoothCodec,
+    audioOutput.connectionType,
+    audioOutput.sampleRateHz,
+  ]);
 
   const simulateDemoSession = () => {
     mockBridge.emitMusicSession({
@@ -251,127 +243,35 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     });
   };
 
-  const renderSettingsButton = () => (
-    <Pressable
-      testID="home-header-settings-btn"
-      accessibilityRole="button"
-      accessibilityLabel="Settings"
-      hitSlop={10}
-      onPress={() => {
-        revealControls();
-        navigation.navigate('SettingsHub');
-      }}
-      style={[
-        styles.overlayIconBtn,
-        {
-          backgroundColor: isLandscape ? lyricsOverlayPill : playerSurfaceGlass,
-          borderColor: isLandscape ? lyricsOverlayBorder : playerBorderGlass,
-        },
-      ]}>
-      <SettingsIcon
-        size={18}
-        color={isLandscape ? lyricsOverlayFg : theme.textPrimary}
-      />
-    </Pressable>
-  );
-
-  // Equal Section 1 (50%): Professional Music Player Card
-  const playerSection = (
+  // Player Details Side (floats on the exact same unified canvas — zero split box)
+  const playerSide = (
     <View
       testID="home-player-card"
-      onLayout={e => {
-        const w = Math.round(e.nativeEvent.layout.width);
-        const h = Math.round(e.nativeEvent.layout.height);
-        if (w > 20 && h > 20 && (Math.abs(w - playerCardSize.width) > 2 || Math.abs(h - playerCardSize.height) > 2)) {
-          setPlayerCardSize({width: w, height: h});
-        }
-      }}
-      onStartShouldSetResponderCapture={() => {
-        revealControls();
-        return false;
-      }}
       style={[
-        styles.halfSection,
-        styles.playerCardRoot,
+        isLandscape ? styles.landscapePlayerPane : styles.portraitPlayerPane,
         {
-          backgroundColor: playerBgBottom,
-          borderBottomWidth: isLandscape ? 0 : StyleSheet.hairlineWidth,
-          borderRightWidth: isLandscape ? StyleSheet.hairlineWidth : 0,
-          borderColor: theme.cardBorder,
+          paddingTop: isLandscape
+            ? Math.max(20, insets.top + 12)
+            : Math.max(24, insets.top + 14),
+          paddingLeft: isLandscape
+            ? Math.max(28, insets.left + 20)
+            : Math.max(20, insets.left + 16),
+          paddingRight: isLandscape ? 18 : Math.max(20, insets.right + 16),
+          paddingBottom: isLandscape ? Math.max(20, insets.bottom + 10) : 10,
         },
       ]}>
-      {/* Dedicated Pro Player Backdrop (independent of Lyrics Background settings) */}
-      <Svg
-        width={halfWidth}
-        height={halfHeight}
-        pointerEvents="none"
-        style={StyleSheet.absoluteFill}>
-        <Defs>
-          <LinearGradient id={`${uid}_pbg`} x1="0" y1="0" x2="0.4" y2="1">
-            <Stop offset="0%" stopColor={playerBgTop} stopOpacity={1} />
-            <Stop offset="58%" stopColor={theme.surface} stopOpacity={1} />
-            <Stop offset="100%" stopColor={playerBgBottom} stopOpacity={1} />
-          </LinearGradient>
-          <RadialGradient id={`${uid}_pglow`} cx="24%" cy="32%" rx="68%" ry="64%">
-            <Stop offset="0%" stopColor={playerTintColor} stopOpacity={0.34} />
-            <Stop offset="65%" stopColor={playerTintColor} stopOpacity={0.08} />
-            <Stop offset="100%" stopColor={playerBgBottom} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Rect x={0} y={0} width={halfWidth} height={halfHeight} fill={`url(#${uid}_pbg)`} />
-        <Rect x={0} y={0} width={halfWidth} height={halfHeight} fill={`url(#${uid}_pglow)`} />
-      </Svg>
-
-      {/* Subtle Ambient Blurred Art Wash behind Foreground Player */}
-      {showArtwork && session?.artworkUri ? (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Image
-            source={{uri: session.artworkUri}}
-            blurRadius={38}
-            style={[StyleSheet.absoluteFill, {opacity: theme.isLight ? 0.14 : 0.24}]}
-            resizeMode="cover"
-          />
-        </View>
-      ) : null}
-
-      {/* Top-right Settings Icon in Portrait (Overlay only when controlsVisible) */}
-      {!isLandscape ? (
-        <Animated.View
-          pointerEvents={controlsVisible ? 'auto' : 'none'}
-          style={[
-            styles.portraitSettingsCorner,
-            {
-              top: Math.max(12, insets.top + 8),
-              right: Math.max(14, insets.right + 12),
-            },
-            controlsAnimatedStyle,
-          ]}>
-          {renderSettingsButton()}
-        </Animated.View>
-      ) : null}
-
-      {/* Main Player Card Body */}
-      <View
-        style={[
-          styles.playerBody,
-          {
-            paddingTop: Math.max(16, insets.top + 10),
-            paddingLeft: Math.max(18, insets.left + 14),
-            paddingRight: 18,
-            paddingBottom: isLandscape ? Math.max(14, insets.bottom + 10) : 14,
-          },
-        ]}>
-        {/* Top Row: Album Art + Track Metadata + Output Device */}
-        <View style={isLandscape ? styles.landscapePlayerMain : styles.portraitPlayerMain}>
+      <View style={isLandscape ? styles.landscapePlayerContent : styles.portraitPlayerContent}>
+        {/* Artwork + Metadata Row (Portrait) / Vertical Stack (Landscape) */}
+        <View style={isLandscape ? styles.landscapeHero : styles.portraitHero}>
           <View
             style={[
-              styles.artworkFrame,
+              styles.artworkShadowBox,
               {
                 width: artworkSize,
                 height: artworkSize,
-                borderColor: playerBorderGlass,
-                backgroundColor: theme.surfaceElevated,
-                shadowColor: playerTintColor,
+                backgroundColor: artPlaceholderBg,
+                borderColor: glassPillBorder,
+                shadowColor: session?.artworkAccentColor || '#000000',
               },
             ]}>
             {showArtwork && session?.artworkUri ? (
@@ -382,30 +282,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 resizeMode="cover"
               />
             ) : (
-              <Text style={[styles.artworkPlaceholderGlyph, {color: theme.accent}]}>♪</Text>
+              <Text style={[styles.artworkFallbackNote, {color: fgSecondary}]}>♪</Text>
             )}
           </View>
 
-          <View style={styles.trackMetaCol}>
-            {/* Music Source App + Active Output Device inside Player Card */}
-            <View style={styles.deviceAndSourceRow}>
-              <View
-                style={[
-                  styles.sourceTag,
-                  {backgroundColor: playerSurfaceGlass, borderColor: playerBorderGlass},
-                ]}>
-                <Text
-                  style={[
-                    styles.sourceTagText,
-                    {color: session?.brandColor ?? theme.accent, fontFamily: theme.appFontFamily},
-                  ]}
-                  numberOfLines={1}>
-                  {session ? session.displayAppName.toUpperCase() : 'LYRQ PLAYER'}
-                </Text>
-              </View>
-              <AudioOutputBadge />
-            </View>
-
+          <View style={isLandscape ? styles.landscapeMetaCol : styles.portraitMetaCol}>
             {/* ONLY clicking the Song Name navigates to FullScreenMusicPlayer */}
             <Pressable
               testID="home-player-song-title-btn"
@@ -416,11 +297,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               <Text
                 testID="home-player-title"
                 style={[
-                  styles.playerTitle,
+                  styles.songTitle,
                   {
-                    color: theme.textPrimary,
+                    color: fgPrimary,
                     fontFamily: theme.appFontFamily,
-                    fontSize: isLandscape ? 19 : 20,
+                    fontSize: isLandscape ? 19 : 18,
                   },
                 ]}
                 numberOfLines={2}>
@@ -431,8 +312,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             <Text
               testID="home-player-artist-album"
               style={[
-                styles.playerArtistAlbum,
-                {color: theme.textSecondary, fontFamily: theme.appFontFamily},
+                styles.artistAlbumText,
+                {color: fgSecondary, fontFamily: theme.appFontFamily},
               ]}
               numberOfLines={1}>
               {session
@@ -441,31 +322,35 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 : document?.artist || 'Apple Music · Spotify · YouTube · YT Music'}
             </Text>
 
-            {outputSpecText ? (
-              <Text
-                testID="home-player-audio-spec"
-                style={[styles.audioSpecText, {color: theme.textMuted}]}
-                numberOfLines={1}>
-                {outputSpecText}
-              </Text>
-            ) : null}
+            {/* Playing Device & Output Route Details inside Player Card */}
+            <View style={styles.playerDeviceRow}>
+              <AudioOutputBadge />
+              {outputSpecText ? (
+                <Text
+                  testID="home-player-audio-spec"
+                  style={[styles.audioSpecText, {color: fgMuted}]}
+                  numberOfLines={1}>
+                  {outputSpecText}
+                </Text>
+              ) : null}
+            </View>
           </View>
         </View>
 
-        {/* Bottom Progress Waveform & Playing Time (Always Visible) */}
+        {/* Sleek Scrubber Progress + Elapsed / Total Time */}
         {session ? (
-          <View style={styles.progressSection}>
-            <WaveformProgressBar
+          <View style={styles.scrubberSection}>
+            <ScrubberBar
               progress={progress}
-              playedColor={theme.accent}
-              unplayedColor={hexWithAlpha(theme.textPrimary, 0.22)}
-              height={isLandscape ? 28 : 24}
+              fillColor={scrubberFill}
+              trackColor={scrubberTrack}
+              knobColor={fgPrimary}
             />
             <View style={styles.timeRow}>
-              <Text testID="home-player-time-elapsed" style={[styles.timeText, {color: theme.textSecondary}]}>
+              <Text testID="home-player-time-elapsed" style={[styles.timeText, {color: fgMuted}]}>
                 {formatDurationMs(positionMs)}
               </Text>
-              <Text testID="home-player-time-total" style={[styles.timeText, {color: theme.textMuted}]}>
+              <Text testID="home-player-time-total" style={[styles.timeText, {color: fgMuted}]}>
                 {formatDurationMs(session.durationMs)}
               </Text>
             </View>
@@ -477,7 +362,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 onPress={() => navigation.navigate('PermissionSetup')}
                 style={[
                   styles.idlePillBtn,
-                  {backgroundColor: playerSurfaceGlass, borderColor: theme.warning},
+                  {backgroundColor: glassPillBg, borderColor: theme.warning},
                 ]}>
                 <Text style={{color: theme.warning, fontWeight: '800', fontSize: 11}}>
                   Enable Listener →
@@ -488,9 +373,9 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               onPress={simulateDemoSession}
               style={[
                 styles.idlePillBtn,
-                {backgroundColor: playerSurfaceGlass, borderColor: playerBorderGlass},
+                {backgroundColor: glassPillBg, borderColor: glassPillBorder},
               ]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700', fontSize: 11}}>
+              <Text style={{color: fgPrimary, fontWeight: '700', fontSize: 11}}>
                 Test Demo
               </Text>
             </Pressable>
@@ -498,30 +383,25 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               onPress={() => navigation.navigate('LyricsSearch')}
               style={[
                 styles.idlePillBtn,
-                {backgroundColor: theme.accent, borderColor: theme.accent},
+                {backgroundColor: fgPrimary, borderColor: fgPrimary},
               ]}>
-              <Text style={{color: theme.onAccent, fontWeight: '800', fontSize: 11}}>
+              <Text
+                style={{
+                  color: isSolidThemeBg ? theme.background : '#09090E',
+                  fontWeight: '800',
+                  fontSize: 11,
+                }}>
                 Search Lyrics
               </Text>
             </Pressable>
           </View>
         )}
-      </View>
 
-      {/* Auto-hidden Transport Overlay on Player Card (Prev / PlayPause / Next only — NO lyrics/menu icons) */}
-      <Animated.View
-        testID="home-player-controls-overlay"
-        pointerEvents={controlsVisible ? 'auto' : 'none'}
-        style={[
-          styles.playerTransportOverlay,
-          {bottom: isLandscape ? Math.max(16, insets.bottom + 10) : 14},
-          controlsAnimatedStyle,
-        ]}>
-        <View
-          style={[
-            styles.transportPill,
-            {backgroundColor: playerOverlayBackdrop, borderColor: playerBorderGlass},
-          ]}>
+        {/* Auto-hidden Transport Overlay inside Player (Prev / PlayPause / Next only) */}
+        <Animated.View
+          testID="home-player-controls-overlay"
+          pointerEvents={controlsVisible ? 'auto' : 'none'}
+          style={[styles.playerTransportWrap, controlsAnimatedStyle]}>
           <Pressable
             testID="home-player-prev-btn"
             accessibilityRole="button"
@@ -531,8 +411,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               sendAction('previous');
             }}
-            style={[styles.transportIconBtn, {opacity: session?.canSkipPrevious ? 1 : 0.4}]}>
-            <PreviousTrackIcon size={22} color={theme.textPrimary} />
+            style={[styles.transportBtn, {opacity: session?.canSkipPrevious ? 1 : 0.36}]}>
+            <PreviousTrackIcon size={24} color={fgPrimary} />
           </Pressable>
 
           <Pressable
@@ -544,17 +424,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               sendAction(session?.isPlaying ? 'pause' : 'play');
             }}
-            style={[
-              styles.playCenterBtn,
-              {
-                backgroundColor: theme.accent,
-                opacity: session ? 1 : 0.4,
-              },
-            ]}>
+            style={[styles.playPauseBtn, {opacity: session ? 1 : 0.36}]}>
             {session?.isPlaying ? (
-              <PauseBarsIcon size={24} color={theme.onAccent} />
+              <PauseBarsIcon size={30} color={fgPrimary} />
             ) : (
-              <PlayTriangleIcon size={24} color={theme.onAccent} />
+              <PlayTriangleIcon size={30} color={fgPrimary} />
             )}
           </Pressable>
 
@@ -567,35 +441,26 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               sendAction('next');
             }}
-            style={[styles.transportIconBtn, {opacity: session?.canSkipNext ? 1 : 0.4}]}>
-            <NextTrackIcon size={22} color={theme.textPrimary} />
+            style={[styles.transportBtn, {opacity: session?.canSkipNext ? 1 : 0.36}]}>
+            <NextTrackIcon size={24} color={fgPrimary} />
           </Pressable>
-        </View>
-      </Animated.View>
+        </Animated.View>
+      </View>
     </View>
   );
 
-  // Equal Section 2 (50%): Lyrics Card with its own Background & Floating Tap Overlay (No Tab Bar)
-  const lyricsSection = (
+  // Lyrics Side (floats seamlessly on the same canvas — zero separate bar or border)
+  const lyricsSide = (
     <View
       testID="home-lyrics-tap-area"
-      onStartShouldSetResponderCapture={() => {
-        revealControls();
-        return false;
-      }}
       style={[
-        styles.halfSection,
-        styles.lyricsCardRoot,
-        {backgroundColor: isSolidLyricsBg ? theme.background : '#000000'},
+        isLandscape ? styles.landscapeLyricsPane : styles.portraitLyricsPane,
+        {paddingRight: isLandscape ? Math.max(12, insets.right + 8) : 0},
       ]}>
-      {/* Lyrics Card owns its own selected Lyrics Background */}
-      <MusicVisualEffectsLayer variant="card" />
-
-      {/* Full-height Edge-to-Edge Lyrics View (never pushed down by a taskbar) */}
       <View
         style={[
           styles.lyricsViewWrap,
-          {paddingBottom: Math.max(8, insets.bottom + 4)},
+          {paddingBottom: Math.max(12, insets.bottom + 8)},
         ]}>
         <SynchronizedLyricsView
           document={document}
@@ -608,7 +473,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         />
       </View>
 
-      {/* Optional Font Preview Floating Banner */}
       {appFont.previewOnLyricsPage ? (
         <View
           pointerEvents="none"
@@ -616,16 +480,16 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             styles.fontPreviewBanner,
             {
               bottom: Math.max(12, insets.bottom + 8),
-              backgroundColor: lyricsOverlayPill,
-              borderColor: lyricsOverlayBorder,
+              backgroundColor: glassPillBg,
+              borderColor: glassPillBorder,
             },
           ]}>
-          <Text style={{color: lyricsOverlayFg, opacity: 0.72, fontSize: 10, fontWeight: '700'}}>
+          <Text style={{color: fgMuted, fontSize: 10, fontWeight: '700'}}>
             FONT PREVIEW · {activeLyricsFontOption.label} ({lyricsStyle.fontSize}px)
           </Text>
           <Text
             style={{
-              color: lyricsOverlayFg,
+              color: fgPrimary,
               fontSize: Math.min(20, Math.max(14, lyricsStyle.fontSize * 0.7)),
               fontFamily: previewSampleFont,
             }}>
@@ -634,16 +498,16 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         </View>
       ) : null}
 
-      {/* Floating Overlay Icons directly on top of Lyrics (Zero Separate Tab Bar) */}
+      {/* Floating Tap-to-Reveal Overlay directly over Lyrics (No Separate Taskbar, zero overlap with Player) */}
       <Animated.View
         testID="home-lyrics-controls-overlay"
         pointerEvents={controlsVisible ? 'auto' : 'none'}
         style={[
-          styles.lyricsFloatingOverlay,
+          styles.screenTopOverlay,
           {
-            top: isLandscape ? Math.max(12, insets.top + 8) : 10,
-            left: isLandscape ? 14 : Math.max(14, insets.left + 10),
-            right: Math.max(14, insets.right + 10),
+            top: isLandscape ? Math.max(12, insets.top + 8) : 6,
+            left: isLandscape ? 14 : Math.max(16, insets.left + 12),
+            right: Math.max(14, insets.right + 12),
           },
           controlsAnimatedStyle,
         ]}>
@@ -653,15 +517,19 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             switchLyricsDisplayMode(cycleNextSyncMode(displayMode));
           }}
           style={[
-            styles.miniPill,
-            {backgroundColor: lyricsOverlayPill, borderColor: lyricsOverlayBorder},
+            styles.overlayPill,
+            {backgroundColor: glassPillBg, borderColor: glassPillBorder},
           ]}>
-          <Text style={{color: lyricsOverlayFg, fontSize: 10, fontWeight: '800'}}>
+          <Text style={{color: fgPrimary, fontSize: 10, fontWeight: '800'}}>
             {displayMode.toUpperCase()} · {activeLyricsFontOption.shortLabel}
           </Text>
         </Pressable>
 
-        <View style={styles.miniActions}>
+        <View
+          style={[
+            styles.overlayIconCluster,
+            {backgroundColor: glassPillBg, borderColor: glassPillBorder},
+          ]}>
           <Pressable
             testID="home-lyrics-details-icon"
             accessibilityRole="button"
@@ -670,11 +538,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               navigation.navigate('LyricsDetails');
             }}
-            style={[
-              styles.overlayIconBtn,
-              {backgroundColor: lyricsOverlayPill, borderColor: lyricsOverlayBorder},
-            ]}>
-            <InfoIcon size={17} color={lyricsOverlayFg} />
+            style={styles.clusterBtn}>
+            <InfoIcon size={17} color={fgPrimary} />
           </Pressable>
           <Pressable
             testID="home-lyrics-studio-btn"
@@ -684,11 +549,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               navigation.navigate('LyricsAnimationStudio');
             }}
-            style={[
-              styles.overlayIconBtn,
-              {backgroundColor: lyricsOverlayPill, borderColor: lyricsOverlayBorder},
-            ]}>
-            <FontIcon size={16} color={lyricsOverlayFg} />
+            style={styles.clusterBtn}>
+            <FontIcon size={16} color={fgPrimary} />
           </Pressable>
           <Pressable
             testID="home-header-search-btn"
@@ -698,13 +560,20 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               navigation.navigate('LyricsSearch');
             }}
-            style={[
-              styles.overlayIconBtn,
-              {backgroundColor: lyricsOverlayPill, borderColor: lyricsOverlayBorder},
-            ]}>
-            <SearchIcon size={17} color={lyricsOverlayFg} />
+            style={styles.clusterBtn}>
+            <SearchIcon size={17} color={fgPrimary} />
           </Pressable>
-          {isLandscape ? renderSettingsButton() : null}
+          <Pressable
+            testID="home-header-settings-btn"
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            onPress={() => {
+              revealControls();
+              navigation.navigate('SettingsHub');
+            }}
+            style={styles.clusterBtn}>
+            <SettingsIcon size={17} color={fgPrimary} />
+          </Pressable>
           <Pressable
             testID="home-lyrics-fullscreen-btn"
             accessibilityRole="button"
@@ -713,11 +582,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               revealControls();
               navigation.navigate('FullScreenLyrics');
             }}
-            style={[
-              styles.overlayIconBtn,
-              {backgroundColor: lyricsOverlayPill, borderColor: lyricsOverlayBorder},
-            ]}>
-            <ExpandIcon size={17} color={lyricsOverlayFg} />
+            style={styles.clusterBtn}>
+            <ExpandIcon size={17} color={fgPrimary} />
           </Pressable>
         </View>
       </Animated.View>
@@ -727,15 +593,22 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   return (
     <View
       testID="home-screen-root"
+      onStartShouldSetResponderCapture={() => {
+        revealControls();
+        return false;
+      }}
       style={[
         styles.container,
         {
-          backgroundColor: theme.background,
+          backgroundColor: isSolidThemeBg ? theme.background : '#000000',
           flexDirection: isLandscape ? 'row' : 'column',
         },
       ]}>
-      {playerSection}
-      {lyricsSection}
+      {/* Single Unified Full-Screen Lyrics/App Background based on Settings */}
+      <MusicVisualEffectsLayer variant="card" />
+
+      {playerSide}
+      {lyricsSide}
     </View>
   );
 };
@@ -745,102 +618,105 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: 'hidden',
   },
-  halfSection: {
-    flex: 1,
-    position: 'relative',
-    overflow: 'hidden',
+  portraitPlayerPane: {
+    width: '100%',
+    zIndex: 2,
   },
-  playerCardRoot: {
-    justifyContent: 'space-between',
+  landscapePlayerPane: {
+    width: '44%',
+    height: '100%',
+    justifyContent: 'center',
+    zIndex: 2,
   },
-  portraitSettingsCorner: {
-    position: 'absolute',
-    zIndex: 8,
+  portraitPlayerContent: {
+    gap: 12,
   },
-  playerBody: {
-    flex: 1,
-    justifyContent: 'space-between',
-    gap: 10,
-    zIndex: 3,
+  landscapePlayerContent: {
+    width: '100%',
+    maxWidth: 340,
+    alignSelf: 'center',
+    gap: 14,
   },
-  portraitPlayerMain: {
-    flex: 1,
+  portraitHero: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
   },
-  landscapePlayerMain: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
+  landscapeHero: {
+    alignItems: 'flex-start',
+    gap: 16,
   },
-  artworkFrame: {
-    borderRadius: radii.lg,
+  artworkShadowBox: {
+    borderRadius: 15,
     borderWidth: 1,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.32,
-    shadowRadius: 14,
-    shadowOffset: {width: 0, height: 6},
-    elevation: 6,
+    shadowOpacity: 0.4,
+    shadowRadius: 18,
+    shadowOffset: {width: 0, height: 8},
+    elevation: 10,
   },
   artworkImg: {
     width: '100%',
     height: '100%',
   },
-  artworkPlaceholderGlyph: {
-    fontSize: 44,
+  artworkFallbackNote: {
+    fontSize: 42,
     fontWeight: '700',
   },
-  trackMetaCol: {
+  portraitMetaCol: {
     flex: 1,
-    gap: 6,
+    gap: 5,
     justifyContent: 'center',
   },
-  deviceAndSourceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
+  landscapeMetaCol: {
+    width: '100%',
+    gap: 4,
   },
-  sourceTag: {
-    borderWidth: 1,
-    borderRadius: radii.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  sourceTagText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.9,
-  },
-  playerTitle: {
+  songTitle: {
     fontWeight: '900',
     letterSpacing: -0.2,
   },
-  playerArtistAlbum: {
+  artistAlbumText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
+  },
+  playerDeviceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
   },
   audioSpecText: {
     fontSize: 10,
     fontWeight: '700',
   },
-  progressSection: {
-    gap: 4,
+  scrubberSection: {
+    gap: 6,
   },
-  waveformRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 3,
+  scrubberOuter: {
+    height: 12,
+    justifyContent: 'center',
+    position: 'relative',
   },
-  waveformBar: {
-    flex: 1,
-    maxWidth: 4,
-    borderRadius: 2,
+  scrubberTrack: {
+    height: 4,
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  scrubberFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
+  scrubberKnob: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginLeft: -5,
+    top: 1,
   },
   timeRow: {
     flexDirection: 'row',
@@ -863,65 +739,66 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     alignItems: 'center',
   },
-  playerTransportOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 7,
-  },
-  transportPill: {
+  playerTransportWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 18,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-    borderWidth: 1,
+    justifyContent: 'center',
+    gap: 28,
+    paddingVertical: 2,
   },
-  transportIconBtn: {
-    width: 38,
-    height: 38,
+  transportBtn: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playCenterBtn: {
+  playPauseBtn: {
     width: 46,
     height: 46,
-    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  lyricsCardRoot: {
+  portraitLyricsPane: {
+    flex: 1,
     position: 'relative',
+    zIndex: 2,
+  },
+  landscapeLyricsPane: {
+    flex: 1,
+    height: '100%',
+    position: 'relative',
+    zIndex: 2,
   },
   lyricsViewWrap: {
     flex: 1,
   },
-  lyricsFloatingOverlay: {
+  screenTopOverlay: {
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    zIndex: 6,
+    zIndex: 10,
   },
-  miniPill: {
+  overlayPill: {
     borderWidth: 1,
     borderRadius: radii.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
-  miniActions: {
+  overlayIconCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-  },
-  overlayIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
     borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    gap: 2,
+  },
+  clusterBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },

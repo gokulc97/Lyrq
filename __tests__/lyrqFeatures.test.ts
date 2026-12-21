@@ -330,12 +330,16 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         );
       });
 
+      const rootScreen = homeTree!.root.findByProps({testID: 'home-screen-root'});
       const playerCard = homeTree!.root.findByProps({testID: 'home-player-card'});
       const lyricsArea = homeTree!.root.findByProps({testID: 'home-lyrics-tap-area'});
 
-      // Background effect is scoped only to Lyrics Card, not Player Card
-      expect(lyricsArea.findByProps({testID: 'music-effects-card-solid_color'})).toBeTruthy();
+      // Single unified background layer sits on root behind both Player and Lyrics (no split cards)
+      expect(
+        rootScreen.findAllByProps({testID: 'music-effects-card-solid_color'}).length,
+      ).toBeGreaterThan(0);
       expect(playerCard.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
+      expect(lyricsArea.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
 
       // Lyrics & menu circle buttons removed from Player Card
       expect(playerCard.findAllByProps({testID: 'home-player-mode-btn'})).toHaveLength(0);
@@ -360,9 +364,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Tapping Player Card reveals controls and does NOT navigate away
+      // Tapping the screen reveals controls on both sides and does NOT navigate away
       act(() => {
-        playerCard.props.onStartShouldSetResponderCapture();
+        rootScreen.props.onStartShouldSetResponderCapture();
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenMusicPlayer');
       expect(

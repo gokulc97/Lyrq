@@ -438,7 +438,7 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     );
   }
 
-  const fontSize = compact ? Math.max(17, styleSettings.fontSize - 7) : styleSettings.fontSize;
+  const fontSize = compact ? Math.max(20, styleSettings.fontSize - 4) : styleSettings.fontSize;
 
   const topPad = viewportHeight > 0 ? Math.max(20, Math.round(viewportHeight * 0.46)) : 32;
   const bottomPad = viewportHeight > 0 ? Math.max(40, Math.round(viewportHeight * 0.52)) : 48;
