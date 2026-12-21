@@ -1,0 +1,590 @@
+package com.lyrq.native
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.lyrq.native.models.MusicSessionPayload
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.LinkedHashMap
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+class MediaSessionTracker private constructor(private val context: Context) {
+
+    private val mediaSessionManager: MediaSessionManager? =
+        context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+
+    private val listenerComponent =
+        ComponentName(context, LyrqNotificationListenerService::class.java)
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeController: MediaController? = null
+    private var isRegistered = false
+    private var lastArtworkIdentity: String? = null
+    private var lastResolvedArtwork = ArtworkResolution(null, null)
+    private val artworkResolutionLock = Any()
+    private val artworkResolutionCache = object : LinkedHashMap<String, ArtworkResolution>(
+        MAX_ARTWORK_CACHE_ENTRIES,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, ArtworkResolution>?
+        ): Boolean = size > MAX_ARTWORK_CACHE_ENTRIES
+    }
+
+    var onSessionChanged: ((MusicSessionPayload?) -> Unit)? = null
+    var onSurfaceSessionChanged: ((MusicSessionPayload?) -> Unit)? = null
+
+    private val knownMusicPackages = setOf(
+        "com.spotify.music",
+        "com.apple.android.music",
+        "com.google.android.apps.youtube.music",
+        "com.google.android.youtube",
+        "com.amazon.mp3",
+        "com.aspiro.tidal",
+        "deezer.android.app",
+        "com.soundcloud.android",
+        "com.bandcamp.android",
+        "org.videolan.vlc",
+        "com.maxmpz.audioplayer"
+    )
+
+    private val sessionsChangedListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            selectPrimaryController(controllers ?: emptyList())
+        }
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            emitCurrentSession()
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            emitCurrentSession()
+        }
+
+        override fun onSessionDestroyed() {
+            activeController?.unregisterCallback(this)
+            activeController = null
+            refreshActiveSessions()
+        }
+    }
+
+    fun onListenerConnected() {
+        startTracking()
+    }
+
+    fun onListenerDisconnected() {
+        stopTracking()
+        onSessionChanged?.invoke(null)
+        onSurfaceSessionChanged?.invoke(null)
+    }
+
+    fun startTracking() {
+        val manager = mediaSessionManager ?: return
+        if (!isRegistered) {
+            try {
+                manager.addOnActiveSessionsChangedListener(sessionsChangedListener, listenerComponent, mainHandler)
+                isRegistered = true
+            } catch (_: SecurityException) {
+                isRegistered = false
+                return
+            }
+        }
+        refreshActiveSessions()
+    }
+
+    fun stopTracking() {
+        val manager = mediaSessionManager ?: return
+        if (isRegistered) {
+            try {
+                manager.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+            } catch (_: Exception) {
+            }
+            isRegistered = false
+        }
+        activeController?.unregisterCallback(controllerCallback)
+        activeController = null
+    }
+
+    fun refreshActiveSessions() {
+        val manager = mediaSessionManager ?: return
+        try {
+            val controllers = manager.getActiveSessions(listenerComponent)
+            selectPrimaryController(controllers)
+        } catch (_: SecurityException) {
+            onSessionChanged?.invoke(null)
+            onSurfaceSessionChanged?.invoke(null)
+        }
+    }
+
+    fun getCurrentPayload(): MusicSessionPayload? {
+        val controller = activeController ?: return null
+        return buildPayload(controller)
+    }
+
+    fun dispatchTransportAction(action: String, seekPositionMs: Long = 0L): Boolean {
+        val controls = activeController?.transportControls ?: return false
+        return when (action) {
+            "play" -> { controls.play(); true }
+            "pause" -> { controls.pause(); true }
+            "togglePlayPause" -> {
+                val playing = getCurrentPayload()?.isPlaying == true
+                if (playing) controls.pause() else controls.play()
+                true
+            }
+            "next" -> { controls.skipToNext(); true }
+            "previous" -> { controls.skipToPrevious(); true }
+            "seekTo" -> { controls.seekTo(seekPositionMs.coerceAtLeast(0L)); true }
+            "seekForward" -> {
+                val current = getCurrentPayload()?.positionMs ?: 0L
+                controls.seekTo(current + 10_000L)
+                true
+            }
+            "seekBackward" -> {
+                val current = getCurrentPayload()?.positionMs ?: 0L
+                controls.seekTo((current - 10_000L).coerceAtLeast(0L))
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun selectPrimaryController(controllers: List<MediaController>) {
+        if (controllers.isEmpty()) {
+            activeController?.unregisterCallback(controllerCallback)
+            activeController = null
+            onSessionChanged?.invoke(null)
+            onSurfaceSessionChanged?.invoke(null)
+            return
+        }
+
+        val scored = controllers.sortedByDescending { controller ->
+            var score = 0
+            val state = controller.playbackState?.state
+            if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
+                score += 100
+            } else if (state == PlaybackState.STATE_PAUSED) {
+                score += 40
+            }
+            if (knownMusicPackages.contains(controller.packageName)) {
+                score += 20
+            }
+            if (!controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()) {
+                score += 10
+            }
+            score
+        }
+
+        val chosen = scored.firstOrNull()
+        if (chosen?.sessionToken != activeController?.sessionToken) {
+            activeController?.unregisterCallback(controllerCallback)
+            activeController = chosen
+            chosen?.registerCallback(controllerCallback, mainHandler)
+        }
+        emitCurrentSession()
+    }
+
+    private fun emitCurrentSession() {
+        val controller = activeController
+        if (controller == null) {
+            onSessionChanged?.invoke(null)
+            onSurfaceSessionChanged?.invoke(null)
+            return
+        }
+        val payload = buildPayload(controller)
+        onSessionChanged?.invoke(payload)
+        onSurfaceSessionChanged?.invoke(payload)
+    }
+
+    private fun buildPayload(controller: MediaController): MusicSessionPayload {
+        val metadata = controller.metadata
+        val state = controller.playbackState
+
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: ""
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: ""
+        val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+
+        val trackKey = "$artist::$title"
+        val artworkIdentity = artworkIdentity(metadata, trackKey)
+        val artworkResult = if (artworkIdentity != null && artworkIdentity == lastArtworkIdentity) {
+            lastResolvedArtwork
+        } else {
+            val resolved = resolveArtworkAndColors(metadata, trackKey, artworkIdentity)
+            lastArtworkIdentity = artworkIdentity
+            lastResolvedArtwork = resolved
+            resolved
+        }
+        val artworkUri = artworkResult.uri
+        val artworkColors = artworkResult.colors
+
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val nowWallMs = System.currentTimeMillis()
+        val playbackStateInt = state?.state ?: PlaybackState.STATE_NONE
+        val isPlaying = playbackStateInt == PlaybackState.STATE_PLAYING ||
+            playbackStateInt == PlaybackState.STATE_BUFFERING
+
+        val playbackStateStr = when (playbackStateInt) {
+            PlaybackState.STATE_PLAYING -> "playing"
+            PlaybackState.STATE_PAUSED -> "paused"
+            PlaybackState.STATE_BUFFERING -> "buffering"
+            PlaybackState.STATE_STOPPED -> "stopped"
+            else -> "none"
+        }
+
+        val speed = state?.playbackSpeed ?: 1.0f
+        val basePos = state?.position ?: 0L
+        val lastUpdate = state?.lastPositionUpdateTime ?: 0L
+        val computedPosition = if (isPlaying && lastUpdate > 0L) {
+            val elapsed = (nowElapsedMs - lastUpdate).coerceAtLeast(0L)
+            (basePos + (elapsed * speed).toLong()).coerceAtLeast(0L)
+        } else {
+            basePos.coerceAtLeast(0L)
+        }
+
+        val actions = state?.actions ?: 0L
+
+        return MusicSessionPayload(
+            sessionId = controller.sessionToken.toString(),
+            packageName = controller.packageName,
+            appName = resolveAppName(controller.packageName),
+            title = title,
+            artist = artist,
+            album = album,
+            artworkUri = artworkUri,
+            artworkPrimaryColor = artworkColors?.first,
+            artworkSecondaryColor = artworkColors?.second,
+            artworkAccentColor = artworkColors?.third,
+            durationMs = durationMs.coerceAtLeast(0L),
+            positionMs = if (durationMs > 0L) computedPosition.coerceAtMost(durationMs) else computedPosition,
+            isPlaying = isPlaying,
+            playbackState = playbackStateStr,
+            playbackSpeed = speed,
+            canPlay = (actions and PlaybackState.ACTION_PLAY) != 0L || (actions and PlaybackState.ACTION_PLAY_PAUSE) != 0L,
+            canPause = (actions and PlaybackState.ACTION_PAUSE) != 0L || (actions and PlaybackState.ACTION_PLAY_PAUSE) != 0L,
+            canSkipNext = (actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L,
+            canSkipPrevious = (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L,
+            canSeek = (actions and PlaybackState.ACTION_SEEK_TO) != 0L,
+            updatedAt = nowWallMs
+        )
+    }
+
+    private fun resolveAppName(packageName: String): String {
+        return try {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(appInfo).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        }
+    }
+
+    private fun resolveArtworkAndColors(
+        metadata: MediaMetadata?,
+        trackKey: String,
+        artworkIdentity: String?
+    ): ArtworkResolution {
+        if (metadata == null || artworkIdentity == null) return ArtworkResolution(null, null)
+
+        cachedArtworkResolution(artworkIdentity)?.let { return it }
+
+        val uriStr = artworkUri(metadata)
+        val directBitmap = directArtworkBitmap(metadata)
+        val resolved = when {
+            directBitmap != null -> {
+                val cachedUri = cacheBitmapToFile(directBitmap, artworkIdentity)
+                ArtworkResolution(cachedUri ?: uriStr, extractDominantColors(directBitmap))
+            }
+            uriStr?.startsWith("content://") == true -> {
+                val bitmap = loadBitmapFromUri(uriStr)
+                if (bitmap != null) {
+                    ArtworkResolution(
+                        cacheBitmapToFile(bitmap, artworkIdentity) ?: uriStr,
+                        extractDominantColors(bitmap)
+                    )
+                } else {
+                    ArtworkResolution(uriStr, null)
+                }
+            }
+            uriStr?.startsWith("file://") == true -> {
+                val bitmap = loadBitmapFromUri(uriStr)
+                ArtworkResolution(uriStr, bitmap?.let(::extractDominantColors))
+            }
+            !uriStr.isNullOrBlank() -> ArtworkResolution(uriStr, null)
+            else -> ArtworkResolution(null, null)
+        }
+
+        cacheArtworkResolution(artworkIdentity, resolved)
+        return resolved
+    }
+
+    private fun artworkUri(metadata: MediaMetadata): String? =
+        metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+
+    private fun directArtworkBitmap(metadata: MediaMetadata): Bitmap? =
+        metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+    private fun artworkIdentity(metadata: MediaMetadata?, trackKey: String): String? {
+        if (metadata == null) return null
+        artworkUri(metadata)?.takeIf { it.isNotBlank() }?.let { return "uri:$it" }
+        val bitmap = directArtworkBitmap(metadata) ?: return null
+        return "bitmap:$trackKey:${bitmap.width}x${bitmap.height}:${sampledBitmapFingerprint(bitmap)}"
+    }
+
+    private fun sampledBitmapFingerprint(bitmap: Bitmap): String {
+        var hash = 1125899906842597L
+        val sampleColumns = 8
+        val sampleRows = 8
+        for (row in 0 until sampleRows) {
+            val y = if (bitmap.height <= 1) 0 else row * (bitmap.height - 1) / (sampleRows - 1)
+            for (column in 0 until sampleColumns) {
+                val x = if (bitmap.width <= 1) 0 else column * (bitmap.width - 1) / (sampleColumns - 1)
+                hash = 31L * hash + bitmap.getPixel(x, y).toLong()
+            }
+        }
+        return hash.toString(16)
+    }
+
+    private fun cachedArtworkResolution(identity: String): ArtworkResolution? =
+        synchronized(artworkResolutionLock) { artworkResolutionCache[identity] }
+
+    private fun cacheArtworkResolution(identity: String, resolution: ArtworkResolution) {
+        synchronized(artworkResolutionLock) { artworkResolutionCache[identity] = resolution }
+    }
+
+    private fun cacheBitmapToFile(bitmap: Bitmap, artworkIdentity: String): String? {
+        return try {
+            val hash = MessageDigest.getInstance("MD5").digest(artworkIdentity.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val dir = File(context.cacheDir, "artwork").apply { mkdirs() }
+            val file = File(dir, "art_$hash.jpg")
+            if (!file.exists()) {
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+            }
+            "file://${file.absolutePath}"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadBitmapFromUri(uriStr: String?): Bitmap? {
+        if (uriStr.isNullOrBlank()) return null
+        return try {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+            if (uriStr.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                }
+            } else if (uriStr.startsWith("file://")) {
+                BitmapFactory.decodeFile(Uri.parse(uriStr).path, opts)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractDominantColors(bitmap: Bitmap): Triple<String, String, String> {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return FALLBACK_ARTWORK_COLORS
+
+        val targetSamples = 1_600
+        val stride = sqrt((bitmap.width.toDouble() * bitmap.height.toDouble()) / targetSamples)
+            .roundToInt()
+            .coerceAtLeast(1)
+        val buckets = HashMap<Int, ColorBucket>()
+        var sampledCount = 0
+
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                if (Color.alpha(pixel) >= 128) {
+                    val r = Color.red(pixel)
+                    val g = Color.green(pixel)
+                    val b = Color.blue(pixel)
+                    val hsv = FloatArray(3)
+                    Color.RGBToHSV(r, g, b, hsv)
+                    if (hsv[2] >= 0.09f && !(hsv[1] < 0.08f && hsv[2] > 0.94f)) {
+                        val key = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+                        val bucket = buckets.getOrPut(key) { ColorBucket() }
+                        bucket.add(r, g, b)
+                        sampledCount++
+                    }
+                }
+                x += stride
+            }
+            y += stride
+        }
+
+        if (sampledCount == 0 || buckets.isEmpty()) return FALLBACK_ARTWORK_COLORS
+
+        val minimumPopulation = (sampledCount / 160).coerceAtLeast(2)
+        val candidates = buckets.values
+            .asSequence()
+            .filter { it.count >= minimumPopulation }
+            .map(::candidateFrom)
+            .filter { it.value >= 0.12f }
+            .sortedByDescending { it.score }
+            .toList()
+            .ifEmpty {
+                buckets.values
+                    .asSequence()
+                    .map(::candidateFrom)
+                    .filter { it.value >= 0.12f }
+                    .sortedByDescending { it.score }
+                    .toList()
+            }
+
+        val primaryCandidate = candidates.firstOrNull() ?: return FALLBACK_ARTWORK_COLORS
+        val secondaryCandidate = candidates.firstOrNull { candidate ->
+            candidate !== primaryCandidate && colorsAreDistinct(primaryCandidate.color, candidate.color)
+        }
+
+        val primary = normalizeArtworkColor(primaryCandidate.color, fallbackHue = 214f)
+        val secondary = normalizeArtworkColor(
+            secondaryCandidate?.color ?: deriveCompanionColor(primary),
+            fallbackHue = 252f
+        )
+        val distinctSecondary = if (colorsAreDistinct(primary, secondary)) {
+            secondary
+        } else {
+            deriveCompanionColor(primary)
+        }
+        val accent = blendColors(primary, distinctSecondary, 0.5f)
+        return Triple(colorToHex(primary), colorToHex(distinctSecondary), colorToHex(accent))
+    }
+
+    private fun candidateFrom(bucket: ColorBucket): PaletteCandidate {
+        val color = Color.rgb(
+            (bucket.redTotal / bucket.count).toInt().coerceIn(0, 255),
+            (bucket.greenTotal / bucket.count).toInt().coerceIn(0, 255),
+            (bucket.blueTotal / bucket.count).toInt().coerceIn(0, 255)
+        )
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(Color.red(color), Color.green(color), Color.blue(color), hsv)
+        val score = bucket.count * (0.72f + hsv[1] * 0.28f) * (0.58f + hsv[2] * 0.42f)
+        return PaletteCandidate(color, hsv[0], hsv[1], hsv[2], score)
+    }
+
+    private fun colorsAreDistinct(first: Int, second: Int): Boolean {
+        val firstHsv = FloatArray(3)
+        val secondHsv = FloatArray(3)
+        Color.RGBToHSV(Color.red(first), Color.green(first), Color.blue(first), firstHsv)
+        Color.RGBToHSV(Color.red(second), Color.green(second), Color.blue(second), secondHsv)
+        val hueDistance = abs(firstHsv[0] - secondHsv[0]).let { minOf(it, 360f - it) }
+        val colorDistance = sqrt(
+            ((Color.red(first) - Color.red(second)).toDouble().let { it * it } +
+                (Color.green(first) - Color.green(second)).toDouble().let { it * it } +
+                (Color.blue(first) - Color.blue(second)).toDouble().let { it * it })
+        )
+        return colorDistance >= 54.0 &&
+            (hueDistance >= 18f || abs(firstHsv[1] - secondHsv[1]) >= 0.18f || abs(firstHsv[2] - secondHsv[2]) >= 0.16f)
+    }
+
+    private fun normalizeArtworkColor(color: Int, fallbackHue: Float): Int {
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(Color.red(color), Color.green(color), Color.blue(color), hsv)
+        if (hsv[1] < 0.14f) {
+            hsv[0] = fallbackHue
+            hsv[1] = 0.28f
+        } else {
+            hsv[1] = hsv[1].coerceIn(0.22f, 0.82f)
+        }
+        hsv[2] = hsv[2].coerceIn(0.28f, 0.72f)
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun deriveCompanionColor(primary: Int): Int {
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(Color.red(primary), Color.green(primary), Color.blue(primary), hsv)
+        hsv[0] = (hsv[0] + 34f) % 360f
+        hsv[1] = (hsv[1] * 0.88f + 0.08f).coerceIn(0.26f, 0.76f)
+        hsv[2] = (hsv[2] * 0.84f).coerceIn(0.30f, 0.64f)
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun blendColors(first: Int, second: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(first) + (Color.red(second) - Color.red(first)) * t).roundToInt(),
+            (Color.green(first) + (Color.green(second) - Color.green(first)) * t).roundToInt(),
+            (Color.blue(first) + (Color.blue(second) - Color.blue(first)) * t).roundToInt()
+        )
+    }
+
+    private fun colorToHex(color: Int): String = String.format(
+        "#%02X%02X%02X",
+        Color.red(color),
+        Color.green(color),
+        Color.blue(color)
+    )
+
+    private data class ArtworkResolution(
+        val uri: String?,
+        val colors: Triple<String, String, String>?
+    )
+
+    private data class ColorBucket(
+        var count: Int = 0,
+        var redTotal: Long = 0,
+        var greenTotal: Long = 0,
+        var blueTotal: Long = 0
+    ) {
+        fun add(red: Int, green: Int, blue: Int) {
+            count++
+            redTotal += red
+            greenTotal += green
+            blueTotal += blue
+        }
+    }
+
+    private data class PaletteCandidate(
+        val color: Int,
+        val hue: Float,
+        val saturation: Float,
+        val value: Float,
+        val score: Float
+    )
+
+    companion object {
+        private const val MAX_ARTWORK_CACHE_ENTRIES = 24
+        private val FALLBACK_ARTWORK_COLORS = Triple("#07549B", "#2685D2", "#156BAE")
+
+        @Volatile
+        private var INSTANCE: MediaSessionTracker? = null
+
+        fun getInstance(context: Context): MediaSessionTracker {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: MediaSessionTracker(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+    }
+}

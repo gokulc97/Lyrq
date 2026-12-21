@@ -1,0 +1,24 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/lyrq_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="2dp">
+
+    <ImageView
+        android:id="@+id/lyrq_widget_bitmap"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/app_name"
+        android:scaleType="fitXY" />
+
+    <ImageButton
+        android:id="@+id/lyrq_widget_play_pause"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="10dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="Play or Pause"
+        android:src="@android:drawable/ic_media_play"
+        android:tint="#FFFFFF" />
+</FrameLayout>

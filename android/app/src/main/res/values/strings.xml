@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Lyrq</string>
+    <string name="widget_description">Live synchronized lyrics for the song currently playing</string>
+</resources>

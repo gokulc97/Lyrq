@@ -1,0 +1,41 @@
+const FEAT_REGEX = /\s*[\(\[]?(feat\.?|ft\.?|featuring|with)\s+[^\)\]]+[\)\]]?/gi;
+const VERSION_SUFFIX_REGEX =
+  /\s*[\(\[]((?:\d{4}\s+)?remaster(?:ed)?(?:\s*\d{4})?|deluxe(?:\s*edition)?|live(?:\s+at\s+[^\)\]]+)?|mono|stereo|radio\s+edit|explicit|clean|acoustic|version|bonus\s+track)[^\)\]]*[\)\]]/gi;
+const DASH_VERSION_REGEX =
+  /\s*-\s*(remaster(ed)?(\s*\d{4})?|live|radio\s+edit|acoustic|mono|stereo|deluxe.*)$/gi;
+
+export function normalizeUnicode(input: string): string {
+  return input
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .trim();
+}
+
+export function stripFeaturingAndTags(title: string): string {
+  return normalizeUnicode(title)
+    .replace(FEAT_REGEX, '')
+    .replace(VERSION_SUFFIX_REGEX, '')
+    .replace(DASH_VERSION_REGEX, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeForMatching(input: string): string {
+  return stripFeaturingAndTags(input)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractPrimaryArtist(artist: string): string {
+  const normalized = normalizeUnicode(artist);
+  const split = normalized.split(/,|&|\band\b|\bfeat\.?\b|\bft\.?\b|\bx\b/i);
+  return (split[0] ?? normalized).trim();
+}
+
+export function buildTrackKey(artist: string, title: string): string {
+  return `${normalizeForMatching(extractPrimaryArtist(artist))}::${normalizeForMatching(title)}`;
+}

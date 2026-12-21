@@ -1,0 +1,162 @@
+package com.lyrq.native
+
+import com.lyrq.native.models.MusicSessionPayload
+import org.json.JSONObject
+
+data class NativeLyricLine(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val translation: String? = null
+)
+
+data class ActiveLyricSnapshot(
+    val title: String,
+    val artist: String,
+    val provider: String,
+    val syncLevel: String,
+    val isPlaying: Boolean,
+    val positionMs: Long,
+    val activeLineIndex: Int,
+    val previousLine: String?,
+    val activeLine: String,
+    val nextLine: String?,
+    val nextLine2: String?,
+    val allLines: List<NativeLyricLine>
+)
+
+object LyricsSyncStateManager {
+
+    private val lock = Any()
+    private var docTitle: String = ""
+    private var docArtist: String = ""
+    private var docProvider: String = ""
+    private var docSyncLevel: String = "plain"
+    private var lines: List<NativeLyricLine> = emptyList()
+
+    fun setPayloadJson(json: String?) {
+        synchronized(lock) {
+            if (json.isNullOrBlank()) {
+                docTitle = ""
+                docArtist = ""
+                docProvider = ""
+                docSyncLevel = "plain"
+                lines = emptyList()
+                return
+            }
+            try {
+                val root = JSONObject(json)
+                docTitle = root.optString("title", "")
+                docArtist = root.optString("artist", "")
+                docProvider = root.optString("provider", "")
+                docSyncLevel = root.optString("syncLevel", "plain")
+                val arr = root.optJSONArray("lines")
+                val parsed = ArrayList<NativeLyricLine>(arr?.length() ?: 0)
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val text = obj.optString("text", "").trim()
+                        if (text.isEmpty()) continue
+                        parsed.add(
+                            NativeLyricLine(
+                                text = text,
+                                startMs = obj.optLong("startMs", 0L),
+                                endMs = obj.optLong("endMs", 0L),
+                                translation = obj.optString("translation", "").ifBlank { null }
+                            )
+                        )
+                    }
+                }
+                lines = parsed
+            } catch (_: Exception) {
+                lines = emptyList()
+            }
+        }
+    }
+
+    fun getCurrentSnapshot(
+        session: MusicSessionPayload?,
+        syncOffsetMs: Long = 0L
+    ): ActiveLyricSnapshot {
+        synchronized(lock) {
+            val isPlaying = session?.isPlaying == true
+            val posMs = if (session != null) {
+                (session.positionMs + syncOffsetMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+
+            val title = session?.title?.takeIf { it.isNotBlank() } ?: docTitle
+            val artist = session?.artist?.takeIf { it.isNotBlank() } ?: docArtist
+
+            if (lines.isEmpty()) {
+                val fallback = if (isPlaying && title.isNotBlank()) {
+                    "Searching lyrics for $title..."
+                } else {
+                    "Play music on Spotify, Apple Music, or YouTube"
+                }
+                return ActiveLyricSnapshot(
+                    title = title,
+                    artist = artist,
+                    provider = docProvider,
+                    syncLevel = docSyncLevel,
+                    isPlaying = isPlaying,
+                    positionMs = posMs,
+                    activeLineIndex = -1,
+                    previousLine = null,
+                    activeLine = fallback,
+                    nextLine = null,
+                    nextLine2 = null,
+                    allLines = emptyList()
+                )
+            }
+
+            if (docSyncLevel == "plain") {
+                return ActiveLyricSnapshot(
+                    title = title,
+                    artist = artist,
+                    provider = docProvider,
+                    syncLevel = docSyncLevel,
+                    isPlaying = isPlaying,
+                    positionMs = posMs,
+                    activeLineIndex = 0,
+                    previousLine = null,
+                    activeLine = lines.first().text,
+                    nextLine = lines.getOrNull(1)?.text,
+                    nextLine2 = lines.getOrNull(2)?.text,
+                    allLines = lines
+                )
+            }
+
+            var idx = -1
+            for (i in lines.indices) {
+                if (posMs >= lines[i].startMs) {
+                    idx = i
+                } else {
+                    break
+                }
+            }
+
+            val activeText = if (idx >= 0) {
+                lines[idx].text
+            } else {
+                lines.first().text
+            }
+
+            return ActiveLyricSnapshot(
+                title = title,
+                artist = artist,
+                provider = docProvider,
+                syncLevel = docSyncLevel,
+                isPlaying = isPlaying,
+                positionMs = posMs,
+                activeLineIndex = idx,
+                previousLine = if (idx > 0) lines[idx - 1].text else null,
+                activeLine = activeText,
+                nextLine = lines.getOrNull(if (idx >= 0) idx + 1 else 1)?.text,
+                nextLine2 = lines.getOrNull(if (idx >= 0) idx + 2 else 2)?.text,
+                allLines = lines
+            )
+        }
+    }
+}
