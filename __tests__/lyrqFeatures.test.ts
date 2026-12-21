@@ -356,15 +356,15 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       );
       expect(homeTree!.root.findByProps({testID: 'home-player-time-elapsed'})).toBeTruthy();
 
-      // Initially controls are hidden until screen tap
+      // Playback transport (Previous, Play/Pause, Next) is always visible; lyrics overlay icons start hidden
       expect(
         homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
-      ).toBe('none');
+      ).toBe('auto');
       expect(
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Tapping the screen reveals controls on both sides and does NOT navigate away
+      // Tapping the screen reveals overlay icons and does NOT navigate away
       act(() => {
         rootScreen.props.onStartShouldSetResponderCapture();
       });
@@ -376,13 +376,13 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
 
-      // Auto-hides after 3000ms
+      // Auto-hides lyrics overlay icons after 3000ms while keeping playback controls visible
       act(() => {
         jest.advanceTimersByTime(3100);
       });
       expect(
         homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
-      ).toBe('none');
+      ).toBe('auto');
       expect(
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');

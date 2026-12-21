@@ -175,7 +175,7 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
               Auto-Hide Clickable Icons
             </Text>
             <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Hides Play/Pause, Next, Previous, Settings & Expand icons; tap screen to reveal
+              Hides Info, Studio, Search, Settings & Expand icons; keeps Play/Pause, Next & Previous visible
             </Text>
           </View>
           <Switch

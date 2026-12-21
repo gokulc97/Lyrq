@@ -410,20 +410,17 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
           </View>
         )}
 
-        {/* Auto-hidden Transport Overlay inside Player (Prev / PlayPause / Next only) */}
-        <Animated.View
+        {/* Always-Visible Transport Controls inside Player (Prev / PlayPause / Next) */}
+        <View
           testID="home-player-controls-overlay"
-          pointerEvents={controlsVisible ? 'auto' : 'none'}
-          style={[styles.playerTransportWrap, controlsAnimatedStyle]}>
+          pointerEvents="auto"
+          style={styles.playerTransportWrap}>
           <Pressable
             testID="home-player-prev-btn"
             accessibilityRole="button"
             accessibilityLabel="Previous Track"
             disabled={!session?.canSkipPrevious}
-            onPress={() => {
-              revealControls();
-              sendAction('previous');
-            }}
+            onPress={() => sendAction('previous')}
             style={[styles.transportBtn, {opacity: session?.canSkipPrevious ? 1 : 0.36}]}>
             <PreviousTrackIcon size={24} color={fgPrimary} />
           </Pressable>
@@ -433,10 +430,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             accessibilityRole="button"
             accessibilityLabel={session?.isPlaying ? 'Pause' : 'Play'}
             disabled={!session}
-            onPress={() => {
-              revealControls();
-              sendAction(session?.isPlaying ? 'pause' : 'play');
-            }}
+            onPress={() => sendAction(session?.isPlaying ? 'pause' : 'play')}
             style={[styles.playPauseBtn, {opacity: session ? 1 : 0.36}]}>
             {session?.isPlaying ? (
               <PauseBarsIcon size={30} color={fgPrimary} />
@@ -450,14 +444,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             accessibilityRole="button"
             accessibilityLabel="Next Track"
             disabled={!session?.canSkipNext}
-            onPress={() => {
-              revealControls();
-              sendAction('next');
-            }}
+            onPress={() => sendAction('next')}
             style={[styles.transportBtn, {opacity: session?.canSkipNext ? 1 : 0.36}]}>
             <NextTrackIcon size={24} color={fgPrimary} />
           </Pressable>
-        </Animated.View>
+        </View>
       </View>
     </View>
   );
