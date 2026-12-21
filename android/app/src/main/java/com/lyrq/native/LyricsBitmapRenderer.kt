@@ -121,8 +121,10 @@ object LyricsBitmapRenderer {
         }
 
         val extraLines = buildList {
-            if (prefs.widgetLinesCount >= 2 && !snapshot.nextLine.isNullOrBlank()) add(snapshot.nextLine)
-            if (prefs.widgetLinesCount >= 3 && !snapshot.nextLine2.isNullOrBlank()) add(snapshot.nextLine2)
+            val next1 = snapshot.nextLine
+            val next2 = snapshot.nextLine2
+            if (prefs.widgetLinesCount >= 2 && !next1.isNullOrBlank()) add(next1)
+            if (prefs.widgetLinesCount >= 3 && !next2.isNullOrBlank()) add(next2)
         }
         for (extra in extraLines) {
             if (cursorY > heightPx - 20f * density) break
@@ -219,13 +221,14 @@ object LyricsBitmapRenderer {
         canvas.restore()
         cursorY += al.height + 4f * density
 
-        if (prefs.notificationShowNextLine && !snapshot.nextLine.isNullOrBlank() && cursorY < heightPx - 14f * density) {
+        val nextLine = snapshot.nextLine
+        if (prefs.notificationShowNextLine && !nextLine.isNullOrBlank() && cursorY < heightPx - 14f * density) {
             val nextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textDim
                 textSize = (prefs.notificationFontSize * 0.85f).coerceIn(11f, 16f) * density
                 this.typeface = typeface
             }
-            val nl = StaticLayout.Builder.obtain(snapshot.nextLine, 0, snapshot.nextLine.length, nextPaint, availWidth)
+            val nl = StaticLayout.Builder.obtain(nextLine, 0, nextLine.length, nextPaint, availWidth)
                 .setMaxLines(1)
                 .build()
             canvas.save()

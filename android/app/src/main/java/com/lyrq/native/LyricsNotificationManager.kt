@@ -51,11 +51,17 @@ object LyricsNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val shouldShowLyrics = prefs.notificationEnabled &&
+        val activeSession = if (
+            prefs.notificationEnabled &&
             session != null &&
             (session.isPlaying || !prefs.notificationOnlyWhilePlaying)
+        ) {
+            session
+        } else {
+            null
+        }
 
-        if (!shouldShowLyrics) {
+        if (activeSession == null) {
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_lyrq_note)
                 .setContentTitle("Lyrq Lyrics Listener")
@@ -66,12 +72,12 @@ object LyricsNotificationManager {
                 .build()
         }
 
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(activeSession, prefs.lyricsSyncOffsetMs)
         val bmp = LyricsBitmapRenderer.renderNotificationBitmap(
             context = context,
             snapshot = snapshot,
             prefs = prefs,
-            accentHex = session.artworkAccentColor ?: session.artworkSecondaryColor
+            accentHex = activeSession.artworkAccentColor ?: activeSession.artworkSecondaryColor
         )
 
         val remoteViews = RemoteViews(context.packageName, R.layout.lyrq_notification_lyrics)
@@ -81,7 +87,7 @@ object LyricsNotificationManager {
             remoteViews.setViewVisibility(R.id.lyrq_notif_controls, View.VISIBLE)
             remoteViews.setImageViewResource(
                 R.id.lyrq_notif_play_pause,
-                if (session.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                if (activeSession.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
             )
             remoteViews.setOnClickPendingIntent(
                 R.id.lyrq_notif_prev,
