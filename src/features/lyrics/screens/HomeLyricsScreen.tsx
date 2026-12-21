@@ -196,7 +196,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const showArtwork = Boolean(session?.artworkUri && !artLoadFailed);
   const artworkSize = isLandscape
     ? Math.round(Math.max(128, Math.min(height * 0.48, width * 0.25, 224)))
-    : Math.round(Math.max(92, Math.min(width * 0.28, height * 0.16, 122)));
+    : Math.round(Math.max(112, Math.min(width * 0.34, height * 0.17, 148)));
 
   const outputSpecText = useMemo(() => {
     const parts: string[] = [];
@@ -301,7 +301,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   {
                     color: fgPrimary,
                     fontFamily: theme.appFontFamily,
-                    fontSize: isLandscape ? 19 : 18,
+                    fontSize: isLandscape ? 19 : 19,
+                    textAlign: isLandscape ? 'left' : 'center',
                   },
                 ]}
                 numberOfLines={2}>
@@ -313,7 +314,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               testID="home-player-artist-album"
               style={[
                 styles.artistAlbumText,
-                {color: fgSecondary, fontFamily: theme.appFontFamily},
+                {
+                  color: fgSecondary,
+                  fontFamily: theme.appFontFamily,
+                  textAlign: isLandscape ? 'left' : 'center',
+                },
               ]}
               numberOfLines={1}>
               {session
@@ -323,7 +328,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             </Text>
 
             {/* Playing Device & Output Route Details inside Player Card */}
-            <View style={styles.playerDeviceRow}>
+            <View
+              style={[
+                styles.playerDeviceRow,
+                !isLandscape && styles.playerDeviceRowCentered,
+              ]}>
               <AudioOutputBadge />
               {outputSpecText ? (
                 <Text
@@ -356,7 +365,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             </View>
           </View>
         ) : (
-          <View style={styles.idleActionsRow}>
+          <View
+            style={[
+              styles.idleActionsRow,
+              !isLandscape && styles.playerDeviceRowCentered,
+            ]}>
             {!permissions.notificationListener ? (
               <Pressable
                 onPress={() => navigation.navigate('PermissionSetup')}
@@ -629,7 +642,7 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   portraitPlayerContent: {
-    gap: 12,
+    gap: 10,
   },
   landscapePlayerContent: {
     width: '100%',
@@ -638,24 +651,23 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   portraitHero: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
   landscapeHero: {
     alignItems: 'flex-start',
     gap: 16,
   },
   artworkShadowBox: {
-    borderRadius: 15,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.4,
-    shadowRadius: 18,
-    shadowOffset: {width: 0, height: 8},
-    elevation: 10,
+    shadowOpacity: 0.42,
+    shadowRadius: 20,
+    shadowOffset: {width: 0, height: 10},
+    elevation: 12,
   },
   artworkImg: {
     width: '100%',
@@ -666,9 +678,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   portraitMetaCol: {
-    flex: 1,
-    gap: 5,
-    justifyContent: 'center',
+    width: '100%',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
   },
   landscapeMetaCol: {
     width: '100%',
@@ -688,6 +701,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginTop: 4,
+  },
+  playerDeviceRowCentered: {
+    justifyContent: 'center',
   },
   audioSpecText: {
     fontSize: 10,

@@ -40,6 +40,7 @@ interface AnimatedLyricLineProps {
   displayMode: LyricsDisplayMode;
   isActive: boolean;
   isPast: boolean;
+  lineDistance: number;
   syncState: ActiveSyncState;
   styleSettings: LyricsStyleSettings;
   presentation: LyricsPresentationStyle;
@@ -66,6 +67,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   displayMode,
   isActive,
   isPast,
+  lineDistance,
   syncState,
   styleSettings,
   presentation,
@@ -92,7 +94,15 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
 
   const isTypographyProgressiveMode = displayMode === 'word' || displayMode === 'syllable';
 
-  const lineTargetOpacity = 1;
+  const lineTargetOpacity = isActive
+    ? 1
+    : lineDistance <= 1
+    ? 0.86
+    : lineDistance === 2
+    ? 0.64
+    : lineDistance === 3
+    ? 0.44
+    : 0.28;
 
   const targetScale = displayMode === 'line' && isActive ? 1.075 : 1.0;
 
@@ -238,6 +248,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     prev.displayMode !== next.displayMode ||
     prev.isActive !== next.isActive ||
     prev.isPast !== next.isPast ||
+    prev.lineDistance !== next.lineDistance ||
     prev.fontSize !== next.fontSize ||
     prev.docLanguage !== next.docLanguage ||
     prev.customFonts !== next.customFonts ||
@@ -456,11 +467,12 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
       contentContainerStyle={[
         styles.contentContainer,
         {
-          paddingHorizontal: compact ? 18 : 26,
+          paddingHorizontal: compact ? 22 : 28,
           paddingTop: topPad,
           paddingBottom: bottomPad,
         },
       ]}
+      fadingEdgeLength={compact ? 84 : 108}
       showsVerticalScrollIndicator={false}>
       {activeDoc.lines.map((line, idx) => (
         <AnimatedLyricLine
@@ -470,6 +482,9 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
           displayMode={displayMode}
           isActive={idx === syncState.lineIndex}
           isPast={syncState.lineIndex >= 0 && idx < syncState.lineIndex}
+          lineDistance={
+            syncState.lineIndex >= 0 ? Math.min(4, Math.abs(idx - syncState.lineIndex)) : 0
+          }
           syncState={syncState}
           styleSettings={styleSettings}
           presentation={presentation}

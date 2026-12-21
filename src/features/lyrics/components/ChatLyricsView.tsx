@@ -165,35 +165,6 @@ const ChatBubbleTail: React.FC<{
 });
 
 /**
- * Memoized top gradient vignette mask so SVG gradients never re-render during lyrics ticks.
- */
-const ChatTopFadeMask: React.FC<{
-  height: number;
-  fadeMaskColor: string;
-  hasExternalBgEffect: boolean;
-}> = React.memo(({height, fadeMaskColor, hasExternalBgEffect}) => {
-  const topFadeId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
-  return (
-    <View pointerEvents="none" style={[styles.topFadeMask, {height}]}>
-      <Svg width="100%" height="100%" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient id={`topFade-${topFadeId}`} x1="0" y1="0" x2="0" y2="1">
-            <Stop
-              offset="0%"
-              stopColor={fadeMaskColor}
-              stopOpacity={hasExternalBgEffect ? '0.78' : '0.96'}
-            />
-            <Stop offset="58%" stopColor={fadeMaskColor} stopOpacity="0.54" />
-            <Stop offset="100%" stopColor={fadeMaskColor} stopOpacity="0" />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#topFade-${topFadeId})`} />
-      </Svg>
-    </View>
-  );
-});
-
-/**
  * Individual syllable revealed smoothly on UI thread inside the active bubble.
  */
 const ChatAnimatedSyllable: React.FC<{
@@ -1809,10 +1780,10 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       () => [
         styles.scrollContent,
         {
-          paddingTop: compact ? 10 : Math.max(16, insets.bottom + 10),
-          paddingBottom: compact ? 14 : Math.max(70, insets.top + 54),
-          paddingLeft: compact ? 12 : Math.max(20, insets.left + 12),
-          paddingRight: compact ? 12 : Math.max(20, insets.right + 12),
+          paddingTop: compact ? 12 : Math.max(16, insets.bottom + 10),
+          paddingBottom: compact ? 24 : Math.max(70, insets.top + 54),
+          paddingLeft: compact ? 14 : Math.max(20, insets.left + 12),
+          paddingRight: compact ? 14 : Math.max(20, insets.right + 12),
         },
       ],
       [compact, insets.bottom, insets.top, insets.left, insets.right],
@@ -1843,15 +1814,13 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const nextDescriptor =
       visibleCount < conversation.length ? conversation[visibleCount] : undefined;
 
-    // The shared background layer is always mounted. Only the explicit None option should make
-    // this canvas supply its own black surface; all cinematic modes stay behind chat content.
+    // Let the shared visual background shine through cleanly whenever enabled.
     const hasExternalBgEffect = effectsType !== 'none';
-    const canvasBg = isLightTheme
-      ? '#F2F2F7'
-      : hasExternalBgEffect
+    const canvasBg = hasExternalBgEffect
       ? 'transparent'
+      : isLightTheme
+      ? '#F2F2F7'
       : '#000000';
-    const fadeMaskColor = isLightTheme ? '#F2F2F7' : '#000000';
 
     const bottomAccessory = (
       <ChatBottomTypingAccessory
@@ -1940,6 +1909,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={48}
           onScroll={handleScroll}
+          fadingEdgeLength={compact ? 64 : 88}
           showsVerticalScrollIndicator={false}
           style={styles.scroll}
           contentContainerStyle={contentContainerStyle}
@@ -1967,12 +1937,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
             </Pressable>
           </View>
         ) : null}
-
-        <ChatTopFadeMask
-          height={compact ? 22 : 64}
-          fadeMaskColor={fadeMaskColor}
-          hasExternalBgEffect={hasExternalBgEffect}
-        />
       </View>
     );
   },
@@ -2339,13 +2303,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.3,
-  },
-  topFadeMask: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 5,
   },
   centerBox: {
     flex: 1,
