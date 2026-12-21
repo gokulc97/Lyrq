@@ -273,7 +273,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
     }
   });
 
-  it('supports Solid Color lyrics background using Primary bg & Secondary text, Home tap-to-reveal auto-hide, and Player/Expand navigation', () => {
+  it('supports Solid Color lyrics background, 50/50 Player & Lyrics cards with audio device info, tap-to-reveal overlay, and Song Name navigation', () => {
     jest.useFakeTimers();
     const pair = DEFAULT_COLOR_PAIRS[1]!; // Midnight Ice: primary #081426, secondary #67E8F9
     const theme = createThemeFromColorPair(pair, false);
@@ -330,7 +330,22 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         );
       });
 
-      expect(homeTree!.root.findByProps({testID: 'music-effects-card-solid_color'})).toBeTruthy();
+      const playerCard = homeTree!.root.findByProps({testID: 'home-player-card'});
+      const lyricsArea = homeTree!.root.findByProps({testID: 'home-lyrics-tap-area'});
+
+      // Background effect is scoped only to Lyrics Card, not Player Card
+      expect(lyricsArea.findByProps({testID: 'music-effects-card-solid_color'})).toBeTruthy();
+      expect(playerCard.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
+
+      // Lyrics & menu circle buttons removed from Player Card
+      expect(playerCard.findAllByProps({testID: 'home-player-mode-btn'})).toHaveLength(0);
+      expect(playerCard.findAllByProps({testID: 'home-player-search-btn'})).toHaveLength(0);
+
+      // Audio device details live inside Player Card
+      const playerTexts = playerCard
+        .findAllByType('Text' as any)
+        .map(n => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+      expect(playerTexts.some(t => t.includes('Phone Speaker') || t.includes('Sony WH-1000XM5'))).toBe(true);
       expect(homeTree!.root.findByProps({testID: 'home-player-title'}).props.children).toBe('Toxic');
       expect(homeTree!.root.findByProps({testID: 'home-player-artist-album'}).props.children).toBe(
         'Britney Spears · In the Zone',
@@ -345,12 +360,11 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Tap screen (lyrics area) -> shows icons on BOTH player card & lyrics side for 3s
+      // Tapping Player Card reveals controls and does NOT navigate away
       act(() => {
-        homeTree!.root
-          .findByProps({testID: 'home-lyrics-tap-area'})
-          .props.onStartShouldSetResponderCapture();
+        playerCard.props.onStartShouldSetResponderCapture();
       });
+      expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenMusicPlayer');
       expect(
         homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
@@ -369,9 +383,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Clicking Player Card opens dedicated FullScreenMusicPlayer; Expand icon opens FullScreenLyrics
+      // Clicking Song Name navigates to FullScreenMusicPlayer; Expand icon opens FullScreenLyrics
       act(() => {
-        homeTree!.root.findByProps({testID: 'home-player-card'}).props.onPress();
+        homeTree!.root.findByProps({testID: 'home-player-song-title-btn'}).props.onPress();
       });
       expect(mockNav.navigate).toHaveBeenCalledWith('FullScreenMusicPlayer');
 
