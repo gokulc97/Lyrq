@@ -37,6 +37,33 @@ class LyrqNativeModule(private val reactContext: ReactApplicationContext) :
 
     override fun getName(): String = "LyrqNative"
 
+    // Safe-area insets alone cannot distinguish a centered camera from a wide notch.
+    @ReactMethod
+    fun getPlayerCutout(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            promise.resolve(null)
+            return
+        }
+        activity.runOnUiThread {
+            val view = activity.window.decorView
+            val rect = view.rootWindowInsets?.displayCutout?.boundingRects?.singleOrNull()
+            if (rect == null) {
+                promise.resolve(null)
+                return@runOnUiThread
+            }
+            val density = view.resources.displayMetrics.density.toDouble()
+            promise.resolve(Arguments.createMap().apply {
+                putDouble("width", view.width / density)
+                putDouble("height", view.height / density)
+                putDouble("left", rect.left / density)
+                putDouble("right", rect.right / density)
+                putDouble("top", rect.top / density)
+                putDouble("bottom", rect.bottom / density)
+            })
+        }
+    }
+
     init {
         reactContext.addLifecycleEventListener(this)
         reactContext.addActivityEventListener(this)

@@ -7,8 +7,18 @@ import {
   NativeMusicSession,
 } from './types';
 
+export interface PlayerCutout {
+  width: number;
+  height: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 const nativeModule = NativeModules.LyrqNative as
   | (LyrqNativeInterface & {
+      getPlayerCutout?: () => Promise<PlayerCutout | null>;
       addListener: (eventName: string) => void;
       removeListeners: (count: number) => void;
     })
@@ -16,6 +26,10 @@ const nativeModule = NativeModules.LyrqNative as
 
 const isNativeAvailable = Platform.OS === 'android' && Boolean(nativeModule);
 const emitter = isNativeAvailable && nativeModule ? new NativeEventEmitter(nativeModule) : null;
+
+export function getPlayerCutout(): Promise<PlayerCutout | null> {
+  return nativeModule?.getPlayerCutout?.() ?? Promise.resolve(null);
+}
 
 export const mockBridge = new MockLyrqNativeBridge();
 

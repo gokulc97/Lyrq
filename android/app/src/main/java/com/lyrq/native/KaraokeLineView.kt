@@ -34,6 +34,7 @@ class KaraokeLineView(context: Context) : View(context) {
     private var textAlignName: String? = "center"
     private var highlightMode: String = "syllable"
     private var fixedLayout = false
+    private var syntheticBold = false
     private var sweep: FixedLyricsSweep? = null
 
     private var isActiveLine: Boolean = false
@@ -133,6 +134,13 @@ class KaraokeLineView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun setSyntheticBold(value: Boolean) {
+        if (syntheticBold == value) return
+        syntheticBold = value
+        layoutDirty = true
+        invalidate()
+    }
+
     fun setFontSizeSp(sp: Float) {
         if (sp != fontSizeSp) {
             fontSizeSp = sp
@@ -175,6 +183,7 @@ class KaraokeLineView(context: Context) : View(context) {
         }
         if (normalized != highlightMode) {
             highlightMode = normalized
+            scheduleNextFrameIfNeeded()
             invalidate()
         }
     }
@@ -241,7 +250,8 @@ class KaraokeLineView(context: Context) : View(context) {
 
     private fun scheduleNextFrameIfNeeded() {
         if (!isAttached || frameScheduled || !isShown) return
-        if (isActiveLine && (syllables.isEmpty() || computeLivePositionMs() >= syllables.last().endMs)) return
+        if (isActiveLine && (highlightMode == "line" || syllables.isEmpty() ||
+                computeLivePositionMs() >= syllables.last().endMs)) return
         if (!(isActiveLine && isPlaying) && !(!isActiveLine && isReleasing())) return
         frameScheduled = true
         Choreographer.getInstance().postFrameCallback(frameCallback)
@@ -259,7 +269,7 @@ class KaraokeLineView(context: Context) : View(context) {
         if (!layoutDirty && cachedLayout != null && cachedLayoutWidth == width) {
             return cachedLayout
         }
-        KaraokeTextLayoutHelper.configurePaint(textPaint, fontSizeSp, fontFamilyName)
+        KaraokeTextLayoutHelper.configurePaint(textPaint, fontSizeSp, fontFamilyName, syntheticBold)
         val wrapWidth = KaraokeTextLayoutHelper.effectiveWrapWidthPx(width)
         sweep = null
         cachedLayout = KaraokeTextLayoutHelper.buildStaticLayout(
@@ -302,7 +312,7 @@ class KaraokeLineView(context: Context) : View(context) {
         val padY = KaraokeTextLayoutHelper.verticalHighlightPadPx(fontSizeSp).toFloat()
         val inactiveOffsetX = computeInactiveLayoutOffsetX(layout)
 
-        if (!isActiveLine || syllables.isEmpty()) {
+        if (!isActiveLine || highlightMode == "line" || syllables.isEmpty()) {
             textPaint.shader = null
             textPaint.clearShadowLayer()
             textPaint.color = when {
@@ -362,7 +372,7 @@ class KaraokeLineView(context: Context) : View(context) {
                 .also { sweep = it }
             canvas.save()
             canvas.translate(inactiveOffsetX, padY)
-            renderer.draw(canvas, livePosMs, padY, liftWords = highlightMode != "line")
+            renderer.draw(canvas, livePosMs, padY)
             canvas.restore()
             return
         }

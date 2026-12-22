@@ -36,6 +36,7 @@ import {
   resolveEffectiveDisplayMode,
 } from '@/features/lyrics/engine/lyricsDiscoveryEngine';
 import {HomeLyricsScreen} from '@/features/lyrics/screens/HomeLyricsScreen';
+import {playerEdges} from '@/features/lyrics/components/playerEdges';
 import {lyricsHistoryService} from '@/features/lyrics/services/lyricsHistoryService';
 import {resolveLyricsColorsForMode} from '@/features/lyrics/synchronization/lyricsColorResolver';
 import {
@@ -272,6 +273,30 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
     } finally {
       if (tree) act(() => tree!.unmount());
     }
+  });
+
+  it('uses the portrait camera strip only when the camera fits between brand and buttons', () => {
+    const camera = {width: 390, height: 844, top: 6, bottom: 28, left: 184, right: 206};
+    const insets = {top: 32, left: 0, right: 0, bottom: 0};
+    const gap = {x: 74, width: 154};
+    expect(playerEdges(390, 844, insets, camera, gap).top).toBe(0);
+    expect(playerEdges(390, 844, insets, {...camera, right: 260}, gap).top).toBe(32);
+    expect(playerEdges(390, 844, insets, {...camera, left: 40}, gap).top).toBe(32);
+    expect(playerEdges(390, 844, insets, camera, null).top).toBe(32);
+    expect(playerEdges(390, 844, {...insets, top: 0}, camera, null).top).toBe(28);
+  });
+
+  it('extends only the landscape rows that clear the camera', () => {
+    const camera = {width: 844, height: 390, top: 184, bottom: 206, left: 6, right: 28};
+    const insets = {top: 0, left: 32, right: 0, bottom: 0};
+    const layout = playerEdges(844, 390, insets, camera, null);
+    expect(layout.left).toBe(36);
+    expect(layout.left + layout.headerMargin).toBe(16);
+    expect(layout.left + layout.controlsMargin).toBe(16);
+    expect(playerEdges(844, 390, {...insets, left: 0}, camera, null).left).toBe(32);
+    expect(playerEdges(844, 390, insets, {...camera, top: 8}, null).headerMargin).toBe(0);
+    expect(playerEdges(844, 390, insets, {...camera, bottom: 360}, null).controlsMargin).toBe(0);
+    expect(playerEdges(844, 390, insets, {...camera, width: 390}, null).headerMargin).toBe(0);
   });
 
   it.each([

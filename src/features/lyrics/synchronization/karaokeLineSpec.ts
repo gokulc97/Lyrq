@@ -34,16 +34,9 @@ export function buildKaraokeLineSpec(
   granularity: KaraokeGranularity = 'syllable',
   preserveText = false,
 ): KaraokeLineSpec {
-  if (granularity === 'line') {
-    return {
-      fullText: line.text,
-      ranges: line.endTimeMs > line.startTimeMs && !line.isInstrumental ? [{
-        id: line.id ?? String(line.index), text: line.text, startChar: 0, endChar: line.text.length,
-        startMs: line.startTimeMs, endMs: line.endTimeMs, isEstimated: line.timingOrigin === 'estimated',
-      }] : [],
-    };
-  }
-  if (!line.words || line.words.length === 0) {
+  // The active line flag controls the entire color in Line mode. A timed
+  // character range here would start a sweep across the whole verse.
+  if (granularity === 'line' || !line.words || line.words.length === 0) {
     return {
       fullText: line.text,
       ranges: [],
@@ -100,7 +93,17 @@ export function buildKaraokeLineSpec(
     const original: KaraokeRangeSpec[] = [];
     for (const range of ranges) {
       const startChar = line.text.indexOf(range.text, cursor);
-      if (startChar < 0) return buildKaraokeLineSpec(line, 'line');
+      if (startChar < 0) {
+        // If a provider's tokens differ from its written text, keep a
+        // continuous timed fill in the progressive modes only.
+        return {
+          fullText: line.text,
+          ranges: line.endTimeMs > line.startTimeMs && !line.isInstrumental ? [{
+            id: lineKey, text: line.text, startChar: 0, endChar: line.text.length,
+            startMs: line.startTimeMs, endMs: line.endTimeMs, isEstimated: true,
+          }] : [],
+        };
+      }
       cursor = startChar + range.text.length;
       original.push({...range, startChar, endChar: cursor});
     }

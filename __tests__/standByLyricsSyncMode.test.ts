@@ -574,12 +574,53 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     };
     const spec = buildKaraokeLineSpec(line, 'phoneme', true);
     expect(spec.fullText).toBe(line.text);
-    expect(buildKaraokeLineSpec(line, 'line', true).ranges).toHaveLength(1);
+    expect(buildKaraokeLineSpec(line, 'line', true)).toEqual({fullText: line.text, ranges: []});
     const sky = spec.ranges[1]!;
     expect(sky).toMatchObject({startChar: 4, endChar: 7});
     expect(computeSyllableHighlightFrame(sky, 950).progress).toBeCloseTo(5 / 6);
     expect(computeSyllableHighlightFrame(sky, 550).progress).toBeCloseTo(1 / 3);
     expect(computeSyllableHighlightFrame(sky, 250).progress).toBe(0);
+  });
+
+  it.each(['apple_music', 'poster'] as const)('keeps Tamil bold through timing changes in %s', presentation => {
+    const tamil = 'மழை வரும்';
+    const doc = {...sampleLineDoc, language: 'ta', lines: [
+      {...sampleLineDoc.lines[0]!, text: tamil},
+      sampleLineDoc.lines[1]!,
+    ]};
+    for (const mode of ['line', 'word', 'syllable'] as const) {
+      useLyricsStore.getState().setDocument(doc, mode);
+      useLyricsStore.getState().updatePosition(1001, mode);
+      let tree!: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(React.createElement(SynchronizedLyricsView, {
+          document: doc, presentation, styleSettings: DEFAULT_LYRICS_STYLE, displayMode: mode,
+        }));
+      });
+      try {
+        const fields = tree.root.findAllByType('Text' as any);
+        if (mode === 'line') {
+          const wholeLine = fields.find(field => field.props.children === tamil)!;
+          const style = StyleSheet.flatten(wholeLine.props.style);
+          expect(style.fontWeight).toBe('800');
+          if (presentation === 'apple_music') {
+            const active = tree.root.findAllByType(KaraokeLineText)[0]!;
+            expect(active.props.isActive).toBe(true);
+            expect(style.color).toBe(active.props.activeColorOverride);
+          }
+        }
+        if (presentation === 'apple_music' || mode !== 'line') {
+          const [active, next] = tree.root.findAllByType(KaraokeLineText);
+          expect(active!.props.syntheticBold).toBe(true);
+          expect(next!.props.syntheticBold).toBe(false);
+          const spec = buildKaraokeLineSpec(active!.props.line, mode, active!.props.fixedLayout);
+          if (mode === 'line') expect(spec.ranges).toHaveLength(0);
+          else expect(spec.ranges.length).toBeGreaterThan(1);
+        }
+      } finally {
+        act(() => tree.unmount());
+      }
+    }
   });
 
   it('reuses fixed typography in all four Apple modes and anchors the scale to each voice', () => {

@@ -56,6 +56,11 @@ class KaraokeLineViewManager : BaseViewManager<KaraokeLineView, KaraokeLineShado
         view.setFixedLayout(enabled)
     }
 
+    @ReactProp(name = "syntheticBold", defaultBoolean = false)
+    fun setSyntheticBold(view: KaraokeLineView, enabled: Boolean) {
+        view.setSyntheticBold(enabled)
+    }
+
     @ReactProp(name = "fontSize", defaultFloat = 24f)
     fun setFontSize(view: KaraokeLineView, fontSize: Float) {
         view.setFontSizeSp(fontSize)

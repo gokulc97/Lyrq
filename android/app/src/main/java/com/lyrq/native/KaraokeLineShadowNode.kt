@@ -18,6 +18,7 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
     private var text: String = ""
     private var fontSize: Float = 24f
     private var fontFamily: String? = null
+    private var syntheticBold = false
     private var lineSpacing: Float = 1.24f
     private var textAlign: String? = "center"
 
@@ -53,6 +54,14 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
         }
     }
 
+    @ReactProp(name = "syntheticBold", defaultBoolean = false)
+    fun setSyntheticBold(value: Boolean) {
+        if (value != syntheticBold) {
+            syntheticBold = value
+            dirty()
+        }
+    }
+
     @ReactProp(name = "lineSpacing", defaultFloat = 1.24f)
     fun setLineSpacing(value: Float) {
         if (value != lineSpacing) {
@@ -77,7 +86,7 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
         heightMode: YogaMeasureMode
     ): Long {
         runCatching { themedContext?.let { KaraokeTextLayoutHelper.init(it) } }
-        KaraokeTextLayoutHelper.configurePaint(measurePaint, fontSize, fontFamily)
+        KaraokeTextLayoutHelper.configurePaint(measurePaint, fontSize, fontFamily, syntheticBold)
         val padY = KaraokeTextLayoutHelper.verticalHighlightPadPx(fontSize) * 2
 
         if (text.isEmpty()) {

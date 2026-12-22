@@ -124,7 +124,7 @@ internal class FixedLyricsSweep(
         canvas.restore()
     }
 
-    fun draw(canvas: Canvas, now: Double, pad: Float, liftWords: Boolean) {
+    fun draw(canvas: Canvas, now: Double, pad: Float) {
         val paint = layout.paint
         for (row in rows.indices) {
             val parts = rows[row]
@@ -159,7 +159,7 @@ internal class FixedLyricsSweep(
             val bottom = layout.getLineBottom(row) + if (row == rows.lastIndex) pad else 0f
             canvas.save()
             canvas.clipRect(-pad, top, layout.width + pad, bottom)
-            if (liftWords) drawRow(canvas, row, now, pad) else layout.draw(canvas)
+            drawRow(canvas, row, now, pad)
             canvas.restore()
         }
         paint.shader = null

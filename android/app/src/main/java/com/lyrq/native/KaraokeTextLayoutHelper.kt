@@ -135,11 +135,14 @@ internal object KaraokeTextLayoutHelper {
         }
     }
 
-    fun configurePaint(paint: TextPaint, fontSizeSp: Float, fontFamily: String?) {
+    fun configurePaint(paint: TextPaint, fontSizeSp: Float, fontFamily: String?, syntheticBold: Boolean) {
         paint.isAntiAlias = true
         paint.isSubpixelText = true
         paint.textSize = PixelUtil.toPixelFromSP(fontSizeSp.coerceAtLeast(10f))
         paint.typeface = buildTypeface(fontFamily)
+        // Some Tamil fallback faces only provide regular outlines. Use the
+        // same emboldening for Yoga measurement and the animated canvas.
+        paint.isFakeBoldText = syntheticBold
     }
 
     fun buildStaticLayout(

@@ -153,6 +153,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   );
   const align = side ?? (poster ? 'left' : styleSettings.textAlign);
   const useCustomAssetFont = isCustomBundledLyricsFont(lineFontFamily);
+  const boldTamil = (apple || poster) && /[\u0B80-\u0BFF]/u.test(line.text);
 
   return (
     <Animated.View
@@ -198,6 +199,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
             line={line}
             granularity={displayMode}
             fixedLayout={apple}
+            syntheticBold={boldTamil}
             isActive={isActive}
             isPast={isPast}
             fontSize={fontSize}
@@ -305,6 +307,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     return false;
   }
 
+  if (next.displayMode === 'line') return true;
   if (next.presentation === 'apple_music' || next.displayMode === 'syllable' || next.displayMode === 'word') {
     if (!next.isActive) return true;
     if (useNativeKaraoke) {
@@ -318,9 +321,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     return prev.fallbackPositionMs === next.fallbackPositionMs;
   }
 
-  // In LINE / PHONEME modes, non-active lines never change until lineIndex advances
-  if (!next.isActive && !prev.isActive) return true;
-  return next.displayMode === 'line' || prev.syncState === next.syncState;
+  return !next.isActive || prev.syncState === next.syncState;
 });
 
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (props) => {
@@ -374,7 +375,7 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
   const usesNativeProgressive =
     useNativeKaraoke && (apple || displayMode === 'syllable' || displayMode === 'word');
   const lastPositionMs = useLyricsStore((s) =>
-    (!apple && displayMode === 'line') || (usesNativeProgressive && session) ? 0 : s.lastPositionMs,
+    displayMode === 'line' || (usesNativeProgressive && session) ? 0 : s.lastPositionMs,
   );
 
   const isFocusMode = presentation === 'active_word';

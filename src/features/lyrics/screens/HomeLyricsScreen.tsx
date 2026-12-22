@@ -20,6 +20,8 @@ import {
   SettingsIcon,
 } from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
+import {getPlayerCutout, PlayerCutout} from '@/native/android/LyrqNative';
+import {playerEdges} from '../components/playerEdges';
 import {computeContrastRatio, hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyrqMark, SignalSleeve} from '@/core/components/LyrqMark';
@@ -94,8 +96,23 @@ const Timeline = React.memo(({color, ink}: {color: string; ink: string}) => {
 export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
-  const {width, height} = useWindowDimensions();
+  // Immersive mode can use more space than Android's window metrics report.
+  const windowSize = useWindowDimensions();
+  const [viewport, setViewport] = useState<{width: number; height: number} | null>(null);
+  const {width, height} = viewport ?? windowSize;
   const isLandscape = width > height;
+  const [camera, setCamera] = useState<PlayerCutout | null>(null);
+  const [headerGap, setHeaderGap] = useState<{x: number; width: number} | null>(null);
+  useEffect(() => {
+    setCamera(null);
+    if (!viewport) return;
+    let current = true;
+    getPlayerCutout().then(bounds => {
+      if (current) setCamera(bounds);
+    }).catch(() => {}); // Keep the full safe inset if precise bounds are unavailable.
+    return () => { current = false; };
+  }, [viewport, insets.top, insets.left, insets.right]);
+  const edges = playerEdges(width, height, insets, camera, headerGap);
 
   const session = useMusicStore((s) => s.session);
   const showOutput = useSettingsStore((s) => s.showAudioOutputIndicator);
@@ -201,7 +218,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       : Math.min(110, Math.max(65, width * 0.24));
   const usableWidth = width - insets.left - insets.right;
   const playerWidth = Math.min(usableWidth * 0.52, Math.max(286, usableWidth * 0.385));
-  const gutter = isLandscape ? 16 : 21;
   const type = {fontFamily: theme.appFontFamily, color: fg};
   const output = [
     audioOutput.deviceName,
@@ -234,6 +250,10 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   return (
     <View
       testID="home-screen-root"
+      onLayout={event => {
+        const {width: w, height: h} = event.nativeEvent.layout;
+        if (w > 0 && h > 0) setViewport({width: w, height: h});
+      }}
       onStartShouldSetResponderCapture={() => {
         revealControls();
         return false;
@@ -250,22 +270,28 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       <View
         testID="home-player-card"
         style={[
-          styles.player,
+          isLandscape && styles.landscapePlayer,
           {
             width: isLandscape ? playerWidth + insets.left : '100%',
-            paddingTop: insets.top,
-            paddingLeft: gutter + insets.left,
-            paddingRight: gutter + (isLandscape ? 0 : insets.right),
-            paddingBottom: 10 + (isLandscape ? insets.bottom : 0),
+            paddingTop: edges.top,
+            paddingLeft: edges.left,
+            paddingRight: edges.right,
+            paddingBottom: edges.bottom,
             borderColor: rule,
             borderRightWidth: isLandscape ? 1 : 0,
           },
         ]}
       >
-        <View style={[styles.row, {height: isLandscape ? 48 : 58}]}>
+        <View style={[styles.row, {height: edges.headerHeight, marginLeft: edges.headerMargin}]}>
           <LyrqMark size={19} color={accent} />
           <Text style={[styles.brand, type]}>LYRQ</Text>
-          <View style={styles.space} />
+          <View
+            style={styles.space}
+            onLayout={e => {
+              const {x, width: gapWidth} = e.nativeEvent.layout;
+              setHeaderGap({x, width: gapWidth});
+            }}
+          />
           {button('Find lyrics', openSearch, <SearchIcon color={fg} size={20} />)}
           {button(
             'Saved lyrics',
@@ -334,7 +360,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         </View>
         {session && <Timeline color={accent} ink={fg} />}
         {idle ? (
-          <View style={styles.idleActions}>
+          <View style={[styles.idleActions, {marginLeft: edges.controlsMargin}]}>
             <Pressable onPress={startPreview} style={[styles.cta, {backgroundColor: accent}]}>
               <PlayTriangleIcon size={13} color={ink} />
               <Text style={[styles.label, {color: ink}]}>PREVIEW</Text>
@@ -353,7 +379,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             </Pressable>
           </View>
         ) : (
-          <View testID="home-player-controls-overlay" pointerEvents="auto" style={styles.transport}>
+          <View testID="home-player-controls-overlay" pointerEvents="auto"
+            style={[styles.transport, {marginLeft: edges.controlsMargin}]}>
             <Pressable
               testID="home-sync-level-pill"
               accessibilityRole="button"
@@ -553,7 +580,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
 const styles = StyleSheet.create({
   root: {flex: 1, overflow: 'hidden'},
-  player: {justifyContent: 'center'},
+  landscapePlayer: {justifyContent: 'space-between'},
   row: {alignItems: 'center', flexDirection: 'row'},
   space: {flex: 1},
   brand: {marginLeft: 8, fontSize: 18, letterSpacing: -0.9},
