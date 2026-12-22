@@ -289,11 +289,14 @@ class MediaSessionTracker private constructor(private val context: Context) {
         )
     }
 
+    private val appLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private fun resolveAppName(packageName: String): String {
+        appLabels[packageName]?.let { return it }
         return try {
             val pm = context.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
-            pm.getApplicationLabel(appInfo).toString()
+            pm.getApplicationLabel(appInfo).toString().also { appLabels[packageName] = it }
         } catch (_: PackageManager.NameNotFoundException) {
             packageName
         }

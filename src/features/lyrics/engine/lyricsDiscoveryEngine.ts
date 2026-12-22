@@ -226,6 +226,14 @@ export class LyricsDiscoveryEngine {
     const rawDoc = this.materializeRaw(candidate, confidence, fallbackDurationMs);
     if (!rawDoc || rawDoc.lines.length === 0) return null;
 
+    if (candidate.provider === 'netease') {
+      // Some synchronized files start with a timed credit roll before the first verse.
+      const firstLyric = rawDoc.lines.findIndex(line =>
+        !/^\s*(?:作词|作曲|编曲|制作人|混音|词|曲)\s*[:：]/u.test(line.text),
+      );
+      if (firstLyric < 0) return null;
+      if (firstLyric > 0) rawDoc.lines = rawDoc.lines.slice(firstLyric);
+    }
     const validation = validateLyricsAlignment(rawDoc);
     const translations = candidate.translationMap;
     if (translations) {

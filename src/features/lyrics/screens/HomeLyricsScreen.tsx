@@ -202,10 +202,12 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const accent =
     isSolidThemeBg || computeContrastRatio(theme.accent, '#101110') > 3 ? theme.accent : '#20DB69';
   const ink = computeContrastRatio(accent, '#101110') > 4 ? '#101110' : '#FFFFFF';
-  const taller = isLandscape && height > 445;
+  const taller = isLandscape && height - insets.top - insets.bottom > 422;
   const size = taller
     ? Math.max(100, Math.min(height - insets.top - insets.bottom - 263, width * 0.34 - 36, 335))
-    : Math.min(110, Math.max(65, (isLandscape ? height : width) * 0.24));
+    : isLandscape
+      ? Math.max(64, Math.min(132, height - insets.top - insets.bottom - 209, width * 0.16))
+      : Math.min(110, Math.max(65, width * 0.24));
   const playerWidth = Math.min(width * 0.52, Math.max(286, width * 0.385));
   const type = {fontFamily: theme.appFontFamily, color: fg};
   const output = [

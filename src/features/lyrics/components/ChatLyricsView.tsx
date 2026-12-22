@@ -1501,7 +1501,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
 
     const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
     const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-    const [, setLineAdvanceTick] = useState(0);
+    const [lineAdvanceTick, setLineAdvanceTick] = useState(0);
     const sessionStartEpochMs = useMemo(() => Date.now(), [document]);
     const dayTimeHeader = useMemo(
       () => formatChatDayTimeStamp(sessionStartEpochMs),
@@ -1533,6 +1533,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       });
       return computeSyncState(activeDoc, pos).lineIndex;
     }, [
+      lineAdvanceTick,
       activeDoc,
       syncStateProp,
       sessionPackage,

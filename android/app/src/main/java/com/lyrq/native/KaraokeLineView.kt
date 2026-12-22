@@ -87,6 +87,13 @@ class KaraokeLineView(context: Context) : View(context) {
         scheduleNextFrameIfNeeded()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isAttached) {
+            if (isShown) scheduleNextFrameIfNeeded() else stopFrameLoop()
+        }
+    }
+
     override fun onDetachedFromWindow() {
         isAttached = false
         stopFrameLoop()
@@ -110,6 +117,7 @@ class KaraokeLineView(context: Context) : View(context) {
 
     fun setSyllableSpans(spans: List<SyllableSpan>) {
         syllables = spans
+        scheduleNextFrameIfNeeded()
         invalidate()
     }
 
@@ -214,7 +222,8 @@ class KaraokeLineView(context: Context) : View(context) {
     }
 
     private fun scheduleNextFrameIfNeeded() {
-        if (!isAttached || frameScheduled) return
+        if (!isAttached || frameScheduled || !isShown) return
+        if (isActiveLine && (syllables.isEmpty() || computeLivePositionMs() >= syllables.last().endMs)) return
         if (!(isActiveLine && isPlaying) && !(!isActiveLine && isReleasing())) return
         frameScheduled = true
         Choreographer.getInstance().postFrameCallback(frameCallback)

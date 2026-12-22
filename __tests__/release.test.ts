@@ -77,6 +77,14 @@ it('upgrades an LRCLIB word hit with a richer response under the same ID', async
   expect(results[0]?.syncLevel).toBe('syllable');
 });
 
+it('skips NetEase credit headers without shifting the first sung line', () => {
+  const result = lyricsDiscoveryEngine.materializeAndValidate({
+    ...song, id: 'netease:77', provider: 'netease', syncLevel: 'line',
+    syncedLyrics: '[00:00.00]作词 : North\n[00:01.00]作曲：North\n[00:36.00]River side\n[00:41.00]On my way',
+  }, 1, song.durationMs);
+  expect(result?.lines[0]).toMatchObject({text: 'River side', startTimeMs: 36000});
+});
+
 it('keeps multiword LiriQo timings within the first ten seconds intact', async () => {
   jest.spyOn(globalThis, 'fetch').mockResolvedValue({
     ok: true,

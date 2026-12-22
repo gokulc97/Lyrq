@@ -312,7 +312,6 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
         prev.playbackSpeed === next.playbackSpeed
       );
     }
-    if (!next.isActive && !prev.isActive) return true;
     return prev.fallbackPositionMs === next.fallbackPositionMs;
   }
 
@@ -362,7 +361,6 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
   const lastScrolledLineRef = useRef<number>(-999);
   const activeLineIdxRef = useRef<number>(lineIndex);
   activeLineIdxRef.current = lineIndex;
-  const pendingCenterIdxRef = useRef<number | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
 
   const session = useMusicStore((s) => s.session);
@@ -410,11 +408,10 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     [viewportHeight],
   );
 
-  // Reset layout boxes ONLY when a new song document is loaded
-  useEffect(() => {
+  // Clear old measurements before Android dispatches layout for a different song.
+  React.useLayoutEffect(() => {
     lineLayouts.current = {};
     lastScrolledLineRef.current = -999;
-    pendingCenterIdxRef.current = activeLineIdxRef.current;
   }, [document]);
 
   // Center active parent line smoothly ONLY when active line changes (never on intra-line word/syllable/phoneme ticks)
@@ -422,31 +419,27 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     if (lineIndex === lastScrolledLineRef.current) return;
     const isInitial = lastScrolledLineRef.current === -999;
     lastScrolledLineRef.current = lineIndex;
-    if (!centerLine(lineIndex, !isInitial)) {
-      pendingCenterIdxRef.current = lineIndex;
-    }
+    centerLine(lineIndex, !isInitial);
   }, [lineIndex, centerLine, document]);
 
   // Re-center without wiping valid layout boxes when mode changes or viewport resizes
   useEffect(() => {
     const target = activeLineIdxRef.current;
-    pendingCenterIdxRef.current = target;
     const raf = requestAnimationFrame(() => {
-      if (centerLine(target, false)) {
-        pendingCenterIdxRef.current = null;
-      }
+      centerLine(target, false);
     });
     return () => cancelAnimationFrame(raf);
   }, [displayMode, viewportHeight, centerLine, presentation, styleSettings]);
 
+  // Memoized inactive rows retain the first callback, so read the current viewport via a ref.
+  const centerRef = useRef(centerLine);
+  centerRef.current = centerLine;
   const handleMeasureLayout = useCallback(
     (idx: number, y: number, height: number) => {
       lineLayouts.current[idx] = {y, height};
-      if (pendingCenterIdxRef.current === idx && centerLine(idx, false)) {
-        pendingCenterIdxRef.current = null;
-      }
+      if (idx === activeLineIdxRef.current) centerRef.current(idx, false);
     },
-    [centerLine],
+    [],
   );
 
   if (isFocusMode) {
@@ -506,6 +499,7 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     <ScrollView
       ref={scrollRef}
       style={styles.scroll}
+      onContentSizeChange={() => centerLine(activeLineIdxRef.current, false)}
       onLayout={(e) => {
         const nextH = e.nativeEvent.layout.height;
         if (Math.abs(nextH - viewportHeight) > 1) {

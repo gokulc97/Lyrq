@@ -2,7 +2,7 @@ import React, {useEffect} from 'react';
 import {StatusBar} from 'react-native';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {initializeMusicSessionBridge} from '@/features/music/services/musicSessionService';
-import {useMusicStore} from '@/app/store/useMusicStore';
+import {PREVIEW_ID, useMusicStore} from '@/app/store/useMusicStore';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {RootNavigator} from './navigation/RootNavigator';
@@ -19,6 +19,14 @@ const AppRuntimeBridge: React.FC<{children: React.ReactNode}> = ({children}) => 
       })
       .catch(() => {});
 
+    const unsubscribe = useMusicStore.subscribe((current, prev) => {
+      if (current.session?.sessionId === PREVIEW_ID && current.session !== prev.session) {
+        useLyricsStore.getState().updatePosition(
+          current.interpolatedPositionMs + useSettingsStore.getState().lyricsSyncOffsetMs,
+        );
+      }
+    });
+
     const timer = setInterval(() => {
       const music = useMusicStore.getState();
       if (music.session?.isPlaying) {
@@ -31,6 +39,7 @@ const AppRuntimeBridge: React.FC<{children: React.ReactNode}> = ({children}) => 
 
     return () => {
       clearInterval(timer);
+      unsubscribe();
       cleanup?.();
     };
   }, []);

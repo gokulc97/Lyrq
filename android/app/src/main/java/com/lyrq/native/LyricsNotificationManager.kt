@@ -107,6 +107,20 @@ object LyricsNotificationManager {
                 R.id.lyrq_notif_next,
                 broadcastAction(context, LyrqMediaActionReceiver.ACTION_NEXT, 3104)
             )
+            // Provide an explicit way to open lyrics when background launches are restricted.
+            if (prefs.lockscreenEnabled && (activeSession.isPlaying || !prefs.lockscreenOnlyWhilePlaying)) {
+                val lockIntent = Intent(context, LockscreenLyricsActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                remoteViews.setViewVisibility(R.id.lyrq_notif_lockscreen, View.VISIBLE)
+                remoteViews.setOnClickPendingIntent(
+                    R.id.lyrq_notif_lockscreen,
+                    PendingIntent.getActivity(context, 3105, lockIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                )
+            } else {
+                remoteViews.setViewVisibility(R.id.lyrq_notif_lockscreen, View.GONE)
+            }
         } else {
             remoteViews.setViewVisibility(R.id.lyrq_notif_controls, View.GONE)
         }
