@@ -319,6 +319,24 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
                 <Text style={[styles.menuChevron, {color: theme.textMuted}]}>›</Text>
               </Pressable>
 
+              <Pressable
+                testID="fullscreen-menu-settings"
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                onPress={() => {
+                  closeMenu();
+                  navigation.navigate('SettingsHub');
+                }}
+                style={styles.menuItemRow}>
+                <View style={styles.menuItemLeft}>
+                  <Text style={[styles.menuGlyph, {color: theme.textSecondary}]}>⚙</Text>
+                  <Text style={[styles.menuItemText, {color: theme.textPrimary}]}>
+                    Settings
+                  </Text>
+                </View>
+                <Text style={[styles.menuChevron, {color: theme.textMuted}]}>›</Text>
+              </Pressable>
+
               <View style={[styles.menuDivider, {backgroundColor: theme.cardBorder}]} />
 
               <Pressable

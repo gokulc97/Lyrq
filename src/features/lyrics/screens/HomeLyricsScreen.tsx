@@ -22,7 +22,6 @@ import {
   PauseBarsIcon,
   PlayTriangleIcon,
   PreviousTrackIcon,
-  SearchIcon,
   SettingsIcon,
 } from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
@@ -36,6 +35,7 @@ import {
   normalizeLyricsFontFamily,
   resolveLyricsFontFamily,
 } from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 import {
   cycleNextSyncMode,
   normalizeFullScreenStyle,
@@ -47,6 +47,9 @@ import {normalizeVisualEffectType} from '@/features/visuals/utils/lyricsEnergy';
 import {mockBridge} from '@/native/android/LyrqNative';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HomeLyrics'>;
+
+const SYNC_NATIVE_DOT_COLOR = '#22C55E';
+const SYNC_ESTIMATED_DOT_COLOR = '#FACC15';
 
 interface ScrubberBarProps {
   progress: number;
@@ -164,6 +167,22 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const progress =
     session && session.durationMs > 0 ? Math.min(1, positionMs / session.durationMs) : 0;
 
+  const hierarchyInfo = useMemo(
+    () => resolveLyricsHierarchyForDisplay(document, displayMode),
+    [document, displayMode],
+  );
+  const hasNativeSelectedSync = Boolean(
+    document &&
+      !hierarchyInfo.modeUnavailableReason &&
+      !hierarchyInfo.hasEstimatedTimings &&
+      (hierarchyInfo.provenanceSummary === 'provider' ||
+        hierarchyInfo.provenanceSummary === 'verified' ||
+        hierarchyInfo.provenanceSummary === 'aligned'),
+  );
+  const syncStatusColor = hasNativeSelectedSync
+    ? SYNC_NATIVE_DOT_COLOR
+    : SYNC_ESTIMATED_DOT_COLOR;
+
   const fontOptions = getAllFontOptions(customFonts);
   const activeLyricsFontId = normalizeLyricsFontFamily(lyricsStyle.fontFamily, customFonts);
   const activeLyricsFontOption =
@@ -195,7 +214,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const showArtwork = Boolean(session?.artworkUri && !artLoadFailed);
   const artworkSize = isLandscape
-    ? Math.round(Math.max(128, Math.min(height * 0.48, width * 0.25, 224)))
+    ? Math.round(Math.max(128, Math.min(height * 0.46, width * 0.24, 216)))
     : Math.round(Math.max(112, Math.min(width * 0.34, height * 0.17, 148)));
 
   const outputSpecText = useMemo(() => {
@@ -260,8 +279,39 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
           paddingBottom: isLandscape ? Math.max(20, insets.bottom + 10) : 10,
         },
       ]}>
+      {/* Settings icon at top of Player Card ONLY in portrait mode (auto-hides with tap-to-reveal) */}
+      {!isLandscape ? (
+        <Animated.View
+          testID="home-player-settings-corner"
+          pointerEvents={controlsVisible ? 'auto' : 'none'}
+          style={[
+            styles.portraitPlayerSettingsCorner,
+            {
+              top: Math.max(12, insets.top + 8),
+              right: Math.max(16, insets.right + 12),
+            },
+            controlsAnimatedStyle,
+          ]}>
+          <Pressable
+            testID="home-header-settings-btn"
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            hitSlop={10}
+            onPress={() => {
+              revealControls();
+              navigation.navigate('SettingsHub');
+            }}
+            style={[
+              styles.roundGlassBtn,
+              {backgroundColor: glassPillBg, borderColor: glassPillBorder},
+            ]}>
+            <SettingsIcon size={17} color={fgPrimary} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+
       <View style={isLandscape ? styles.landscapePlayerContent : styles.portraitPlayerContent}>
-        {/* Artwork + Metadata Row (Portrait) / Vertical Stack (Landscape) */}
+        {/* Artwork + Metadata */}
         <View style={isLandscape ? styles.landscapeHero : styles.portraitHero}>
           <View
             style={[
@@ -301,7 +351,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   {
                     color: fgPrimary,
                     fontFamily: theme.appFontFamily,
-                    fontSize: isLandscape ? 19 : 19,
+                    fontSize: 19,
                     textAlign: isLandscape ? 'left' : 'center',
                   },
                 ]}
@@ -327,12 +377,32 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 : document?.artist || 'Apple Music · Spotify · YouTube · YT Music'}
             </Text>
 
-            {/* Playing Device & Output Route Details inside Player Card */}
+            {/* Music Player Source near Output Device & Audio Route Details */}
             <View
               style={[
                 styles.playerDeviceRow,
                 !isLandscape && styles.playerDeviceRowCentered,
               ]}>
+              {session ? (
+                <View
+                  testID="home-player-source-badge"
+                  style={[
+                    styles.sourceBadgePill,
+                    {backgroundColor: glassPillBg, borderColor: glassPillBorder},
+                  ]}>
+                  <View
+                    style={[styles.sourceDot, {backgroundColor: session.brandColor}]}
+                  />
+                  <Text
+                    style={[
+                      styles.sourceBadgeText,
+                      {color: fgPrimary, fontFamily: theme.appFontFamily},
+                    ]}
+                    numberOfLines={1}>
+                    {session.displayAppName}
+                  </Text>
+                </View>
+              ) : null}
               <AudioOutputBadge />
               {outputSpecText ? (
                 <Text
@@ -410,50 +480,83 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
           </View>
         )}
 
-        {/* Always-Visible Transport Controls inside Player (Prev / PlayPause / Next) */}
+        {/* Always-Visible 5-Item Player Bar: [Sync●] [⏮] [▶/⏸] [⏭] [Studio Aa] */}
         <View
           testID="home-player-controls-overlay"
           pointerEvents="auto"
           style={styles.playerTransportWrap}>
           <Pressable
-            testID="home-player-prev-btn"
+            testID="home-sync-level-pill"
             accessibilityRole="button"
-            accessibilityLabel="Previous Track"
-            disabled={!session?.canSkipPrevious}
-            onPress={() => sendAction('previous')}
-            style={[styles.transportBtn, {opacity: session?.canSkipPrevious ? 1 : 0.36}]}>
-            <PreviousTrackIcon size={24} color={fgPrimary} />
+            accessibilityLabel={`Lyrics Sync Level ${displayMode.toUpperCase()}`}
+            accessibilityState={{checked: hasNativeSelectedSync}}
+            onPress={() => switchLyricsDisplayMode(cycleNextSyncMode(displayMode))}
+            style={[
+              styles.syncLevelPill,
+              {backgroundColor: glassPillBg, borderColor: glassPillBorder},
+            ]}>
+            <View
+              testID="home-sync-status-dot"
+              style={[styles.syncStatusDot, {backgroundColor: syncStatusColor}]}
+            />
+            <Text style={[styles.syncLevelText, {color: fgPrimary}]}>
+              {displayMode.toUpperCase()}
+            </Text>
           </Pressable>
 
-          <Pressable
-            testID="home-player-playpause-btn"
-            accessibilityRole="button"
-            accessibilityLabel={session?.isPlaying ? 'Pause' : 'Play'}
-            disabled={!session}
-            onPress={() => sendAction(session?.isPlaying ? 'pause' : 'play')}
-            style={[styles.playPauseBtn, {opacity: session ? 1 : 0.36}]}>
-            {session?.isPlaying ? (
-              <PauseBarsIcon size={30} color={fgPrimary} />
-            ) : (
-              <PlayTriangleIcon size={30} color={fgPrimary} />
-            )}
-          </Pressable>
+          <View style={styles.transportCenterCluster}>
+            <Pressable
+              testID="home-player-prev-btn"
+              accessibilityRole="button"
+              accessibilityLabel="Previous Track"
+              disabled={!session?.canSkipPrevious}
+              onPress={() => sendAction('previous')}
+              style={[styles.transportBtn, {opacity: session?.canSkipPrevious ? 1 : 0.36}]}>
+              <PreviousTrackIcon size={24} color={fgPrimary} />
+            </Pressable>
+
+            <Pressable
+              testID="home-player-playpause-btn"
+              accessibilityRole="button"
+              accessibilityLabel={session?.isPlaying ? 'Pause' : 'Play'}
+              disabled={!session}
+              onPress={() => sendAction(session?.isPlaying ? 'pause' : 'play')}
+              style={[styles.playPauseBtn, {opacity: session ? 1 : 0.36}]}>
+              {session?.isPlaying ? (
+                <PauseBarsIcon size={30} color={fgPrimary} />
+              ) : (
+                <PlayTriangleIcon size={30} color={fgPrimary} />
+              )}
+            </Pressable>
+
+            <Pressable
+              testID="home-player-next-btn"
+              accessibilityRole="button"
+              accessibilityLabel="Next Track"
+              disabled={!session?.canSkipNext}
+              onPress={() => sendAction('next')}
+              style={[styles.transportBtn, {opacity: session?.canSkipNext ? 1 : 0.36}]}>
+              <NextTrackIcon size={24} color={fgPrimary} />
+            </Pressable>
+          </View>
 
           <Pressable
-            testID="home-player-next-btn"
+            testID="home-lyrics-studio-btn"
             accessibilityRole="button"
-            accessibilityLabel="Next Track"
-            disabled={!session?.canSkipNext}
-            onPress={() => sendAction('next')}
-            style={[styles.transportBtn, {opacity: session?.canSkipNext ? 1 : 0.36}]}>
-            <NextTrackIcon size={24} color={fgPrimary} />
+            accessibilityLabel="Lyrics Animation Studio"
+            onPress={() => navigation.navigate('LyricsAnimationStudio')}
+            style={[
+              styles.roundGlassBtn,
+              {backgroundColor: glassPillBg, borderColor: glassPillBorder},
+            ]}>
+            <FontIcon size={16} color={fgPrimary} />
           </Pressable>
         </View>
       </View>
     </View>
   );
 
-  // Lyrics Side (floats seamlessly on the same canvas — zero separate bar or border)
+  // Lyrics Side (ONLY Details icon on left, ONLY Expand icon on right)
   const lyricsSide = (
     <View
       testID="home-lyrics-tap-area"
@@ -502,7 +605,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         </View>
       ) : null}
 
-      {/* Floating Tap-to-Reveal Overlay directly over Lyrics (No Separate Taskbar, zero overlap with Player) */}
+      {/* Floating Tap-to-Reveal Overlay on Lyrics: ONLY Info (left) & Expand (right) */}
       <Animated.View
         testID="home-lyrics-controls-overlay"
         pointerEvents={controlsVisible ? 'auto' : 'none'}
@@ -516,80 +619,34 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
           controlsAnimatedStyle,
         ]}>
         <Pressable
+          testID="home-lyrics-details-icon"
+          accessibilityRole="button"
+          accessibilityLabel="Current Song Lyrics Details"
           onPress={() => {
             revealControls();
-            switchLyricsDisplayMode(cycleNextSyncMode(displayMode));
+            navigation.navigate('LyricsDetails');
           }}
           style={[
-            styles.overlayPill,
+            styles.roundGlassBtn,
             {backgroundColor: glassPillBg, borderColor: glassPillBorder},
           ]}>
-          <Text style={{color: fgPrimary, fontSize: 10, fontWeight: '800'}}>
-            {displayMode.toUpperCase()} · {activeLyricsFontOption.shortLabel}
-          </Text>
+          <InfoIcon size={17} color={fgPrimary} />
         </Pressable>
 
-        <View
+        <Pressable
+          testID="home-lyrics-fullscreen-btn"
+          accessibilityRole="button"
+          accessibilityLabel="Expand Full Screen Lyrics"
+          onPress={() => {
+            revealControls();
+            navigation.navigate('FullScreenLyrics');
+          }}
           style={[
-            styles.overlayIconCluster,
+            styles.roundGlassBtn,
             {backgroundColor: glassPillBg, borderColor: glassPillBorder},
           ]}>
-          <Pressable
-            testID="home-lyrics-details-icon"
-            accessibilityRole="button"
-            accessibilityLabel="Current Song Lyrics Details"
-            onPress={() => {
-              revealControls();
-              navigation.navigate('LyricsDetails');
-            }}
-            style={styles.clusterBtn}>
-            <InfoIcon size={17} color={fgPrimary} />
-          </Pressable>
-          <Pressable
-            testID="home-lyrics-studio-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Lyrics Animation Studio"
-            onPress={() => {
-              revealControls();
-              navigation.navigate('LyricsAnimationStudio');
-            }}
-            style={styles.clusterBtn}>
-            <FontIcon size={16} color={fgPrimary} />
-          </Pressable>
-          <Pressable
-            testID="home-header-search-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Search Lyrics"
-            onPress={() => {
-              revealControls();
-              navigation.navigate('LyricsSearch');
-            }}
-            style={styles.clusterBtn}>
-            <SearchIcon size={17} color={fgPrimary} />
-          </Pressable>
-          <Pressable
-            testID="home-header-settings-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            onPress={() => {
-              revealControls();
-              navigation.navigate('SettingsHub');
-            }}
-            style={styles.clusterBtn}>
-            <SettingsIcon size={17} color={fgPrimary} />
-          </Pressable>
-          <Pressable
-            testID="home-lyrics-fullscreen-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Expand Full Screen Lyrics"
-            onPress={() => {
-              revealControls();
-              navigation.navigate('FullScreenLyrics');
-            }}
-            style={styles.clusterBtn}>
-            <ExpandIcon size={17} color={fgPrimary} />
-          </Pressable>
-        </View>
+          <ExpandIcon size={17} color={fgPrimary} />
+        </Pressable>
       </Animated.View>
     </View>
   );
@@ -624,13 +681,19 @@ const styles = StyleSheet.create({
   },
   portraitPlayerPane: {
     width: '100%',
+    position: 'relative',
     zIndex: 2,
   },
   landscapePlayerPane: {
     width: '44%',
     height: '100%',
     justifyContent: 'center',
+    position: 'relative',
     zIndex: 2,
+  },
+  portraitPlayerSettingsCorner: {
+    position: 'absolute',
+    zIndex: 12,
   },
   portraitPlayerContent: {
     gap: 10,
@@ -647,7 +710,7 @@ const styles = StyleSheet.create({
   },
   landscapeHero: {
     alignItems: 'flex-start',
-    gap: 16,
+    gap: 14,
   },
   artworkShadowBox: {
     borderRadius: 16,
@@ -695,6 +758,24 @@ const styles = StyleSheet.create({
   },
   playerDeviceRowCentered: {
     justifyContent: 'center',
+  },
+  sourceBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  sourceDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  sourceBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
   },
   audioSpecText: {
     fontSize: 10,
@@ -749,19 +830,52 @@ const styles = StyleSheet.create({
   playerTransportWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 28,
+    justifyContent: 'space-between',
+    gap: 10,
     paddingVertical: 2,
   },
+  transportCenterCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 20,
+  },
+  syncLevelPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  syncStatusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  syncLevelText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
   transportBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playPauseBtn: {
     width: 46,
     height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roundGlassBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -786,28 +900,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
     zIndex: 10,
-  },
-  overlayPill: {
-    borderWidth: 1,
-    borderRadius: radii.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-  },
-  overlayIconCluster: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: radii.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    gap: 2,
-  },
-  clusterBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   fontPreviewBanner: {
     position: 'absolute',

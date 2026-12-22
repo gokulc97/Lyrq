@@ -804,37 +804,6 @@ const ChatBubbleRow: React.FC<{
       <View
         testID={`chat-separator-${descriptor.lineIndex}`}
         style={[styles.separatorBlock, compact && styles.separatorBlockCompact]}>
-        {descriptor.sessionSeparator.kind === 'new_chat' ? (
-          <View style={styles.newChatRuleRow}>
-            <View
-              style={[
-                styles.newChatHairline,
-                {
-                  backgroundColor: isLightTheme
-                    ? 'rgba(0,0,0,0.12)'
-                    : 'rgba(255,255,255,0.14)',
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.newChatRuleText,
-                {color: isLightTheme ? '#6B7280' : '#8E8E93'},
-              ]}>
-              NEW CHAT
-            </Text>
-            <View
-              style={[
-                styles.newChatHairline,
-                {
-                  backgroundColor: isLightTheme
-                    ? 'rgba(0,0,0,0.12)'
-                    : 'rgba(255,255,255,0.14)',
-                },
-              ]}
-            />
-          </View>
-        ) : null}
         <Text
           style={[
             styles.separatorTimeText,
@@ -2124,21 +2093,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 7,
     gap: 3,
-  },
-  newChatRuleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    width: '72%',
-  },
-  newChatHairline: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-  },
-  newChatRuleText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1.1,
   },
   separatorTimeText: {
     fontSize: 11,

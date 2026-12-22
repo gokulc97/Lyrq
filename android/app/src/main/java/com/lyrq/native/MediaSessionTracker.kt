@@ -310,25 +310,30 @@ class MediaSessionTracker private constructor(private val context: Context) {
 
         val uriStr = artworkUri(metadata)
         val directBitmap = directArtworkBitmap(metadata)
+        val isRemoteUri = uriStr != null && (
+            uriStr.startsWith("http://", ignoreCase = true) ||
+                uriStr.startsWith("https://", ignoreCase = true)
+            )
+
         val resolved = when {
+            isRemoteUri && (directBitmap == null || (directBitmap.width < 320 && directBitmap.height < 320)) -> {
+                ArtworkResolution(uriStr, directBitmap?.let(::extractDominantColors))
+            }
             directBitmap != null -> {
                 val cachedUri = cacheBitmapToFile(directBitmap, artworkIdentity)
                 ArtworkResolution(cachedUri ?: uriStr, extractDominantColors(directBitmap))
             }
-            uriStr?.startsWith("content://") == true -> {
-                val bitmap = loadBitmapFromUri(uriStr)
-                if (bitmap != null) {
-                    ArtworkResolution(
-                        cacheBitmapToFile(bitmap, artworkIdentity) ?: uriStr,
-                        extractDominantColors(bitmap)
-                    )
-                } else {
-                    ArtworkResolution(uriStr, null)
-                }
+            uriStr != null && uriStr.startsWith("content://") -> {
+                val cachedOrigUri = cacheContentUriOriginal(uriStr, artworkIdentity)
+                val sampled = loadSampledBitmapFromUri(uriStr)
+                ArtworkResolution(
+                    cachedOrigUri ?: uriStr,
+                    sampled?.let(::extractDominantColors)
+                )
             }
-            uriStr?.startsWith("file://") == true -> {
-                val bitmap = loadBitmapFromUri(uriStr)
-                ArtworkResolution(uriStr, bitmap?.let(::extractDominantColors))
+            uriStr != null && uriStr.startsWith("file://") -> {
+                val sampled = loadSampledBitmapFromUri(uriStr)
+                ArtworkResolution(uriStr, sampled?.let(::extractDominantColors))
             }
             !uriStr.isNullOrBlank() -> ArtworkResolution(uriStr, null)
             else -> ArtworkResolution(null, null)
@@ -343,10 +348,14 @@ class MediaSessionTracker private constructor(private val context: Context) {
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
 
-    private fun directArtworkBitmap(metadata: MediaMetadata): Bitmap? =
-        metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    private fun directArtworkBitmap(metadata: MediaMetadata): Bitmap? {
+        val candidates = listOfNotNull(
+            metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART),
+            metadata.getBitmap(MediaMetadata.METADATA_KEY_ART),
+            metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        )
+        return candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
+    }
 
     private fun artworkIdentity(metadata: MediaMetadata?, trackKey: String): String? {
         if (metadata == null) return null
@@ -381,10 +390,10 @@ class MediaSessionTracker private constructor(private val context: Context) {
             val hash = MessageDigest.getInstance("MD5").digest(artworkIdentity.toByteArray())
                 .joinToString("") { "%02x".format(it) }
             val dir = File(context.cacheDir, "artwork").apply { mkdirs() }
-            val file = File(dir, "art_$hash.jpg")
+            val file = File(dir, "art_orig_$hash.png")
             if (!file.exists()) {
                 FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
             }
             "file://${file.absolutePath}"
@@ -393,7 +402,26 @@ class MediaSessionTracker private constructor(private val context: Context) {
         }
     }
 
-    private fun loadBitmapFromUri(uriStr: String?): Bitmap? {
+    private fun cacheContentUriOriginal(uriStr: String, artworkIdentity: String): String? {
+        return try {
+            val hash = MessageDigest.getInstance("MD5").digest(artworkIdentity.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val dir = File(context.cacheDir, "artwork").apply { mkdirs() }
+            val file = File(dir, "art_orig_$hash.img")
+            if (!file.exists()) {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { input ->
+                    FileOutputStream(file).use { out ->
+                        input.copyTo(out)
+                    }
+                } ?: return null
+            }
+            "file://${file.absolutePath}"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadSampledBitmapFromUri(uriStr: String?): Bitmap? {
         if (uriStr.isNullOrBlank()) return null
         return try {
             val opts = BitmapFactory.Options().apply { inSampleSize = 8 }

@@ -341,20 +341,75 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(playerCard.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
 
-      // Lyrics & menu circle buttons removed from Player Card
+      // Lyrics & menu circle buttons removed from Player Card, while Sync pill (no font label) & Studio sit beside controls
       expect(playerCard.findAllByProps({testID: 'home-player-mode-btn'})).toHaveLength(0);
       expect(playerCard.findAllByProps({testID: 'home-player-search-btn'})).toHaveLength(0);
+      expect(playerCard.findAllByProps({testID: 'home-header-search-btn'})).toHaveLength(0);
+      expect(lyricsArea.findAllByProps({testID: 'home-header-search-btn'})).toHaveLength(0);
+      expect(playerCard.findByProps({testID: 'home-sync-level-pill'})).toBeTruthy();
+      expect(playerCard.findByProps({testID: 'home-lyrics-studio-btn'})).toBeTruthy();
+      // Without matching native lyrics, sync dot is yellow (#FACC15); with native word doc, dot turns green (#22C55E)
+      expect(
+        playerCard.findByProps({testID: 'home-sync-status-dot'}).props.style[1].backgroundColor,
+      ).toBe('#FACC15');
 
-      // Audio device details live inside Player Card
+      act(() => {
+        useLyricsStore.getState().setDocument(
+          {
+            id: 'native-word-doc',
+            title: 'Toxic',
+            artist: 'Britney Spears',
+            durationMs: 199_000,
+            provider: 'netease',
+            syncLevel: 'word',
+            timingSource: 'native',
+            language: 'en',
+            confidence: 0.99,
+            plainLyrics: 'Baby',
+            lines: [
+              {
+                index: 0,
+                text: 'Baby',
+                startTimeMs: 1000,
+                endTimeMs: 2500,
+                words: [
+                  {
+                    id: 'w1',
+                    text: 'Baby',
+                    startTimeMs: 1000,
+                    endTimeMs: 2500,
+                    timingOrigin: 'provider',
+                  },
+                ],
+              },
+            ],
+            retrievedAt: Date.now(),
+          },
+          'word',
+        );
+      });
+      expect(
+        playerCard.findByProps({testID: 'home-sync-status-dot'}).props.style[1].backgroundColor,
+      ).toBe('#22C55E');
+
+      // Music source + Audio device details live inside Player Card
       const playerTexts = playerCard
         .findAllByType('Text' as any)
         .map(n => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
+      expect(playerTexts).toContain('Spotify');
       expect(playerTexts.some(t => t.includes('Phone Speaker') || t.includes('Sony WH-1000XM5'))).toBe(true);
+      expect(playerTexts).not.toContain('WORD · Poppins');
       expect(homeTree!.root.findByProps({testID: 'home-player-title'}).props.children).toBe('Toxic');
       expect(homeTree!.root.findByProps({testID: 'home-player-artist-album'}).props.children).toBe(
         'Britney Spears · In the Zone',
       );
       expect(homeTree!.root.findByProps({testID: 'home-player-time-elapsed'})).toBeTruthy();
+
+      // Lyrics overlay keeps ONLY Info on left and Expand on right
+      expect(lyricsArea.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
+      expect(lyricsArea.findByProps({testID: 'home-lyrics-fullscreen-btn'})).toBeTruthy();
+      expect(lyricsArea.findAllByProps({testID: 'home-sync-level-pill'})).toHaveLength(0);
+      expect(lyricsArea.findAllByProps({testID: 'home-lyrics-studio-btn'})).toHaveLength(0);
 
       // Playback transport (Previous, Play/Pause, Next) is always visible; lyrics overlay icons start hidden
       expect(
