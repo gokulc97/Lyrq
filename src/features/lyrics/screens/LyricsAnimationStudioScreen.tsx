@@ -33,29 +33,34 @@ const PRESENTATION_MODES: Array<{
   desc: string;
 }> = [
   {
+    id: 'poster',
+    label: 'Poster',
+    desc: 'Follow each line in a bold band of color. Tap a verse to jump to it.',
+  },
+  {
     id: 'apple_music',
     label: 'Apple Music Inspired',
-    desc: 'Large centered lyrics + soft scrolling + glow',
+    desc: 'Centered verses with a soft glow.',
   },
   {
     id: 'minimal_centered',
     label: 'Minimal Lyrics',
-    desc: 'Clean typography + AMOLED black',
+    desc: 'A quiet, centered view without glow.',
   },
   {
     id: 'fullscreen_immersive',
     label: 'Immersive Visual',
-    desc: 'Ambient particles + dynamic glow + progressive highlight',
+    desc: 'Bright highlights over your chosen background.',
   },
   {
     id: 'active_word',
     label: 'Word Focus',
-    desc: 'Active word only with syllable highlighting & smooth scale transition',
+    desc: 'One word at a time with a syllable sweep.',
   },
   {
     id: 'chat_messages',
     label: 'Chat',
-    desc: 'iMessage-style bubbles, rich track cards & ultra-smooth word pop-in reveal',
+    desc: 'Lyrics arrive as messages. Chat bubbles also appear on your lock screen, widget and notification.',
   },
 ];
 
@@ -105,7 +110,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
     displayMode,
     theme.mode === 'light',
     true,
-    activeEffectType === 'solid_color'
+    activeEffectType === 'solid_color' && !lyricsStyle.modeColors?.[displayMode]?.activeColor
       ? {enabled: true, textColor: theme.textPrimary}
       : undefined,
   );
@@ -143,10 +148,10 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
         },
       ]}>
       <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Lyrics Animation Studio
+        Lyrics studio
       </Text>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>PRESENTATION MODE</Text>
+      <Text style={[styles.section, {color: theme.textMuted}]}>PRESENTATION</Text>
       <View style={styles.list}>
         {PRESENTATION_MODES.map(m => {
           const active = effectivePresentation === m.id;
@@ -174,7 +179,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <View style={styles.modeColorHeader}>
           <View style={styles.modePickerLeft}>
-            <Text style={[styles.sectionInline, {color: theme.textMuted}]}>COLORS FOR MODE:</Text>
+            <Text style={[styles.sectionInline, {color: theme.textMuted}]}>TIMING COLORS</Text>
             <SyncLevelSelector mode={displayMode as LyricsDisplayMode} />
           </View>
           <Pressable onPress={resetCurrentModeColors}>

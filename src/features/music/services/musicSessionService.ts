@@ -1,5 +1,5 @@
 import {useLyricsStore} from '@/app/store/useLyricsStore';
-import {useMusicStore} from '@/app/store/useMusicStore';
+import {PREVIEW_ID, useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
 import {lyricsDiscoveryEngine} from '@/features/lyrics/engine/lyricsDiscoveryEngine';
@@ -62,6 +62,8 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
 
   const unsubMusic = LyrqNative.onMusicSessionChanged(session => {
     const prev = useMusicStore.getState().session;
+    if (!session && prev?.sessionId === PREVIEW_ID) return;
+    if (prev?.sessionId === PREVIEW_ID) useLyricsStore.getState().clear();
     useMusicStore.getState().setSession(session);
 
     if (!session || (!session.title && !session.artist)) {

@@ -95,6 +95,7 @@ class LyrqWidgetProvider : AppWidgetProvider() {
 
             for (appWidgetId in ids) {
                 val views = RemoteViews(context.packageName, R.layout.lyrq_widget)
+                views.setContentDescription(R.id.lyrq_widget_bitmap, snapshot.activeLine)
                 views.setImageViewBitmap(R.id.lyrq_widget_bitmap, bmp)
                 views.setImageViewResource(
                     R.id.lyrq_widget_play_pause,

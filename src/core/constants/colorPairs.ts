@@ -66,4 +66,10 @@ export const DEFAULT_COLOR_PAIRS: ColorPair[] = [
     primary: '#F8FAFC',
     secondary: '#0F172A',
   },
+  {
+    id: 'signal_green',
+    name: 'Signal Green',
+    primary: '#101110',
+    secondary: '#20DB69',
+  },
 ];

@@ -33,7 +33,7 @@ const STORAGE_KEY = 'lyrq.settings.v1';
 
 export const DEFAULT_VISUAL_EFFECTS: VisualEffectsSettings = {
   enabled: true,
-  effectType: 'reference_gradient',
+  effectType: 'solid_color',
   randomPalette: generateRandomBackgroundPalette(1_735_689_600_000),
   grainIntensity: 0.055,
   transitionDurationMs: 680,
@@ -78,12 +78,14 @@ const rawInitial: Partial<PersistedSettings> = readJsonStorage<Partial<Persisted
 
 const initialColorPairs =
   Array.isArray(rawInitial.colorPairs) && rawInitial.colorPairs.length > 0
-    ? rawInitial.colorPairs
+    ? [...rawInitial.colorPairs, ...DEFAULT_COLOR_PAIRS.filter(p =>
+        !rawInitial.colorPairs!.some(existing => existing.id === p.id),
+      )]
     : DEFAULT_COLOR_PAIRS;
 
 const initialVisualEffects: VisualEffectsSettings = {
   enabled: true,
-  effectType: normalizeVisualEffectType(rawInitial.visualEffects?.effectType),
+  effectType: normalizeVisualEffectType(rawInitial.visualEffects?.effectType ?? DEFAULT_VISUAL_EFFECTS.effectType),
   randomPalette: normalizeRandomBackgroundPalette(rawInitial.visualEffects?.randomPalette),
   grainIntensity:
     typeof rawInitial.visualEffects?.grainIntensity === 'number'
@@ -104,6 +106,9 @@ const initialSurfaces: SurfacesSettings = {
   lockscreen: {
     ...DEFAULT_SURFACES_SETTINGS.lockscreen,
     ...(rawInitial.surfaces?.lockscreen ?? {}),
+    ...(rawInitial.surfaces?.lockscreen?.followPlayerStyle === false ? {} : {
+      followPlayerStyle: true, presentation: rawInitial.lyricsPresentation ?? 'poster',
+    }),
   },
   notification: {
     ...DEFAULT_SURFACES_SETTINGS.notification,
@@ -130,12 +135,12 @@ const initialPersisted: PersistedSettings = {
       ? Math.min(15_000, Math.max(1_500, Math.round(rawInitial.homeControlsAutoHideMs)))
       : 3_000,
   colorPairs: initialColorPairs,
-  selectedColorPairId: rawInitial.selectedColorPairId ?? initialColorPairs[0]!.id,
+  selectedColorPairId: rawInitial.selectedColorPairId ?? 'signal_green',
   swapColors: rawInitial.swapColors ?? false,
   appFont: {...DEFAULT_APP_FONT, ...(rawInitial.appFont ?? {})},
   customFonts: Array.isArray(rawInitial.customFonts) ? rawInitial.customFonts : [],
   lyricsStyle: {...DEFAULT_LYRICS_STYLE, ...(rawInitial.lyricsStyle ?? {})},
-  lyricsPresentation: rawInitial.lyricsPresentation ?? 'apple_music',
+  lyricsPresentation: rawInitial.lyricsPresentation ?? 'poster',
   lyricsDisplayMode: rawInitial.lyricsDisplayMode ?? 'word',
   visualEffects: initialVisualEffects,
   surfaces: initialSurfaces,
@@ -220,6 +225,7 @@ function pushNativeSurfaceConfig(state: PersistedSettings): void {
     lyricsFontPath: customLyricsFont?.filePath ?? null,
     lyricsSyncOffsetMs: state.lyricsSyncOffsetMs,
     displayMode: state.lyricsDisplayMode,
+    presentation: state.lyricsPresentation,
     widget: state.surfaces.widget,
     lockscreen: state.surfaces.lockscreen,
     notification: state.surfaces.notification,
@@ -234,6 +240,13 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   updateSettings: patch => {
     set(state => {
+      // An app style change also resets the optional lock-screen override.
+      if (patch.lyricsPresentation) {
+        patch = {...patch, surfaces: {
+          ...state.surfaces,
+          lockscreen: {...state.surfaces.lockscreen, followPlayerStyle: true, presentation: patch.lyricsPresentation},
+        }};
+      }
       const next = extractPersisted({...state, ...patch});
       persist(next);
       if (patch.foregroundServiceEnabled !== undefined) {
@@ -439,7 +452,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   updateLockscreenSurface: patch => {
     const prev = get().surfaces;
-    get().updateSurfaces({lockscreen: {...prev.lockscreen, ...patch}});
+    get().updateSurfaces({lockscreen: {
+      ...prev.lockscreen, ...(patch.presentation ? {followPlayerStyle: false} : {}), ...patch,
+    }});
   },
 
   updateNotificationSurface: patch => {

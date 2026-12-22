@@ -4,6 +4,7 @@ import {LyricLine, LyricSyllable, LyricWord, SyncLevel} from '../models/lyrics';
 function parseTtmlTimestamp(ts: string): number {
   const clean = ts.trim();
   if (!clean) return 0;
+  if (/^\d+(\.\d+)?ms$/i.test(clean)) return Math.round(parseFloat(clean));
   if (/^\d+(\.\d+)?s$/i.test(clean)) {
     return Math.round(parseFloat(clean.slice(0, -1)) * 1000);
   }
@@ -84,6 +85,7 @@ export function parseTtml(ttmlXml: string): ParsedTtmlResult {
       const rawText = decodeXmlEntities(sMatch[2]!.replace(/<[^>]+>/g, ''));
       const afterSpanChar = inner.charAt(sMatch.index + sMatch[0].length);
       const hasTrailingSpace = /\s$/.test(rawText) || /\s/.test(afterSpanChar);
+      if (/^\s/.test(rawText) && spans.length) spans[spans.length - 1]!.hasTrailingSpace = true;
       const clean = rawText.trim();
       if (!clean) continue;
 
@@ -144,8 +146,8 @@ export function parseTtml(ttmlXml: string): ParsedTtmlResult {
       id: `l_${lineIdx}`,
       index: lineIdx,
       text: plainText,
-      startTimeMs: lineStart,
-      endTimeMs: Math.max(lineStart, lineEnd),
+      startTimeMs: beginAttr ? lineStart : words[0]?.startTimeMs ?? lineStart,
+      endTimeMs: endAttr ? Math.max(lineStart, lineEnd) : words[words.length - 1]?.endTimeMs ?? lineEnd,
       confidence: 0.98,
       isBackgroundVocal: isBg,
       words: words.length > 0 ? words : undefined,
@@ -163,5 +165,8 @@ export function parseTtml(ttmlXml: string): ParsedTtmlResult {
     ? 'line'
     : 'plain';
 
+  if (syncLevel === 'word') {
+    for (const line of lines) line.words?.forEach(w => { delete w.syllables; });
+  }
   return {lines, syncLevel, language, plainLyrics};
 }

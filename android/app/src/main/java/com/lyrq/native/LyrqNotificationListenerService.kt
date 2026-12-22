@@ -27,11 +27,11 @@ class LyrqNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        scheduleDebouncedRefresh()
+        if (sbn?.packageName != packageName) scheduleDebouncedRefresh()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        scheduleDebouncedRefresh()
+        if (sbn?.packageName != packageName) scheduleDebouncedRefresh()
     }
 
     private fun scheduleDebouncedRefresh() {

@@ -77,7 +77,7 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
             Font
           </Text>
           <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            {activeFontLabel} · {Math.round(appFont.fontSizeScale * 100)}% · Upload .ttf / .otf & Preview
+            {activeFontLabel} · {Math.round(appFont.fontSizeScale * 100)}% · Import a font
           </Text>
         </View>
         <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
@@ -96,7 +96,7 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
             Color
           </Text>
           <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            {theme.pairName} {theme.swapped ? '(Swapped)' : ''} · Add Pairs · Swap Primary & Secondary
+            {theme.pairName} {theme.swapped ? '(Swapped)' : ''} · Edit palette
           </Text>
         </View>
         <View style={styles.pairDots}>
@@ -120,7 +120,7 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
             Lyrics
           </Text>
           <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            {activeSurfacesCount} external surfaces active · Sync ({preferredSyncMode.toUpperCase()}) · Studio · Search & Sources
+            {activeSurfacesCount} displays on · {preferredSyncMode === 'auto_best' ? 'Best available timing' : preferredSyncMode + ' sync'}
           </Text>
         </View>
         <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
@@ -134,10 +134,10 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
         style={[styles.catCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <View style={styles.catText}>
           <Text style={[styles.catTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            Permissions & Music Detection
+            Music access
           </Text>
           <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            Notification Listener, Overlay & Battery Optimization
+            Playback detection and background access
           </Text>
         </View>
         <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
@@ -151,7 +151,7 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
             Diagnostics & Cache
           </Text>
           <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            Active MediaSession, Widgets, Overlay, Audio Output & Cache
+            Player, output device and storage
           </Text>
         </View>
         <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
@@ -168,8 +168,8 @@ const styles = StyleSheet.create({
   heading: {fontSize: 28, fontWeight: '900', marginBottom: 4},
   sectionLabel: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
   catCard: {
-    borderWidth: 1,
-    borderRadius: radii.lg,
+    borderBottomWidth: 1,
+    borderRadius: radii.sm,
     padding: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   iconBox: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },

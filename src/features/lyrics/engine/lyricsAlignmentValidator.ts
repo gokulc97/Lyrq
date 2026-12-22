@@ -35,8 +35,8 @@ export function validateLyricsAlignment(doc: LyricsDocument): AlignmentValidatio
   let lastLineStart = -1;
 
   const sanitizedLines: LyricLine[] = doc.lines.map((line, idx) => {
-    const start = Math.max(0, line.startTimeMs);
-    const end = Math.max(start, line.endTimeMs);
+    const start = Number.isFinite(line.startTimeMs) ? Math.max(0, line.startTimeMs) : 0;
+    const end = Number.isFinite(line.endTimeMs) ? Math.max(start, line.endTimeMs) : start;
 
     if (doc.syncLevel !== 'plain' && start < lastLineStart) {
       outOfOrderCount++;
@@ -52,9 +52,10 @@ export function validateLyricsAlignment(doc: LyricsDocument): AlignmentValidatio
     let prevWordEnd = start;
 
     const cleanWords = line.words.map(word => {
-      const wStart = Math.max(start, word.startTimeMs);
-      const wEnd = Math.max(wStart, word.endTimeMs);
-      if (wStart < prevWordEnd - 250) {
+      const wStart = Math.min(end, Math.max(start, word.startTimeMs));
+      const wEnd = Math.min(end, Math.max(wStart, word.endTimeMs));
+      if (!(wEnd > wStart) || wStart < prevWordEnd - 250) {
+        lineHasValidWords = false;
         outOfOrderCount++;
       }
       prevWordEnd = wEnd;
@@ -66,9 +67,9 @@ export function validateLyricsAlignment(doc: LyricsDocument): AlignmentValidatio
       let prevSylEnd = wStart;
       let wordSylValid = true;
       const cleanSyls = word.syllables.map(syl => {
-        const sStart = Math.max(wStart, syl.startTimeMs);
-        const sEnd = Math.max(sStart, syl.endTimeMs);
-        if (sStart < prevSylEnd - 40) {
+        const sStart = Math.min(wEnd, Math.max(wStart, syl.startTimeMs));
+        const sEnd = Math.min(wEnd, Math.max(sStart, syl.endTimeMs));
+        if (!(sEnd > sStart) || sStart < prevSylEnd - 40) {
           overlapSyllableCount++;
           wordSylValid = false;
         }
@@ -83,22 +84,23 @@ export function validateLyricsAlignment(doc: LyricsDocument): AlignmentValidatio
       if (wordSylValid && cleanSyls.length > 0) {
         lineHasValidSyllables = true;
       }
-      return {...word, startTimeMs: wStart, endTimeMs: wEnd, syllables: cleanSyls};
+      return {...word, startTimeMs: wStart, endTimeMs: wEnd, syllables: wordSylValid ? cleanSyls : undefined};
     });
 
     if (lineHasValidWords && cleanWords.length > 0) validWordLines++;
-    if (lineHasValidSyllables) validSyllableLines++;
+    if (lineHasValidWords && lineHasValidSyllables) validSyllableLines++;
 
     return {
       ...line,
       index: idx,
       startTimeMs: start,
       endTimeMs: end,
-      words: cleanWords,
+      words: lineHasValidWords ? cleanWords : undefined,
     };
   });
 
   if (outOfOrderCount > 0) {
+    sanitizedLines.sort((a, b) => a.startTimeMs - b.startTimeMs).forEach((line, idx) => {line.index = idx;});
     issues.push(`${outOfOrderCount} out-of-order timestamps detected`);
   }
   if (overlapSyllableCount > 2) {

@@ -2,7 +2,7 @@ import {detectLyricsLanguage} from '@/core/utils/syllabifier';
 import {LyricLine, LyricSyllable, LyricWord, SyncLevel} from '../models/lyrics';
 
 const YRC_LINE_REGEX = /^\[(\d+),(\d+)\](.*)$/;
-const YRC_TOKEN_REGEX = /\((\d+),(\d+),\d+\)([^()]*)/g;
+const YRC_TOKEN_REGEX = /\((\d+),(\d+),\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)/g;
 
 export interface ParsedYrcResult {
   lines: LyricLine[];
@@ -42,6 +42,7 @@ export function parseYrc(rawYrc: string): ParsedYrcResult {
       const durMs = parseInt(tMatch[2]!, 10);
       const rawTxt = tMatch[3] ?? '';
       if (!rawTxt) continue;
+      if (/^\s/.test(rawTxt) && tokens.length) tokens[tokens.length - 1]!.endsWithSpace = true;
       hasTokens = true;
       tokens.push({
         text: rawTxt.trim(),
@@ -114,5 +115,8 @@ export function parseYrc(rawYrc: string): ParsedYrcResult {
     ? 'line'
     : 'plain';
 
+  if (syncLevel === 'word') {
+    for (const line of lines) line.words?.forEach(w => { delete w.syllables; });
+  }
   return {lines, syncLevel, language, plainLyrics};
 }

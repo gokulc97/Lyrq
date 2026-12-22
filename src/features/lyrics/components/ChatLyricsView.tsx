@@ -439,7 +439,7 @@ const ChatActiveBubbleBody: React.FC<{
     onTokenReveal,
   }) => {
     const session = useMusicStore(s => s.session);
-    const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
+    const storeLastPositionMs = useLyricsStore(s => session ? 0 : s.lastPositionMs);
     const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
     const customFonts = useSettingsStore(s => s.customFonts);
     const [boundaryTick, setBoundaryTick] = useState(0);

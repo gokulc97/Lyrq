@@ -1,11 +1,15 @@
 import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
 import {LyricsProviderCandidate, LyricsSearchQuery} from '../models/lyrics';
+import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
+import {parseLrc} from '../engine/lrcParser';
 import {ILyricsProvider} from './ILyricsProvider';
 
 interface NeteaseSearchSong {
   id: number;
   name: string;
   duration?: number;
+  dt?: number;
+  ar?: Array<{name?: string}>;
   artists?: Array<{name?: string}>;
   album?: {name?: string};
 }
@@ -39,7 +43,7 @@ export class NeteaseProvider implements ILyricsProvider {
     if (!keyword) return [];
 
     try {
-      const searchUrl = `https://music.163.com/api/search/get?s=${encodeURIComponent(keyword)}&type=1&limit=5`;
+      const searchUrl = `https://music.163.com/api/search/get?s=${encodeURIComponent(keyword)}&type=1&limit=12`;
       const searchRes = await fetch(searchUrl, {
         headers: {
           Referer: 'https://music.163.com/',
@@ -55,11 +59,20 @@ export class NeteaseProvider implements ILyricsProvider {
       const songs = searchJson.result?.songs ?? [];
       if (songs.length === 0) return [];
 
-      const top = songs.slice(0, 3);
+      // Score the metadata before spending requests on lyric files.
+      const top = songs.map(song => {
+        const artist = (song.artists ?? song.ar)?.map(a => a.name).filter(Boolean).join(', ') || '';
+        const durationMs = song.duration ?? song.dt ?? 0;
+        const match = scoreLyricsCandidate(query, {
+          id: String(song.id), provider: this.id, title: song.name, artist, album: song.album?.name,
+          durationMs, syncLevel: 'line',
+        });
+        return {song, artist, durationMs, score: match.score};
+      }).filter(hit => hit.score >= 0.55).sort((a, b) => b.score - a.score).slice(0, 4);
       const candidates: LyricsProviderCandidate[] = [];
 
       await Promise.all(
-        top.map(async song => {
+        top.map(async ({song, artist, durationMs}) => {
           try {
             const lyricUrl = `https://music.163.com/api/song/lyric?id=${song.id}&lv=1&kv=1&tv=-1&yv=1`;
             const lRes = await fetch(lyricUrl, {
@@ -86,14 +99,17 @@ export class NeteaseProvider implements ILyricsProvider {
               sourceUrl: `https://music.163.com/song?id=${song.id}`,
               originalFormat: yrcOrK ? 'YRC (NetEase Karaoke)' : lrc ? 'LRC' : 'Plain Text',
               title: song.name,
-              artist: song.artists?.map(a => a.name).filter(Boolean).join(', ') || query.artist,
+              artist,
               album: song.album?.name,
-              durationMs: song.duration ?? 0,
+              durationMs,
               provider: this.id,
               syncLevel: yrcOrK ? 'syllable' : lrc ? 'line' : 'plain',
               timingSource: yrcOrK || lrc ? 'native' : 'none',
               yrcLyrics: yrcOrK,
               syncedLyrics: lrc,
+              translationMap: lJson.tlyric?.lyric ? Object.fromEntries(
+                parseLrc(lJson.tlyric.lyric).lines.filter(l => !l.isInstrumental).map(l => [l.startTimeMs, l.text]),
+              ) : undefined,
             });
           } catch {
             // Skip individual song fetch failure

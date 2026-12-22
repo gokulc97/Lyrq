@@ -76,7 +76,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   useEffect(() => {
     loadHistoryAndDownloads();
     const unsub = navigation.addListener('focus', loadHistoryAndDownloads);
-    return unsub;
+    return () => {abortRef.current?.abort(); unsub();};
   }, [navigation, loadHistoryAndDownloads]);
 
   const executeSearch = async (qTitle: string, qArtist: string, qAlbum?: string) => {
@@ -93,7 +93,8 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
           title: qTitle.trim(),
           artist: qArtist.trim(),
           album: qAlbum?.trim() || undefined,
-          durationMs: session?.durationMs,
+          durationMs: session && session.title.trim() === qTitle.trim() && session.artist.trim() === qArtist.trim()
+            ? session.durationMs : undefined,
         },
         nextCards => setCards(nextCards),
         controller.signal,

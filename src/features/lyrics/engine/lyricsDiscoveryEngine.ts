@@ -36,6 +36,7 @@ const PROVIDER_TIMEOUT_MS = 6500;
 
 export interface DiscoveryOptions {
   bypassCache?: boolean;
+  onProgress?: (doc: LyricsDocument) => void;
   signal?: AbortSignal;
   autoSelectBestSync?: boolean;
   preferredSyncMode?: SyncPreferenceMode;
@@ -122,47 +123,47 @@ export class LyricsDiscoveryEngine {
       return {document: null, fromCache: false, candidatesChecked: 0};
     }
 
-    if (!options.bypassCache) {
-      const cached = lyricsCacheRepository.findBestByTrack(query.artist, query.title);
-      if (cached) {
-        const enriched = options.autoConvertToPhoneme
-          ? applyAutoPhonemeEnrichment(cached)
-          : cached;
-        return {document: enriched, fromCache: true, candidatesChecked: 0};
-      }
-    }
-
-    if (options.signal?.aborted) {
-      return {document: null, fromCache: false, candidatesChecked: 0};
-    }
-
-    const providers = this.getProviders();
+    const cancelled = {document: null, fromCache: false, candidatesChecked: 0};
+    if (options.signal?.aborted) return cancelled;
+    const cached = options.bypassCache ? null : lyricsCacheRepository.findBestByTrack(query.artist, query.title);
     const acceptedDocs: LyricsDocument[] = [];
     let candidatesChecked = 0;
-
-    const results = await Promise.allSettled(
-      providers.map(provider => this.searchWithRetryAndTimeout(provider, query, options.signal)),
-    );
-
-    if (options.signal?.aborted) {
-      return {document: null, fromCache: false, candidatesChecked: 0};
-    }
-
-    for (const res of results) {
-      if (res.status !== 'fulfilled') continue;
-      for (const candidate of res.value) {
-        candidatesChecked++;
-        const match = scoreLyricsCandidate(query, candidate);
-        if (!match.accepted) continue;
-
-        const doc = this.materializeAndValidate(candidate, match.score, query.durationMs ?? 0);
-        if (doc) acceptedDocs.push(doc);
+    let shownRank = 0;
+    if (cached?.lines.length && scoreLyricsCandidate(query, cached).accepted) {
+      // Keep offline playback immediate. Periodically retry lower tiers for newly timed files.
+      if (SYNC_PRIORITY[cached.syncLevel] >= SYNC_PRIORITY.syllable ||
+          Date.now() - cached.retrievedAt < 24 * 3600000) {
+        return {document: options.autoConvertToPhoneme ? applyAutoPhonemeEnrichment(cached) : cached,
+          fromCache: true, candidatesChecked: 0};
       }
+      acceptedDocs.push(cached);
+      shownRank = SYNC_PRIORITY[cached.syncLevel];
+      options.onProgress?.(cached);
     }
 
-    if (acceptedDocs.length === 0) {
-      return {document: null, fromCache: false, candidatesChecked};
-    }
+    await Promise.allSettled(this.getProviders().map(async provider => {
+      const candidates = await this.searchWithRetryAndTimeout(provider, query, options.signal);
+      if (options.signal?.aborted) return;
+      for (const candidate of candidates) {
+        candidatesChecked++;
+        try {
+          const match = scoreLyricsCandidate(query, candidate);
+          if (!match.accepted) continue;
+          const doc = this.materializeAndValidate(candidate, match.score, query.durationMs ?? 0);
+          if (!doc) continue;
+          acceptedDocs.push(doc);
+          const rank = SYNC_PRIORITY[doc.syncLevel];
+          if (rank > shownRank && rank >= SYNC_PRIORITY.line) {
+            shownRank = rank;
+            options.onProgress?.(doc);
+          }
+        } catch {
+          // A malformed response must not discard another provider's timed match.
+        }
+      }
+    }));
+    if (options.signal?.aborted) return cancelled;
+    if (!acceptedDocs.length) return {...cancelled, candidatesChecked};
 
     const autoSelectBest = options.autoSelectBestSync ?? true;
     const preferredMode = options.preferredSyncMode ?? 'auto_best';
@@ -184,13 +185,13 @@ export class LyricsDiscoveryEngine {
     });
 
     const bestRaw = acceptedDocs[0]!;
-    lyricsCacheRepository.save(bestRaw);
+    if (bestRaw !== cached) lyricsCacheRepository.save(bestRaw);
 
     const best = options.autoConvertToPhoneme
       ? applyAutoPhonemeEnrichment(bestRaw)
       : bestRaw;
 
-    return {document: best, fromCache: false, candidatesChecked};
+    return {document: best, fromCache: bestRaw === cached, candidatesChecked};
   }
 
   private async searchWithRetryAndTimeout(
@@ -226,6 +227,12 @@ export class LyricsDiscoveryEngine {
     if (!rawDoc || rawDoc.lines.length === 0) return null;
 
     const validation = validateLyricsAlignment(rawDoc);
+    const translations = candidate.translationMap;
+    if (translations) {
+      for (const line of validation.sanitizedLines) {
+        line.translation = line.translation || translations[line.startTimeMs];
+      }
+    }
     return {
       ...rawDoc,
       syncLevel: validation.validatedSyncLevel,

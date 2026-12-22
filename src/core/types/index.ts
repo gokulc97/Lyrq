@@ -1,5 +1,6 @@
 export type LyricsPresentationStyle =
   | 'classic_karaoke'
+  | 'poster'
   | 'apple_music'
   | 'minimal_centered'
   | 'floating'
@@ -100,6 +101,7 @@ export interface BaseSurfaceConfig {
 }
 
 export interface LockscreenSurfaceConfig extends BaseSurfaceConfig {
+  followPlayerStyle?: boolean;
   presentation: LyricsPresentationStyle;
   displayMode: SyncPreferenceMode;
   autoShowOnLock: boolean;

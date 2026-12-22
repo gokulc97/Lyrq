@@ -44,7 +44,7 @@ export const DEFAULT_SURFACES_SETTINGS: SurfacesSettings = {
     backgroundMode: 'with_bg',
     backgroundOpacity: 0.88,
     fontSize: 24,
-    presentation: 'apple_music',
+    presentation: 'poster',
     displayMode: 'auto_best',
     autoShowOnLock: true,
     showTrackHeader: true,

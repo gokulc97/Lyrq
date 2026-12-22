@@ -118,7 +118,8 @@ class LyrqLyricsService : Service() {
 
     private fun handleSessionUpdate(session: MusicSessionPayload?) {
         val prefs = LyricsSurfacePreferences.load(applicationContext)
-        lastRenderedLineIndex = -999
+        lastRenderedLineIndex = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs).activeLineIndex
+        lastRenderedTrack = "${session?.artist}::${session?.title}"
 
         LyricsNotificationManager.updateNotification(applicationContext, session)
         if (LyrqWidgetProvider.getWidgetCount(applicationContext) > 0) {
@@ -138,7 +139,7 @@ class LyrqLyricsService : Service() {
 
         mainHandler.removeCallbacks(syncTicker)
         if (session?.isPlaying == true) {
-            mainHandler.post(syncTicker)
+            mainHandler.postDelayed(syncTicker, 260L)
         }
     }
 

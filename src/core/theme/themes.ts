@@ -116,12 +116,13 @@ export function createThemeFromColorPair(
     ? blendHexColors(background, '#0F172A', 0.115)
     : blendHexColors(background, '#FFFFFF', 0.12);
 
-  const cardBorder = hexWithAlpha(foreground, isLight ? 0.15 : 0.16);
-  const textSecondary = blendHexColors(foreground, background, 0.22);
-  const textMuted = blendHexColors(foreground, background, 0.48);
+  const ink = pair.id === 'signal_green' && !swapColors ? '#F5F6F3' : foreground;
+  const cardBorder = hexWithAlpha(ink, isLight ? 0.15 : 0.16);
+  const textSecondary = blendHexColors(ink, background, 0.22);
+  const textMuted = blendHexColors(ink, background, 0.48);
 
   const accentLuminance = computeRelativeLuminance(foreground);
-  const onAccent = accentLuminance > 0.44 ? '#0B0C10' : '#FFFFFF';
+  const onAccent = accentLuminance > 0.18 ? '#0B0C10' : '#FFFFFF';
 
   return {
     pairId: pair.id,
@@ -135,7 +136,7 @@ export function createThemeFromColorPair(
     surface,
     surfaceElevated,
     cardBorder,
-    textPrimary: foreground,
+    textPrimary: ink,
     textSecondary,
     textMuted,
     accent: foreground,

@@ -1,4 +1,5 @@
 import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
+import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
 import {parseLrc} from '../engine/lrcParser';
 import {parseLyricsfileYaml} from '../engine/lyricsfileYamlParser';
 import {LyricsProviderCandidate, LyricsSearchQuery, SyncLevel} from '../models/lyrics';
@@ -76,8 +77,8 @@ export class LrclibProvider implements ILyricsProvider {
           if (item && item.trackName) {
             const mapped = this.mapItem(item);
             byId.set(item.id, mapped);
-            // If exact /get already has word or syllable sync, return immediately
-            if (mapped.syncLevel === 'syllable' || mapped.syncLevel === 'word') {
+            // Keep looking for native syllables when the exact hit is word-only.
+            if (mapped.syncLevel === 'syllable' && scoreLyricsCandidate(query, mapped).accepted) {
               return [mapped];
             }
           }
@@ -87,6 +88,7 @@ export class LrclibProvider implements ILyricsProvider {
       }
     }
 
+    if (signal?.aborted) return Array.from(byId.values());
     // 2. Structured /api/search to discover YAML word/syllable-synced versions alongside LRC
     try {
       const qs = buildQuery({
@@ -98,8 +100,12 @@ export class LrclibProvider implements ILyricsProvider {
         const items = (await res.json()) as LrclibTrackResponse[];
         if (Array.isArray(items)) {
           for (const item of items.slice(0, 12)) {
-            if (item && item.trackName && !byId.has(item.id)) {
-              byId.set(item.id, this.mapItem(item));
+            if (item && item.trackName) {
+              const previous = byId.get(item.id);
+              const candidate = this.mapItem(item);
+              if (!previous || SYNC_RANK[candidate.syncLevel] > SYNC_RANK[previous.syncLevel]) {
+                byId.set(item.id, candidate);
+              }
             }
           }
         }
@@ -108,12 +114,12 @@ export class LrclibProvider implements ILyricsProvider {
       // Fall through to free-text search
     }
 
-    const hasWordOrSyllable = () =>
+    const hasSyllables = () =>
       Array.from(byId.values()).some(
-        c => c.syncLevel === 'word' || c.syncLevel === 'syllable',
+        c => c.syncLevel === 'syllable' && scoreLyricsCandidate(query, c).accepted,
       );
 
-    if (hasWordOrSyllable()) {
+    if (signal?.aborted || hasSyllables()) {
       return this.sortBySyncGranularity(Array.from(byId.values()));
     }
 
@@ -125,8 +131,12 @@ export class LrclibProvider implements ILyricsProvider {
         const items = (await res.json()) as LrclibTrackResponse[];
         if (Array.isArray(items)) {
           for (const item of items.slice(0, 12)) {
-            if (item && item.trackName && !byId.has(item.id)) {
-              byId.set(item.id, this.mapItem(item));
+            if (item && item.trackName) {
+              const previous = byId.get(item.id);
+              const candidate = this.mapItem(item);
+              if (!previous || SYNC_RANK[candidate.syncLevel] > SYNC_RANK[previous.syncLevel]) {
+                byId.set(item.id, candidate);
+              }
             }
           }
         }

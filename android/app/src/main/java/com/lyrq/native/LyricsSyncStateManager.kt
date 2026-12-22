@@ -7,6 +7,7 @@ data class NativeLyricLine(
     val text: String,
     val startMs: Long,
     val endMs: Long,
+    val outgoing: Boolean = false,
     val translation: String? = null
 )
 
@@ -62,6 +63,7 @@ object LyricsSyncStateManager {
                                 text = text,
                                 startMs = obj.optLong("startMs", 0L),
                                 endMs = obj.optLong("endMs", 0L),
+                                outgoing = obj.optBoolean("outgoing", false),
                                 translation = obj.optString("translation", "").ifBlank { null }
                             )
                         )
@@ -128,14 +130,13 @@ object LyricsSyncStateManager {
                 )
             }
 
-            var idx = -1
-            for (i in lines.indices) {
-                if (posMs >= lines[i].startMs) {
-                    idx = i
-                } else {
-                    break
-                }
+            var low = 0
+            var high = lines.size
+            while (low < high) {
+                val mid = (low + high) ushr 1
+                if (lines[mid].startMs <= posMs) low = mid + 1 else high = mid
             }
+            val idx = low - 1
 
             val activeText = if (idx >= 0) {
                 lines[idx].text

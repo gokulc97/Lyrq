@@ -36,6 +36,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
 const CONTROLS_HIDE_DELAY_MS = 3000;
 
 const STYLE_DISPLAY_NAMES: Record<FullScreenPresentationStyle, string> = {
+  poster: 'Poster',
   apple_music: 'Apple',
   minimal_centered: 'Minimal',
   fullscreen_immersive: 'Immersive',
@@ -167,8 +168,8 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
           document={document}
           styleSettings={lyricsStyle}
           presentation={effectivePresentation}
-          displayMode={displayMode}
-          isLoading={isLoading}
+          displayMode={document?.syncLevel === 'plain' ? 'line' : displayMode}
+          isLoading={isLoading && !document}
           error={error}
         />
       </View>

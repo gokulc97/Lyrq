@@ -41,6 +41,30 @@ function splitMultiWordSpan(
   const tokens = word.text.trim().split(/\s+/).filter(Boolean);
   if (tokens.length <= 1) return [word];
 
+  // Line-level YAML may put individually timed syllables inside one multi-word span.
+  // Recover the word breaks before falling back to proportional estimates.
+  if (word.syllables?.length) {
+    const grouped: LyricWord[] = [];
+    let from = 0;
+    let joined = '';
+    for (let i = 0; i < word.syllables.length; i++) {
+      const part = word.syllables[i]!;
+      joined += part.text.trim();
+      if (joined !== tokens[grouped.length]) continue;
+      const syllables = word.syllables.slice(from, i + 1).map(s => ({...s, text: s.text.trim()}));
+      grouped.push({
+        id: `group_${lineIdx}_${wordIdx}_${i}`, text: joined, syllables,
+        startTimeMs: syllables[0]!.startTimeMs, endTimeMs: part.endTimeMs,
+        timingOrigin: word.timingOrigin,
+      });
+      from = i + 1;
+      joined = '';
+    }
+    if (grouped.length === tokens.length && from === word.syllables.length) {
+      if (word.timingOrigin === 'estimated') onEstimated();
+      return grouped;
+    }
+  }
   onEstimated();
   const weights = tokens.map(t => Math.max(1, t.replace(/\s+/g, '').length));
   const intervals = allocateProportionalTimings(weights, word.startTimeMs, word.endTimeMs);
@@ -247,7 +271,7 @@ export function resolveLyricsHierarchyForDisplay(
     };
 
     const resolvedLines: LyricLine[] = doc.lines.map((line, lineIdx) => {
-      if (line.endTimeMs <= line.startTimeMs) {
+      if (line.isInstrumental || line.endTimeMs <= line.startTimeMs) {
         return line;
       }
 

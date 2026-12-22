@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -48,6 +49,9 @@ class LockscreenLyricsActivity : AppCompatActivity() {
     private lateinit var nextBtn: ImageButton
     private lateinit var openAppBtn: Button
     private lateinit var closeBtn: Button
+
+    private var lastPrefs: SurfacePrefsSnapshot? = null
+    private var lastSnapshot: ActiveLyricSnapshot? = null
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -148,6 +152,14 @@ class LockscreenLyricsActivity : AppCompatActivity() {
             return
         }
 
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val previous = lastSnapshot
+        if (previous != null && lastPrefs == prefs && previous.allLines === snapshot.allLines &&
+            previous.activeLineIndex == snapshot.activeLineIndex && previous.isPlaying == snapshot.isPlaying &&
+            previous.title == snapshot.title && previous.artist == snapshot.artist) return
+        lastPrefs = prefs
+        lastSnapshot = snapshot
+
         val primaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.parseColor("#09090E"))
         val secondaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.parseColor("#FF5E7E"))
         val artAccent = KaraokeTextLayoutHelper.parseColorCompat(
@@ -203,8 +215,9 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         prevBtn.setColorFilter(mainTextColor)
         nextBtn.setColorFilter(mainTextColor)
 
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
-        headerView.visibility = if (prefs.lockscreenShowTrackHeader) View.VISIBLE else View.GONE
+        // Keep the dismiss and open actions reachable when track metadata is hidden.
+        trackTitleView.visibility = if (prefs.lockscreenShowTrackHeader) View.VISIBLE else View.GONE
+        trackArtistView.visibility = trackTitleView.visibility
         trackTitleView.text = snapshot.title.ifBlank { "Lyrq Lockscreen Preview" }
         trackArtistView.text = snapshot.artist.ifBlank { "No active song" }
 
@@ -215,6 +228,44 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         activeLineView.text = snapshot.activeLine
         nextLineView.text = if (isFocused) "" else (snapshot.nextLine ?: "")
         nextLine2View.text = if (isFocused || isMinimal) "" else (snapshot.nextLine2 ?: "")
+
+        val chat = prefs.lockscreenPresentation == "chat_messages"
+        val poster = prefs.lockscreenPresentation == "poster"
+        val density = resources.displayMetrics.density
+        val inset = (14 * density).toInt()
+        val corner = 22 * density
+        val firstIndex = snapshot.activeLineIndex.coerceAtLeast(0)
+        listOf(prevLineView, activeLineView, nextLineView, nextLine2View).forEachIndexed { index, view ->
+            val active = index == 1
+            val outgoing = snapshot.allLines.getOrNull(firstIndex + index - 1)?.outgoing ?: (index % 2 == 0)
+            val params = view.layoutParams as LinearLayout.LayoutParams
+            params.width = if (chat) LinearLayout.LayoutParams.WRAP_CONTENT else LinearLayout.LayoutParams.MATCH_PARENT
+            params.gravity = if (chat && outgoing) Gravity.RIGHT else Gravity.LEFT
+            view.layoutParams = params
+            view.maxWidth = (resources.displayMetrics.widthPixels * 0.74f).toInt()
+            view.visibility = if (view.text.isBlank()) View.GONE else View.VISIBLE
+            view.gravity = if (chat || poster) Gravity.START else Gravity.CENTER
+            view.alpha = if (chat && !active) 0.73f else 1f
+            val plate = chat || (poster && active)
+            val x = if (plate) inset else 0
+            view.setPadding(x, x * 2 / 3, x, x * 2 / 3)
+            view.background = when {
+                chat -> GradientDrawable().apply {
+                    setColor(LyricStyle.bubbleColor(outgoing))
+                    val left = if (outgoing) corner else corner / 5
+                    val right = if (outgoing) corner / 5 else corner
+                    cornerRadii = floatArrayOf(corner, corner, corner, corner, right, right, left, left)
+                }
+                poster && active -> GradientDrawable().apply { setColor(secondaryColor) }
+                else -> null
+            }
+            if (chat) view.setTextColor(Color.WHITE)
+            if (poster && active) view.setTextColor(LyricStyle.ink(secondaryColor))
+        }
+        if (previous?.activeLineIndex != snapshot.activeLineIndex) {
+            activeLineView.translationY = 10 * density
+            activeLineView.animate().translationY(0f).setDuration(180).start()
+        }
 
         playPauseBtn.setImageResource(
             if (session?.isPlaying == true) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play

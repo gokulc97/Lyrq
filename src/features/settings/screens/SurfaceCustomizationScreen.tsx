@@ -38,6 +38,7 @@ const BG_MODES: Array<{id: SurfaceBackgroundMode; label: string; desc: string}> 
 ];
 
 const LOCKSCREEN_STYLES: Array<{id: LyricsPresentationStyle; label: string}> = [
+  {id: 'poster', label: 'Poster'},
   {id: 'apple_music', label: 'Apple Scroll'},
   {id: 'minimal_centered', label: 'Minimal'},
   {id: 'active_word', label: 'Focus Line'},
@@ -259,7 +260,10 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
           <Text style={[styles.section, {color: theme.textMuted}]}>LOCKSCREEN STYLE & BEHAVIOR</Text>
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
-              LYRICS SHOW STYLE
+              LOCK SCREEN STYLE
+            </Text>
+            <Text style={{color: theme.textSecondary, fontSize: 12}}>
+              Set a separate look here. Choosing a style in the player will update all displays again.
             </Text>
             <View style={styles.chipWrap}>
               {LOCKSCREEN_STYLES.map(st => {

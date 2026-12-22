@@ -3,6 +3,8 @@ import {LyrqNative} from '@/native/android/LyrqNative';
 import {MediaTransportAction, NativeMusicSession} from '@/native/android/types';
 import {create} from 'zustand';
 
+export const PREVIEW_ID = 'lyrq:preview';
+
 export interface MusicSession extends NativeMusicSession {
   brandColor: string;
   displayAppName: string;
@@ -81,6 +83,10 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     const elapsed = Math.max(0, Date.now() - s.updatedAt);
     const nextPos = s.positionMs + elapsed * (s.playbackSpeed || 1);
     const clamped = s.durationMs > 0 ? Math.min(s.durationMs, nextPos) : nextPos;
+    if (s.sessionId === PREVIEW_ID && clamped >= s.durationMs) {
+      get().setSession({...s, positionMs: 0, updatedAt: Date.now()});
+      return;
+    }
     const prevInterpolated = get().interpolatedPositionMs;
     set({
       interpolatedPositionMs:
@@ -91,6 +97,17 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
   },
 
   sendAction: async (action, seekPositionMs = 0) => {
+    const {session, interpolatedPositionMs} = get();
+    if (session?.sessionId === PREVIEW_ID) {
+      const isPlaying = action === 'seekTo' ? session.isPlaying : action === 'play';
+      const positionMs = action === 'seekTo' ? seekPositionMs : interpolatedPositionMs;
+      set({
+        session: {...session, positionMs, updatedAt: Date.now(), isPlaying,
+          playbackState: isPlaying ? 'playing' : 'paused'},
+        interpolatedPositionMs: positionMs,
+      });
+      return true;
+    }
     return LyrqNative.dispatchMediaAction(action, seekPositionMs);
   },
 }));

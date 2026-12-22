@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {LyrqMark} from '@/core/components/LyrqMark';
+import {AppState, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
@@ -14,9 +15,9 @@ type Props = NativeStackScreenProps<RootStackParamList, 'PermissionSetup'>;
 export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
-  const perms = useSystemStore(s => s.permissions);
-  const setPermissions = useSystemStore(s => s.setPermissions);
-  const updateSettings = useSettingsStore(s => s.updateSettings);
+  const perms = useSystemStore((s) => s.permissions);
+  const setPermissions = useSystemStore((s) => s.setPermissions);
+  const updateSettings = useSettingsStore((s) => s.updateSettings);
 
   const refresh = useCallback(async () => {
     const status = await permissionService.getStatus();
@@ -25,19 +26,23 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
 
   useEffect(() => {
     refresh();
+    const listener = AppState.addEventListener('change', (status) => {
+      if (status === 'active') refresh();
+    });
+    return () => listener.remove();
   }, [refresh]);
 
   const rows = [
     {
-      title: 'Notification Access (Required for Live Music)',
-      desc: 'Allows Lyrq to read active playback from Spotify, Apple Music, YouTube, and YouTube Music.',
+      title: 'Detect songs',
+      desc: 'Allow notification access so Lyrq can see your music player. Automatic search sends the song title and artist to lyrics providers.',
       granted: perms.notificationListener,
       required: true,
       onPress: () => permissionService.openNotificationListenerSettings(),
     },
     {
-      title: 'Post Notifications (Android 13+)',
-      desc: 'Allows Lyrq to show live synchronized lyrics inside the Notification Panel while audio plays.',
+      title: 'Live notifications',
+      desc: 'Read along in the notification shade.',
       granted: perms.postNotifications,
       required: false,
       onPress: async () => {
@@ -46,15 +51,15 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
       },
     },
     {
-      title: 'Display Over Other Apps',
-      desc: 'Required for the Floating Lyrics Pill overlay when watching YouTube or browsing other apps.',
+      title: 'Floating lyrics',
+      desc: 'Keep a small lyric window above other apps.',
       granted: perms.overlayPermission,
       required: false,
       onPress: () => permissionService.openOverlaySettings(),
     },
     {
-      title: 'Battery Optimization Exemption',
-      desc: 'Keeps Widget, Lockscreen, and Notification lyrics responsive without background kills.',
+      title: 'Background playback',
+      desc: 'Change battery settings if Android stops updating lyrics.',
       granted: perms.batteryOptimizationExempt,
       required: false,
       onPress: () => permissionService.openBatteryOptimizationSettings(),
@@ -81,51 +86,65 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
           paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
-      ]}>
+      ]}
+    >
+      <View style={styles.rowTop}>
+        <LyrqMark size={25} color={theme.accent} />
+        <Text style={{fontFamily: theme.appFontFamily, letterSpacing: 2, color: theme.accent}}>
+          LYRQ
+        </Text>
+        <View style={{flex: 1}} />
+        <Pressable onPress={handleContinue} hitSlop={12}>
+          <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Continue →</Text>
+        </Pressable>
+      </View>
       <Text style={[styles.title, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Permissions & Setup
+        Follow the music.
       </Text>
-      <Text style={[styles.sub, {color: theme.textSecondary, fontFamily: theme.appFontFamily}]}>
-        Grant access for live song detection and Android lyric surfaces.
+      <Text style={[styles.sub, {color: theme.textSecondary}]}>
+        Choose where lyrics appear. You can try the preview or search without granting access.
       </Text>
 
-      {rows.map(item => (
-        <View
+      {rows.map((item) => (
+        <Pressable
           key={item.title}
-          style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          disabled={item.granted}
+          onPress={item.onPress}
+          accessibilityRole="button"
+          style={[styles.card, {borderColor: theme.cardBorder}]}
+        >
           <View style={styles.rowTop}>
-            <Text style={[styles.cardTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
+            <Text
+              style={[
+                styles.cardTitle,
+                {color: theme.textPrimary, fontFamily: theme.appFontFamily},
+              ]}
+            >
               {item.title}
             </Text>
             <Text
               style={{
-                color: item.granted ? theme.success : item.required ? theme.warning : theme.textMuted,
+                color: item.granted || item.required ? theme.accent : theme.textSecondary,
                 fontWeight: '800',
                 fontSize: 11,
-              }}>
-              {item.granted ? 'GRANTED' : item.required ? 'REQUIRED' : 'OPTIONAL'}
+                letterSpacing: 1,
+              }}
+            >
+              {item.granted ? 'ON' : item.required ? 'SET UP  ↗' : 'OPTIONAL  ↗'}
             </Text>
           </View>
           <Text style={[styles.cardDesc, {color: theme.textSecondary}]}>{item.desc}</Text>
-          {!item.granted && (
-            <Pressable
-              onPress={item.onPress}
-              style={[styles.btn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={[styles.btnText, {color: theme.accent}]}>Grant / Open Settings</Text>
-            </Pressable>
-          )}
-        </View>
+        </Pressable>
       ))}
 
       <View style={styles.footerRow}>
-        <Pressable
-          onPress={refresh}
-          style={[styles.secondaryBtn, {borderColor: theme.cardBorder}]}>
+        <Pressable onPress={refresh} style={[styles.secondaryBtn, {borderColor: theme.cardBorder}]}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Refresh</Text>
         </Pressable>
         <Pressable
           onPress={handleContinue}
-          style={[styles.primaryBtn, {backgroundColor: theme.accent}]}>
+          style={[styles.primaryBtn, {backgroundColor: theme.accent}]}
+        >
           <Text style={{color: theme.onAccent, fontWeight: '800'}}>Continue to Lyrq</Text>
         </Pressable>
       </View>
@@ -136,9 +155,9 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 14},
-  title: {fontSize: 26, fontWeight: '900'},
-  sub: {fontSize: 14},
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 8},
+  title: {fontSize: 34, marginTop: 14, letterSpacing: -1.4},
+  sub: {fontSize: 15, lineHeight: 22},
+  card: {borderTopWidth: 1, paddingVertical: 12, gap: 5},
   rowTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8},
   cardTitle: {fontSize: 15, fontWeight: '800', flex: 1},
   cardDesc: {fontSize: 13, lineHeight: 18},
@@ -148,9 +167,9 @@ const styles = StyleSheet.create({
   secondaryBtn: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: radii.pill,
+    borderRadius: radii.sm,
     borderWidth: 1,
     alignItems: 'center',
   },
-  primaryBtn: {flex: 1, paddingVertical: 14, borderRadius: radii.pill, alignItems: 'center'},
+  primaryBtn: {flex: 1, paddingVertical: 14, borderRadius: radii.sm, alignItems: 'center'},
 });

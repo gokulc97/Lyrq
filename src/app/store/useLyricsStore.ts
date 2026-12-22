@@ -1,3 +1,4 @@
+import {buildChatConversation} from '@/features/lyrics/components/chatConversationModel';
 import {LyricsDisplayMode} from '@/core/types';
 import {CanonicalLyricsDocument} from '@/features/lyrics/canonical/canonicalSchema';
 import {
@@ -66,6 +67,7 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
     LyrqNative.setActiveLyricsPayload(null).catch(() => {});
     return;
   }
+  const bubbles = buildChatConversation(doc);
   const payload = {
     id: doc.id,
     title: doc.title,
@@ -74,7 +76,8 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
     provider: doc.provider,
     syncLevel: doc.syncLevel,
     language: doc.language,
-    lines: doc.lines.map(l => ({
+    lines: doc.lines.map((l, i) => ({
+      outgoing: bubbles[i]?.side === 'right',
       text: l.text,
       startMs: l.startTimeMs,
       endMs: l.endTimeMs,
@@ -103,9 +106,11 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     }
 
     activeAbortController?.abort();
-    activeAbortController = new AbortController();
+    const request = new AbortController();
+    activeAbortController = request;
 
     const isTrackChange = sig !== get().lastTrackSignature;
+    if (isTrackChange) pushNativeLyricsPayload(null);
     set({
       isLoading: true,
       searchStatus: 'searching',
@@ -128,19 +133,27 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         {title, artist, album, durationMs},
         {
           bypassCache,
-          signal: activeAbortController.signal,
+          signal: request.signal,
+          onProgress: doc => {
+            if (request.signal.aborted) return;
+            const mode = useSettingsStore.getState().lyricsDisplayMode;
+            const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, mode);
+            pushNativeLyricsPayload(doc);
+            set({document: doc, isLoading: false, syncState: computeSyncState(resolvedDoc, get().lastPositionMs)});
+          },
           autoSelectBestSync: settings.autoSelectBestSync,
           preferredSyncMode: settings.preferredSyncMode,
           autoConvertToPhoneme: settings.autoConvertToPhoneme,
         },
       );
-      if (activeAbortController.signal.aborted) return;
+      if (request.signal.aborted) return;
+      const latest = useSettingsStore.getState();
 
       const effectiveMode = resolveEffectiveDisplayMode(
         result.document,
-        settings.preferredSyncMode,
+        latest.preferredSyncMode,
       );
-      if (settings.preferredSyncMode === 'auto_best' && result.document) {
+      if (latest.preferredSyncMode === 'auto_best' && result.document) {
         useSettingsStore.getState().updateSettings({lyricsDisplayMode: effectiveMode});
       }
 
@@ -167,7 +180,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         syncState: result.document ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       });
     } catch (e) {
-      if ((e as {name?: string})?.name === 'AbortError') return;
+      if (request.signal.aborted || (e as {name?: string})?.name === 'AbortError') return;
       set({
         isLoading: false,
         searchStatus: 'unavailable',
@@ -193,6 +206,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
   },
 
   setDocument: (doc, mode) => {
+    activeAbortController?.abort();
     const settings = useSettingsStore.getState();
     const effectiveMode =
       mode ??
@@ -210,6 +224,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     pushNativeLyricsPayload(doc);
     set({
       document: doc,
+      isLoading: false,
       canonicalDocument: canonical,
       syncState: doc && pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       searchStatus: doc ? 'ready' : 'idle',
@@ -218,6 +233,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
   },
 
   applyEditedCanonical: canonical => {
+    activeAbortController?.abort();
     const displayDoc = fromCanonicalToLyricsDocument(canonical);
     const effectiveMode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
     const pos = get().lastPositionMs;
@@ -225,6 +241,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     pushNativeLyricsPayload(displayDoc);
     set({
       document: displayDoc,
+      isLoading: false,
       canonicalDocument: canonical,
       syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       searchStatus: 'ready',

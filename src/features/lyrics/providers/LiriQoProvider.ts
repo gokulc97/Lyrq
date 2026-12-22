@@ -1,5 +1,5 @@
 import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
-import {LyricLine, LyricsProviderCandidate, LyricsSearchQuery, SyncLevel} from '../models/lyrics';
+import {LyricSyllable, LyricWord, LyricLine, LyricsProviderCandidate, LyricsSearchQuery, SyncLevel} from '../models/lyrics';
 import {ILyricsProvider} from './ILyricsProvider';
 
 interface LiriQoSyllable {
@@ -33,6 +33,34 @@ interface LiriQoResponse {
   primary?: {
     lines?: LiriQoLine[];
   };
+}
+
+// Match tokens to the source line even if the provider trims every syllable.
+function groupLineSyllables(text: string, parts: LiriQoSyllable[], time: (n: number) => number): LyricWord[] {
+  const words: LyricWord[] = [];
+  const targets = text.trim().split(/\s+/);
+  let current: LyricSyllable[] = [];
+  let joined = '';
+  for (const part of parts) {
+    if (!part.text.trim()) continue;
+    const target = targets[words.length];
+    joined += part.text.trim();
+    if (!target?.startsWith(joined)) return [];
+    current.push({
+      text: part.text.trim(), startTimeMs: time(part.startTime), endTimeMs: time(part.endTime),
+      confidence: 1, source: 'native', timingOrigin: 'provider',
+    });
+    if (joined === target) {
+      words.push({
+        text: target, startTimeMs: current[0]!.startTimeMs,
+        endTimeMs: current[current.length - 1]!.endTimeMs,
+        timingOrigin: 'provider', syllables: current,
+      });
+      joined = '';
+      current = [];
+    }
+  }
+  return words.length === targets.length && !current.length ? words : [];
 }
 
 function toMs(val: number): number {
@@ -107,12 +135,17 @@ export class LiriQoProvider implements ILyricsProvider {
 
     const lines = data.primary?.lines ?? [];
     if (lines.length > 0) {
+      // Resolve one unit for all timestamps, including the first ten seconds.
+      const lastEnd = lines.reduce((max, l) => Math.max(max, l.endTime), 0);
+      const durationMs = data.duration ? toMs(data.duration) : query.durationMs ?? 0;
+      const scale = lastEnd >= 10000 || (durationMs && lastEnd > durationMs / 1000 + 5) ? 1 : 1000;
+      const time = (n: number) => Math.round(n * scale);
       let hasSyllable = false;
       let hasWord = false;
 
       const mappedLines: LyricLine[] = lines.map((line, idx) => {
-        const startTimeMs = toMs(line.startTime);
-        const endTimeMs = Math.max(startTimeMs, toMs(line.endTime));
+        const startTimeMs = time(line.startTime);
+        const endTimeMs = Math.max(startTimeMs, time(line.endTime));
         const syls = line.syllables ?? [];
         const wrds = line.words ?? [];
 
@@ -127,22 +160,7 @@ export class LiriQoProvider implements ILyricsProvider {
             confidence: 0.95,
             translation: line.translation,
             romanized: line.romanized,
-            words: [
-              {
-                id: `lqw_${idx}_0`,
-                text: line.text,
-                startTimeMs,
-                endTimeMs,
-                syllables: syls.map((s, sIdx) => ({
-                  id: `lqs_${idx}_${sIdx}`,
-                  text: s.text,
-                  startTimeMs: toMs(s.startTime),
-                  endTimeMs: toMs(s.endTime),
-                  confidence: 0.95,
-                  source: 'native',
-                })),
-              },
-            ],
+            words: groupLineSyllables(line.text, syls, time),
           };
         }
 
@@ -160,8 +178,8 @@ export class LiriQoProvider implements ILyricsProvider {
             words: wrds.map((w, wIdx) => ({
               id: `lqw_${idx}_${wIdx}`,
               text: w.text,
-              startTimeMs: toMs(w.startTime),
-              endTimeMs: toMs(w.endTime),
+              startTimeMs: time(w.startTime),
+              endTimeMs: time(w.endTime),
             })),
           };
         }

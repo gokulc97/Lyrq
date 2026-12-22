@@ -82,6 +82,12 @@ object LyricsNotificationManager {
 
         val remoteViews = RemoteViews(context.packageName, R.layout.lyrq_notification_lyrics)
         remoteViews.setImageViewBitmap(R.id.lyrq_notif_bitmap, bmp)
+        remoteViews.setContentDescription(R.id.lyrq_notif_bitmap, snapshot.activeLine)
+        val small = RemoteViews(context.packageName, R.layout.lyrq_notification_compact)
+        small.setImageViewBitmap(R.id.lyrq_notif_bitmap, LyricsBitmapRenderer.renderNotificationBitmap(
+            context, snapshot, prefs, activeSession.artworkAccentColor, compact = true
+        ))
+        small.setContentDescription(R.id.lyrq_notif_bitmap, snapshot.activeLine)
 
         if (prefs.notificationShowPlaybackControls) {
             remoteViews.setViewVisibility(R.id.lyrq_notif_controls, View.VISIBLE)
@@ -109,7 +115,9 @@ object LyricsNotificationManager {
             .setSmallIcon(R.drawable.ic_lyrq_note)
             .setContentTitle(snapshot.activeLine)
             .setContentText("${snapshot.title} · ${snapshot.artist}")
-            .setCustomContentView(remoteViews)
+            .setCustomContentView(small)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setCustomBigContentView(remoteViews)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setOngoing(true)

@@ -1,3 +1,4 @@
+import {LyrqMark} from '@/core/components/LyrqMark';
 import React, {useEffect} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
@@ -32,11 +33,12 @@ export const SplashScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
+      <LyrqMark size={56} color={theme.accent} />
       <Text style={[styles.logo, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Lyrq
+        LYRQ
       </Text>
       <Text style={[styles.tagline, {color: theme.textSecondary, fontFamily: theme.appFontFamily}]}>
-        Synchronized Lyrics Everywhere
+        LIVE LYRICS
       </Text>
     </View>
   );
@@ -45,5 +47,5 @@ export const SplashScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8},
   logo: {fontSize: 44, fontWeight: '900', letterSpacing: 1.5},
-  tagline: {fontSize: 14, fontWeight: '600'},
+  tagline: {fontSize: 11, fontWeight: '800', letterSpacing: 3},
 });

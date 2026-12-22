@@ -1,5 +1,5 @@
 import {normalizeForMatching} from '@/core/utils/textNormalize';
-import {lyricsDiscoveryEngine} from '../engine/lyricsDiscoveryEngine';
+import {lyricsDiscoveryEngine, SYNC_PRIORITY} from '../engine/lyricsDiscoveryEngine';
 import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
 import {LyricsDocument, LyricsProviderCandidate, LyricsSearchQuery} from '../models/lyrics';
 import {ILyricsProvider} from '../providers/ILyricsProvider';
@@ -112,7 +112,7 @@ export class LyricsSearchService {
           for (const candidate of candidates) {
             const match = scoreLyricsCandidate(query, candidate);
             // Allow manual search to show reasonable hits (>= 0.55) while labeling confidence
-            if (match.score >= 0.55 || candidates.length === 1) {
+            if (match.score >= 0.55) {
               const doc = lyricsDiscoveryEngine.materializeAndValidate(
                 candidate,
                 Math.max(match.score, 0.55),
@@ -124,6 +124,8 @@ export class LyricsSearchService {
             }
           }
 
+          items.sort((a, b) => SYNC_PRIORITY[b.document.syncLevel] - SYNC_PRIORITY[a.document.syncLevel]
+            || b.confidence - a.confidence);
           const unique = deduplicateCandidates(items);
           if (unique.length > 0) {
             cards[idx] = {

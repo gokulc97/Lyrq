@@ -9,6 +9,7 @@ data class SurfacePrefsSnapshot(
     val lyricsFontFamily: String = "poppins",
     val lyricsFontPath: String? = null,
     val lyricsSyncOffsetMs: Long = 0L,
+    val presentation: String = "poster",
     val displayMode: String = "word",
 
     val widgetEnabled: Boolean = true,
@@ -59,12 +60,15 @@ object LyricsSurfacePreferences {
             .apply()
     }
 
+    @Volatile private var cached: Pair<String, SurfacePrefsSnapshot>? = null
+
     fun load(context: Context): SurfacePrefsSnapshot {
         val raw = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_JSON, null)
             ?: return SurfacePrefsSnapshot()
 
+        cached?.let { if (it.first == raw) return it.second }
         return try {
             val root = JSONObject(raw)
             val w = root.optJSONObject("widget")
@@ -84,6 +88,7 @@ object LyricsSurfacePreferences {
                 lyricsFontFamily = fontFamily,
                 lyricsFontPath = fontPath,
                 lyricsSyncOffsetMs = root.optLong("lyricsSyncOffsetMs", 0L),
+                presentation = root.optString("presentation", "poster"),
                 displayMode = root.optString("displayMode", "word"),
 
                 widgetEnabled = w?.optBoolean("enabled", true) ?: true,
@@ -119,7 +124,7 @@ object LyricsSurfacePreferences {
                 floatingFontSize = (f?.optDouble("fontSize", 15.0) ?: 15.0).toFloat(),
                 floatingCompactPill = f?.optBoolean("compactPill", true) ?: true,
                 floatingLinesCount = f?.optInt("linesCount", 2) ?: 2
-            )
+            ).also { cached = raw to it }
         } catch (_: Exception) {
             SurfacePrefsSnapshot()
         }
