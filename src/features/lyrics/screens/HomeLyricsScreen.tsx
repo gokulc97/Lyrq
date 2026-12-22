@@ -116,9 +116,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const [artLoadFailed, setArtLoadFailed] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(!homeControlsAutoHide);
-  const controlsVisibleRef = useRef(controlsVisible);
+  const [stylesOpen, setStylesOpen] = useState(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  controlsVisibleRef.current = controlsVisible;
 
   useEffect(() => {
     setArtLoadFailed(false);
@@ -135,32 +134,23 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     clearHideTimer();
     if (!homeControlsAutoHide) return;
     hideTimerRef.current = setTimeout(() => {
-      controlsVisibleRef.current = false;
+      setStylesOpen(false);
       setControlsVisible(false);
       hideTimerRef.current = null;
     }, homeControlsAutoHideMs);
   }, [clearHideTimer, homeControlsAutoHide, homeControlsAutoHideMs]);
 
   const revealControls = useCallback(() => {
-    if (!controlsVisibleRef.current) {
-      controlsVisibleRef.current = true;
-      setControlsVisible(true);
-    }
+    setControlsVisible(true);
     scheduleHide();
   }, [scheduleHide]);
 
   useEffect(() => {
-    if (!homeControlsAutoHide) {
-      clearHideTimer();
-      controlsVisibleRef.current = true;
-      setControlsVisible(true);
-    } else {
-      clearHideTimer();
-      controlsVisibleRef.current = false;
-      setControlsVisible(false);
-    }
+    clearHideTimer();
+    setStylesOpen(false);
+    setControlsVisible(!homeControlsAutoHide);
     return clearHideTimer;
-  }, [homeControlsAutoHide, clearHideTimer]);
+  }, [homeControlsAutoHide, homeControlsAutoHideMs, clearHideTimer]);
 
   const controlsAnimatedStyle = useAnimatedStyle(() => ({
     opacity: withTiming(controlsVisible ? 1 : 0, {duration: 220}),
@@ -202,13 +192,16 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const accent =
     isSolidThemeBg || computeContrastRatio(theme.accent, '#101110') > 3 ? theme.accent : '#20DB69';
   const ink = computeContrastRatio(accent, '#101110') > 4 ? '#101110' : '#FFFFFF';
+  const controlBackground = hexWithAlpha(isSolidThemeBg ? theme.background : '#101110', 0.88);
   const taller = isLandscape && height - insets.top - insets.bottom > 422;
   const size = taller
     ? Math.max(100, Math.min(height - insets.top - insets.bottom - 263, width * 0.34 - 36, 335))
     : isLandscape
       ? Math.max(64, Math.min(132, height - insets.top - insets.bottom - 209, width * 0.16))
       : Math.min(110, Math.max(65, width * 0.24));
-  const playerWidth = Math.min(width * 0.52, Math.max(286, width * 0.385));
+  const usableWidth = width - insets.left - insets.right;
+  const playerWidth = Math.min(usableWidth * 0.52, Math.max(286, usableWidth * 0.385));
+  const gutter = isLandscape ? 16 : 21;
   const type = {fontFamily: theme.appFontFamily, color: fg};
   const output = [
     audioOutput.deviceName,
@@ -219,7 +212,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     .filter(Boolean)
     .join(' · ');
   const openSearch = () => navigation.navigate('LyricsSearch');
-  const [stylesOpen, setStylesOpen] = useState(false);
   const button = (
     label: string,
     onPress: () => void,
@@ -251,10 +243,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         {
           backgroundColor: isSolidThemeBg ? theme.background : '#101110',
           flexDirection: isLandscape ? 'row' : 'column',
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-          paddingTop: insets.top,
-          paddingBottom: insets.bottom,
         },
       ]}
     >
@@ -264,12 +252,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         style={[
           styles.player,
           {
-            width: isLandscape ? playerWidth : '100%',
-            paddingHorizontal: isLandscape ? 16 : 21,
+            width: isLandscape ? playerWidth + insets.left : '100%',
+            paddingTop: insets.top,
+            paddingLeft: gutter + insets.left,
+            paddingRight: gutter + (isLandscape ? 0 : insets.right),
+            paddingBottom: 10 + (isLandscape ? insets.bottom : 0),
             borderColor: rule,
             borderRightWidth: isLandscape ? 1 : 0,
-            borderBottomWidth: isLandscape ? 0 : 1,
-            backgroundColor: hexWithAlpha(fg, 0.022),
           },
         ]}
       >
@@ -376,7 +365,9 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 testID="home-sync-status-dot"
                 style={[styles.dot, {backgroundColor: syncStatusColor}]}
               />
-              <Text style={[styles.mode, {color: fg}]}>{displayMode.toUpperCase()}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.mode, styles.syncLabel, {color: fg}]}>
+                {displayMode.toUpperCase()}
+              </Text>
             </Pressable>
             {button(
               'Previous track',
@@ -409,7 +400,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               'home-player-next-btn',
               !session?.canSkipNext,
             )}
-            <View style={{width: 59, alignItems: 'flex-end'}}>
+            <View style={styles.studio}>
               {button(
                 'Lyrics studio',
                 () => navigation.navigate('LyricsAnimationStudio'),
@@ -421,72 +412,18 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         )}
       </View>
 
-      <View testID="home-lyrics-tap-area" style={styles.space}>
-        <View style={[styles.row, {height: 48, paddingHorizontal: 14}]}>
-          <Pressable
-            onPress={() => setStylesOpen(!stylesOpen)}
-            accessibilityRole="button"
-            accessibilityLabel="Change lyrics style"
-            style={[styles.row, {height: 44, paddingHorizontal: 5}]}
-          >
-            <View style={{width: 13, height: 3, marginRight: 9, backgroundColor: accent}} />
-            <Text style={[styles.label, {color: accent}]}>
-              {getFullScreenStyleLabel(effectivePresentation)} {stylesOpen ? '↑' : '↓'}
-            </Text>
-          </Pressable>
-          {preview && (
-            <Pressable onPress={stopPreview} style={{padding: 10}}>
-              <Text style={[styles.mode, {color: fg}]}>END PREVIEW</Text>
-            </Pressable>
-          )}
-          <View style={styles.space} />
-          <Animated.View
-            testID="home-lyrics-controls-overlay"
-            pointerEvents={controlsVisible ? 'auto' : 'none'}
-            style={[styles.row, controlsAnimatedStyle]}
-          >
-            {button(
-              'Lyrics details',
-              () => navigation.navigate('LyricsDetails'),
-              <InfoIcon color={fg} />,
-              'home-lyrics-details-icon',
-            )}
-            {button(
-              'Full screen lyrics',
-              () => navigation.navigate('FullScreenLyrics'),
-              <ExpandIcon color={fg} />,
-              'home-lyrics-fullscreen-btn',
-            )}
-          </Animated.View>
-        </View>
-        {stylesOpen && (
-          <View
-            style={[styles.picker, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}
-          >
-            {FULLSCREEN_STYLE_CYCLE.map((id) => {
-              const active = id === effectivePresentation;
-              return (
-                <Pressable
-                  key={id}
-                  accessibilityRole="button"
-                  accessibilityState={{selected: active}}
-                  onPress={() => {
-                    useSettingsStore.getState().updateSettings({lyricsPresentation: id});
-                    setStylesOpen(false);
-                  }}
-                  style={[
-                    styles.option,
-                    {backgroundColor: active ? theme.accent : theme.background},
-                  ]}
-                >
-                  <Text style={[styles.mode, {color: active ? theme.onAccent : theme.textPrimary}]}>
-                    {getFullScreenStyleLabel(id)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+      <View
+        testID="home-lyrics-tap-area"
+        style={[
+          styles.space,
+          {
+            marginTop: isLandscape ? insets.top : 0,
+            marginLeft: isLandscape ? 0 : insets.left,
+            marginRight: insets.right,
+            marginBottom: insets.bottom,
+          },
+        ]}
+      >
         {idle ? (
           <View style={styles.empty}>
             <View style={[styles.intro, {backgroundColor: accent}]}>
@@ -537,6 +474,78 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             </Text>
           </View>
         )}
+        <Animated.View
+          testID="home-lyrics-controls-overlay"
+          pointerEvents={controlsVisible ? 'auto' : 'none'}
+          importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
+          style={[styles.controlsOverlay, controlsAnimatedStyle]}
+        >
+          <View style={[styles.row, styles.controlBar]}>
+            <View style={[styles.row, styles.controlGroup, {backgroundColor: controlBackground}]}>
+              <Pressable
+                testID="home-lyrics-style-btn"
+                onPress={() => setStylesOpen(open => !open)}
+                accessibilityRole="button"
+                accessibilityLabel="Change lyrics style"
+                accessibilityState={{expanded: stylesOpen}}
+                style={[styles.row, styles.styleButton]}
+              >
+                <View style={{width: 13, height: 3, marginRight: 9, backgroundColor: accent}} />
+                <Text style={[styles.label, {color: accent}]}>
+                  {getFullScreenStyleLabel(effectivePresentation)} {stylesOpen ? '↑' : '↓'}
+                </Text>
+              </Pressable>
+              {preview && (
+                <Pressable onPress={stopPreview} style={{padding: 10}}>
+                  <Text style={[styles.mode, {color: fg}]}>END PREVIEW</Text>
+                </Pressable>
+              )}
+            </View>
+            <View style={[styles.row, styles.controlGroup, {backgroundColor: controlBackground}]}>
+              {button(
+                'Lyrics details',
+                () => navigation.navigate('LyricsDetails'),
+                <InfoIcon color={fg} />,
+                'home-lyrics-details-icon',
+              )}
+              {button(
+                'Full screen lyrics',
+                () => navigation.navigate('FullScreenLyrics'),
+                <ExpandIcon color={fg} />,
+                'home-lyrics-fullscreen-btn',
+              )}
+            </View>
+          </View>
+          {stylesOpen && (
+            <View
+              testID="home-lyrics-style-picker"
+              style={[styles.picker, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}
+            >
+              {FULLSCREEN_STYLE_CYCLE.map((id) => {
+                const active = id === effectivePresentation;
+                return (
+                  <Pressable
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityState={{selected: active}}
+                    onPress={() => {
+                      useSettingsStore.getState().updateSettings({lyricsPresentation: id});
+                      setStylesOpen(false);
+                    }}
+                    style={[
+                      styles.option,
+                      {backgroundColor: active ? theme.accent : theme.background},
+                    ]}
+                  >
+                    <Text style={[styles.mode, {color: active ? theme.onAccent : theme.textPrimary}]}>
+                      {getFullScreenStyleLabel(id)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </Animated.View>
       </View>
     </View>
   );
@@ -544,7 +553,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
 const styles = StyleSheet.create({
   root: {flex: 1, overflow: 'hidden'},
-  player: {justifyContent: 'center', paddingBottom: 10},
+  player: {justifyContent: 'center'},
   row: {alignItems: 'center', flexDirection: 'row'},
   space: {flex: 1},
   brand: {marginLeft: 8, fontSize: 18, letterSpacing: -0.9},
@@ -565,7 +574,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 4,
   },
-  sync: {width: 59, justifyContent: 'center', height: 48, gap: 4},
+  sync: {width: 74, flexShrink: 1, flexDirection: 'row', alignItems: 'center', height: 48, gap: 5},
+  syncLabel: {flexShrink: 1, includeFontPadding: false},
+  studio: {width: 74, flexShrink: 1, alignItems: 'flex-end'},
   dot: {height: 6, width: 6, borderRadius: 3},
   mode: {fontSize: 10, fontWeight: '800', letterSpacing: 0.3},
   label: {fontSize: 10, fontWeight: '900', letterSpacing: 1.4},
@@ -581,12 +592,12 @@ const styles = StyleSheet.create({
     height: 44,
     gap: 9,
   },
+  controlsOverlay: {position: 'absolute', top: 0, left: 0, right: 0, zIndex: 6},
+  controlBar: {justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 5},
+  controlGroup: {borderRadius: 8},
+  styleButton: {height: 44, paddingHorizontal: 10},
   picker: {
-    position: 'absolute',
-    top: 48,
-    left: 14,
-    right: 14,
-    zIndex: 6,
+    marginHorizontal: 12,
     flexDirection: 'row',
     flexWrap: 'wrap',
     padding: 8,

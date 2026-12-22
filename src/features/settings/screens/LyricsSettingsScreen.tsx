@@ -172,10 +172,10 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
         <View style={styles.toggleRow}>
           <View style={{flex: 1, paddingRight: 10}}>
             <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-              Auto-Hide Clickable Icons
+              Auto-hide lyrics controls
             </Text>
             <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Hides Info, Studio, Search, Settings & Expand icons; keeps Play/Pause, Next & Previous visible
+              Tap the screen to show the style selector, lyrics details and expand button. Playback controls stay visible.
             </Text>
           </View>
           <Switch
@@ -188,7 +188,7 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
         {homeControlsAutoHide ? (
           <View style={styles.delayBlock}>
             <Text style={{color: theme.textPrimary, fontWeight: '700', fontSize: 13}}>
-              Hide Icons After: {Math.round(homeControlsAutoHideMs / 1000)}s
+              Hide controls after {Math.round(homeControlsAutoHideMs / 1000)}s
             </Text>
             <View style={styles.delayRow}>
               {[2000, 3000, 5000, 8000, 10000].map(ms => {

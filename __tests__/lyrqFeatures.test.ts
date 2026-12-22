@@ -20,7 +20,8 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Pressable} from 'react-native';
+import {Dimensions, Pressable, StyleSheet} from 'react-native';
+import {SafeAreaInsetsContext} from 'react-native-safe-area-context';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
@@ -273,7 +274,39 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
     }
   });
 
-  it('supports Solid Color lyrics background, 50/50 Player & Lyrics cards with audio device info, tap-to-reveal overlay, and Song Name navigation', () => {
+  it.each([
+    {width: 390, height: 844, top: 32, left: 0, right: 0},
+    {width: 844, height: 390, top: 0, left: 32, right: 0},
+    {width: 844, height: 390, top: 0, left: 0, right: 32},
+  ])('keeps the background continuous around the cutout at $width × $height (left $left)', ({width, height, top, left, right}) => {
+    jest.spyOn(Dimensions, 'get').mockReturnValue({width, height, scale: 2, fontScale: 1});
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(React.createElement(
+        SafeAreaInsetsContext.Provider, {value: {top, left, right, bottom: 0}},
+        React.createElement(ThemeProvider, null,
+          React.createElement(HomeLyricsScreen, {navigation: {} as any, route: {} as any}),
+        ),
+      ));
+    });
+    try {
+      const style = (testID: string) => StyleSheet.flatten(tree.root.findByProps({testID}).props.style);
+      const root = style('home-screen-root');
+      const card = style('home-player-card');
+      expect(root.paddingTop ?? 0).toBe(0);
+      expect(root.paddingLeft ?? 0).toBe(0);
+      expect(card.backgroundColor).toBeUndefined();
+      expect(card.paddingTop).toBe(top);
+      expect(card.paddingLeft).toBeGreaterThanOrEqual(left);
+      expect(style('home-lyrics-tap-area').marginRight).toBe(right);
+      expect(card.borderBottomWidth ?? 0).toBe(0);
+      expect(card.borderRightWidth).toBe(width > height ? 1 : 0);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+
+  it('supports a shared player background, tap-to-reveal lyrics controls and song navigation', () => {
     jest.useFakeTimers();
     const pair = DEFAULT_COLOR_PAIRS[1]!; // Midnight Ice: primary #081426, secondary #67E8F9
     const theme = createThemeFromColorPair(pair, false);
@@ -346,7 +379,8 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(playerCard.findAllByProps({testID: 'home-player-search-btn'})).toHaveLength(0);
       expect(playerCard.findAllByProps({testID: 'home-header-search-btn'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'home-header-search-btn'})).toHaveLength(0);
-      expect(playerCard.findByProps({testID: 'home-sync-level-pill'})).toBeTruthy();
+      const sync = playerCard.findByProps({testID: 'home-sync-level-pill'});
+      expect(StyleSheet.flatten(sync.props.style)).toMatchObject({flexDirection: 'row', alignItems: 'center'});
       expect(playerCard.findByProps({testID: 'home-lyrics-studio-btn'})).toBeTruthy();
       // Without matching native lyrics, sync dot is yellow (#FACC15); with native word doc, dot turns green (#22C55E)
       expect(
@@ -405,9 +439,11 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       );
       expect(homeTree!.root.findByProps({testID: 'home-player-time-elapsed'})).toBeTruthy();
 
-      // Lyrics overlay keeps ONLY Info on left and Expand on right
-      expect(lyricsArea.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
-      expect(lyricsArea.findByProps({testID: 'home-lyrics-fullscreen-btn'})).toBeTruthy();
+      const overlay = lyricsArea.findByProps({testID: 'home-lyrics-controls-overlay'});
+      expect(StyleSheet.flatten(overlay.props.style).position).toBe('absolute');
+      expect(overlay.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
+      expect(overlay.findByProps({testID: 'home-lyrics-fullscreen-btn'})).toBeTruthy();
+      const selector = overlay.findByProps({testID: 'home-lyrics-style-btn'});
       expect(lyricsArea.findAllByProps({testID: 'home-sync-level-pill'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'home-lyrics-studio-btn'})).toHaveLength(0);
 
@@ -431,10 +467,19 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
 
-      // Auto-hides lyrics overlay icons after 3000ms while keeping playback controls visible
+      // Opening the picker renews the same timeout and leaves the lyrics viewport in place.
       act(() => {
-        jest.advanceTimersByTime(3100);
+        jest.advanceTimersByTime(2000);
+        rootScreen.props.onStartShouldSetResponderCapture();
+        selector.props.onPress();
       });
+      act(() => { jest.advanceTimersByTime(2999); });
+      expect(overlay.findByProps({testID: 'home-lyrics-style-picker'})).toBeTruthy();
+      expect(overlay.props.pointerEvents).toBe('auto');
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(overlay.findAllByProps({testID: 'home-lyrics-style-picker'})).toHaveLength(0);
       expect(
         homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
