@@ -40,6 +40,7 @@ export function startPreview() {
   useLyricsStore.getState().updatePosition(4100);
   useLyricsStore.getState().setDocument({
     ...track,
+    lines: track.lines.map((line, i) => ({...line, speakerId: i % 4 < 2 ? 'lead' : 'reply'})),
     title,
     artist,
     durationMs,

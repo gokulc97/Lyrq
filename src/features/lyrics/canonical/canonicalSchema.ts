@@ -72,6 +72,8 @@ export interface CanonicalLine {
   confidence: number | null;
   isInstrumental?: boolean;
   isBackgroundVocal?: boolean;
+  speakerId?: string;
+  textAlign?: 'left' | 'right';
   translation?: string;
   romanized?: string;
   words: CanonicalWord[];

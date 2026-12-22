@@ -66,6 +66,8 @@ export function parseTtml(ttmlXml: string): ParsedTtmlResult {
     const beginAttr = attrs.match(/\bbegin=["']([^"']+)["']/i)?.[1];
     const endAttr = attrs.match(/\bend=["']([^"']+)["']/i)?.[1];
     const isBg = /ttm:role=["']x-bg["']/i.test(attrs);
+    const speakerId = attrs.match(/\bttm:agent\s*=\s*["']#?([^"']+)["']/i)?.[1]?.trim();
+    const align = attrs.match(/\b(?:tts:)?textAlign\s*=\s*["'](left|right|start|end)["']/i)?.[1]?.toLowerCase();
 
     const lineStart = beginAttr ? parseTtmlTimestamp(beginAttr) : 0;
     const lineEnd = endAttr ? parseTtmlTimestamp(endAttr) : lineStart + 3000;
@@ -150,6 +152,8 @@ export function parseTtml(ttmlXml: string): ParsedTtmlResult {
       endTimeMs: endAttr ? Math.max(lineStart, lineEnd) : words[words.length - 1]?.endTimeMs ?? lineEnd,
       confidence: 0.98,
       isBackgroundVocal: isBg,
+      speakerId,
+      textAlign: align === 'left' || align === 'start' ? 'left' : align ? 'right' : undefined,
       words: words.length > 0 ? words : undefined,
     });
     lineIdx++;

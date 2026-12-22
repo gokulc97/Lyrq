@@ -9,6 +9,9 @@ interface LiriQoSyllable {
 }
 
 interface LiriQoLine {
+  speakerId?: string;
+  textAlign?: 'left' | 'right';
+  isBackgroundVocal?: boolean;
   startTime: number;
   endTime: number;
   text: string;
@@ -148,18 +151,24 @@ export class LiriQoProvider implements ILyricsProvider {
         const endTimeMs = Math.max(startTimeMs, time(line.endTime));
         const syls = line.syllables ?? [];
         const wrds = line.words ?? [];
+        const base: LyricLine = {
+          id: `lq_${idx}`,
+          index: idx,
+          text: line.text,
+          startTimeMs,
+          endTimeMs,
+          translation: line.translation,
+          romanized: line.romanized,
+          speakerId: typeof line.speakerId === 'string' ? line.speakerId : undefined,
+          textAlign: line.textAlign === 'right' || line.textAlign === 'left' ? line.textAlign : undefined,
+          isBackgroundVocal: line.isBackgroundVocal === true,
+        };
 
         if (syls.length > 0) {
           hasSyllable = true;
           return {
-            id: `lq_${idx}`,
-            index: idx,
-            text: line.text,
-            startTimeMs,
-            endTimeMs,
+            ...base,
             confidence: 0.95,
-            translation: line.translation,
-            romanized: line.romanized,
             words: groupLineSyllables(line.text, syls, time),
           };
         }
@@ -167,14 +176,8 @@ export class LiriQoProvider implements ILyricsProvider {
         if (wrds.length > 0) {
           hasWord = true;
           return {
-            id: `lq_${idx}`,
-            index: idx,
-            text: line.text,
-            startTimeMs,
-            endTimeMs,
+            ...base,
             confidence: 0.92,
-            translation: line.translation,
-            romanized: line.romanized,
             words: wrds.map((w, wIdx) => ({
               id: `lqw_${idx}_${wIdx}`,
               text: w.text,
@@ -184,16 +187,7 @@ export class LiriQoProvider implements ILyricsProvider {
           };
         }
 
-        return {
-          id: `lq_${idx}`,
-          index: idx,
-          text: line.text,
-          startTimeMs,
-          endTimeMs,
-          confidence: 0.9,
-          translation: line.translation,
-          romanized: line.romanized,
-        };
+        return {...base, confidence: 0.9};
       });
 
       const syncLevel: SyncLevel =

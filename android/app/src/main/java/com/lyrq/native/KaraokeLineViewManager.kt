@@ -42,9 +42,18 @@ class KaraokeLineViewManager : BaseViewManager<KaraokeLineView, KaraokeLineShado
             val ec = if (map.hasKey("endChar")) map.getInt("endChar") else 0
             val sm = if (map.hasKey("startMs")) map.getDouble("startMs") else 0.0
             val em = if (map.hasKey("endMs")) map.getDouble("endMs") else 0.0
-            list.add(KaraokeLineView.SyllableSpan(sc, ec, sm, em))
+            val times = if (map.hasKey("phonemeTimes")) map.getArray("phonemeTimes") else null
+            val phonemes = times?.let { values ->
+                DoubleArray(values.size() / 2 * 2) { values.getDouble(it) }
+            }
+            list.add(KaraokeLineView.SyllableSpan(sc, ec, sm, em, phonemes))
         }
         view.setSyllableSpans(list)
+    }
+
+    @ReactProp(name = "fixedLayout", defaultBoolean = false)
+    fun setFixedLayout(view: KaraokeLineView, enabled: Boolean) {
+        view.setFixedLayout(enabled)
     }
 
     @ReactProp(name = "fontSize", defaultFloat = 24f)

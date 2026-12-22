@@ -40,7 +40,7 @@ const PRESENTATION_MODES: Array<{
   {
     id: 'apple_music',
     label: 'Apple Music Inspired',
-    desc: 'Centered verses with a soft glow.',
+    desc: 'Follow each voice on its own side as the highlight flows through the words.',
   },
   {
     id: 'minimal_centered',

@@ -27,7 +27,9 @@ interface NativeKaraokeLineViewProps {
     endChar: number;
     startMs: number;
     endMs: number;
+    phonemeTimes?: number[];
   }>;
+  fixedLayout: boolean;
   fontSize: number;
   fontFamily?: string;
   lineSpacing: number;
@@ -53,6 +55,7 @@ const NativeKaraokeLineView = isNativeKaraokeViewAvailable()
 
 interface KaraokeLineTextProps {
   line: LyricLine;
+  fixedLayout?: boolean;
   granularity?: KaraokeGranularity;
   isActive: boolean;
   isPast: boolean;
@@ -88,6 +91,7 @@ function interpolateHexGray(startAlpha: number, endAlpha: number, t: number, lig
 export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   line,
   granularity = 'syllable',
+  fixedLayout = false,
   isActive,
   isPast,
   fontSize,
@@ -108,7 +112,8 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   const theme = useTheme();
   const isLight = theme.mode === 'light';
 
-  const spec = useMemo(() => buildKaraokeLineSpec(line, granularity), [line, granularity]);
+  const spec = useMemo(() => buildKaraokeLineSpec(line, granularity, fixedLayout),
+    [line, granularity, fixedLayout]);
 
   const nativeRanges = useMemo(
     () =>
@@ -117,6 +122,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
         endChar: r.endChar,
         startMs: r.startMs,
         endMs: r.endMs,
+        ...(r.phonemeTimes?.length ? {phonemeTimes: r.phonemeTimes} : {}),
       })),
     [spec.ranges],
   );
@@ -166,6 +172,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           key={fontFamily || 'system'}
           style={styles.nativeView}
           text={spec.fullText}
+          fixedLayout={fixedLayout}
           syllables={nativeRanges}
           fontSize={fontSize}
           fontFamily={fontFamily}
@@ -216,7 +223,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   }
 
   const lineHeight = Math.round(fontSize * Math.max(1.22, lineSpacing));
-  const litFontSize = Math.max(fontSize + 1, Math.round(fontSize * 1.075));
+  const litFontSize = fixedLayout ? fontSize : Math.max(fontSize + 1, Math.round(fontSize * 1.075));
   const useCustomAssetFont = isCustomBundledLyricsFont(fontFamily);
 
   return (
@@ -254,7 +261,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
 
         if (!tk.range) {
           const isCompletedSpace =
-            tk.nextStartMs !== undefined ? fallbackPositionMs >= tk.nextStartMs : false;
+            tk.nextStartMs !== undefined ? fallbackPositionMs >= tk.nextStartMs : fixedLayout;
           return (
             <Text
               key={tk.key}
@@ -280,7 +287,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           spanColor = activeTextColor;
           spanFontSize = litFontSize;
         } else if (frame.state === 'active') {
-          if (granularity === 'word') {
+          if (granularity === 'word' && !fixedLayout) {
             // WORD mode highlights & scales the ENTIRE word uniformly as one unit
             spanColor = activeTextColor;
             spanFontSize = litFontSize;
@@ -309,7 +316,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
             style={{
               fontSize: spanFontSize,
               fontFamily,
-              fontWeight: useCustomAssetFont ? 'normal' : '800',
+              fontWeight: useCustomAssetFont ? 'normal' : fixedLayout ? '700' : '800',
               color: spanColor,
               textShadowColor: shadowColor,
               textShadowOffset: {width: 0, height: 0},

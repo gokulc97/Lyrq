@@ -1,6 +1,6 @@
 import {LyricLine} from '../models/lyrics';
 
-export type KaraokeGranularity = 'word' | 'syllable';
+export type KaraokeGranularity = 'line' | 'word' | 'syllable' | 'phoneme';
 
 export interface KaraokeRangeSpec {
   id: string;
@@ -10,6 +10,8 @@ export interface KaraokeRangeSpec {
   startMs: number;
   endMs: number;
   isEstimated: boolean;
+  // Consecutive [start, end] pairs. Phonemes need not map one-to-one to letters.
+  phonemeTimes?: number[];
 }
 
 export interface KaraokeLineSpec {
@@ -30,7 +32,17 @@ export interface SegmentHighlightFrame {
 export function buildKaraokeLineSpec(
   line: LyricLine,
   granularity: KaraokeGranularity = 'syllable',
+  preserveText = false,
 ): KaraokeLineSpec {
+  if (granularity === 'line') {
+    return {
+      fullText: line.text,
+      ranges: line.endTimeMs > line.startTimeMs && !line.isInstrumental ? [{
+        id: line.id ?? String(line.index), text: line.text, startChar: 0, endChar: line.text.length,
+        startMs: line.startTimeMs, endMs: line.endTimeMs, isEstimated: line.timingOrigin === 'estimated',
+      }] : [],
+    };
+  }
   if (!line.words || line.words.length === 0) {
     return {
       fullText: line.text,
@@ -47,7 +59,7 @@ export function buildKaraokeLineSpec(
       fullText += ' ';
     }
 
-    if (granularity === 'syllable' && word.syllables && word.syllables.length > 0) {
+    if (granularity !== 'word' && word.syllables && word.syllables.length > 0) {
       word.syllables.forEach((syl, sIdx) => {
         const startChar = fullText.length;
         fullText += syl.text;
@@ -59,6 +71,10 @@ export function buildKaraokeLineSpec(
           endChar,
           startMs: syl.startTimeMs,
           endMs: syl.endTimeMs,
+          phonemeTimes: granularity === 'phoneme' && syl.phonemes?.length
+            ? syl.phonemes.filter(p => p.endTimeMs > p.startTimeMs)
+                .flatMap(p => [p.startTimeMs, p.endTimeMs])
+            : undefined,
           isEstimated:
             syl.source === 'estimated' || syl.timingOrigin === 'estimated',
         });
@@ -79,6 +95,17 @@ export function buildKaraokeLineSpec(
     }
   });
 
+  if (preserveText && fullText !== line.text) {
+    let cursor = 0;
+    const original: KaraokeRangeSpec[] = [];
+    for (const range of ranges) {
+      const startChar = line.text.indexOf(range.text, cursor);
+      if (startChar < 0) return buildKaraokeLineSpec(line, 'line');
+      cursor = startChar + range.text.length;
+      original.push({...range, startChar, endChar: cursor});
+    }
+    return {fullText: line.text, ranges: original};
+  }
   return {fullText, ranges};
 }
 
@@ -87,7 +114,7 @@ export function buildKaraokeLineSpec(
  * active 0..1 sweep progress, and exact recalculation on forward/backward seek.
  */
 export function computeSyllableHighlightFrame(
-  range: Pick<KaraokeRangeSpec, 'startMs' | 'endMs'>,
+  range: Pick<KaraokeRangeSpec, 'startMs' | 'endMs' | 'phonemeTimes'>,
   positionMs: number,
 ): SegmentHighlightFrame {
   if (positionMs < range.startMs) {
@@ -98,6 +125,18 @@ export function computeSyllableHighlightFrame(
     return {state: 'completed', progress: 1};
   }
 
+  const times = range.phonemeTimes;
+  if (times?.length) {
+    for (let i = 0; i < times.length; i += 2) {
+      const start = times[i]!;
+      const end = times[i + 1]!;
+      if (positionMs < end) {
+        const fraction = Math.max(0, (positionMs - start) / Math.max(1, end - start));
+        return {state: 'active', progress: (i + 2 * fraction) / times.length};
+      }
+    }
+    return {state: 'completed', progress: 1};
+  }
   const dur = Math.max(1, range.endMs - range.startMs);
   const progress = Math.max(0, Math.min(1, (positionMs - range.startMs) / dur));
   return {state: 'active', progress};

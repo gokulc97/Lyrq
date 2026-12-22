@@ -22,7 +22,8 @@ class KaraokeLineView(context: Context) : View(context) {
         val startChar: Int,
         val endChar: Int,
         val startMs: Double,
-        val endMs: Double
+        val endMs: Double,
+        val phonemeTimes: DoubleArray? = null
     )
 
     private var lineText: String = ""
@@ -32,6 +33,8 @@ class KaraokeLineView(context: Context) : View(context) {
     private var lineSpacingMult: Float = 1.24f
     private var textAlignName: String? = "center"
     private var highlightMode: String = "syllable"
+    private var fixedLayout = false
+    private var sweep: FixedLyricsSweep? = null
 
     private var isActiveLine: Boolean = false
     private var isPastLine: Boolean = false
@@ -117,7 +120,16 @@ class KaraokeLineView(context: Context) : View(context) {
 
     fun setSyllableSpans(spans: List<SyllableSpan>) {
         syllables = spans
+        sweep = null
         scheduleNextFrameIfNeeded()
+        invalidate()
+    }
+
+    fun setFixedLayout(enabled: Boolean) {
+        if (fixedLayout == enabled) return
+        fixedLayout = enabled
+        sweep = null
+        releaseStartUptimeMs = 0L
         invalidate()
     }
 
@@ -156,7 +168,11 @@ class KaraokeLineView(context: Context) : View(context) {
     }
 
     fun setHighlightMode(mode: String?) {
-        val normalized = if (mode == "word") "word" else "syllable"
+        val normalized = when (mode) {
+            "line" -> "line"
+            "word" -> "word"
+            else -> "syllable"
+        }
         if (normalized != highlightMode) {
             highlightMode = normalized
             invalidate()
@@ -168,7 +184,8 @@ class KaraokeLineView(context: Context) : View(context) {
             val wasActive = isActiveLine
             isActiveLine = active
             isPastLine = past
-            if (wasActive && !active && isAttached && syllables.isNotEmpty()) {
+            if (!active) sweep = null
+            if (wasActive && !active && isAttached && syllables.isNotEmpty() && (!fixedLayout || past)) {
                 releaseStartUptimeMs = SystemClock.uptimeMillis()
             } else if (active) {
                 releaseStartUptimeMs = 0L
@@ -196,6 +213,7 @@ class KaraokeLineView(context: Context) : View(context) {
     }
 
     fun setThemeColors(active: Int, completed: Int, upcoming: Int, glow: Int) {
+        if (activeColor != active || upcomingColor != upcoming) sweep = null
         activeColor = active
         completedColor = completed
         upcomingColor = upcoming
@@ -243,6 +261,7 @@ class KaraokeLineView(context: Context) : View(context) {
         }
         KaraokeTextLayoutHelper.configurePaint(textPaint, fontSizeSp, fontFamilyName)
         val wrapWidth = KaraokeTextLayoutHelper.effectiveWrapWidthPx(width)
+        sweep = null
         cachedLayout = KaraokeTextLayoutHelper.buildStaticLayout(
             text = lineText,
             paint = textPaint,
@@ -292,7 +311,16 @@ class KaraokeLineView(context: Context) : View(context) {
                 else -> upcomingColor
             }
             val releaseFactor = if (!isActiveLine && syllables.isNotEmpty()) computeReleaseFactor() else 0f
-            if (releaseFactor > 0.001f) {
+            if (fixedLayout) {
+                // Let sung lines fade in place as the next voice takes over.
+                if (releaseFactor > 0f) {
+                    textPaint.color = ColorUtils.blendARGB(textPaint.color, activeColor, releaseFactor)
+                }
+                canvas.save()
+                canvas.translate(inactiveOffsetX, padY)
+                layout.draw(canvas)
+                canvas.restore()
+            } else if (releaseFactor > 0.001f) {
                 val relScale = 1f + (KaraokeTextLayoutHelper.MAX_HIGHLIGHT_SCALE - 1f) * releaseFactor
                 val vertSlack = padY / relScale
                 val edgePadX = PixelUtil.toPixelFromDIP(8f)
@@ -329,6 +357,15 @@ class KaraokeLineView(context: Context) : View(context) {
         }
 
         val livePosMs = computeLivePositionMs()
+        if (fixedLayout) {
+            val renderer = sweep ?: FixedLyricsSweep(layout, syllables, activeColor, upcomingColor)
+                .also { sweep = it }
+            canvas.save()
+            canvas.translate(inactiveOffsetX, padY)
+            renderer.draw(canvas, livePosMs, padY, liftWords = highlightMode != "line")
+            canvas.restore()
+            return
+        }
         for (rowIdx in 0 until layout.lineCount) {
             drawActiveRow(canvas, layout, rowIdx, livePosMs, padY)
         }

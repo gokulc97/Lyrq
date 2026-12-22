@@ -25,7 +25,10 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
-import {fromCanonicalToLyricsDocument} from '@/features/lyrics/canonical/lyricsJsonParser';
+import {fromCanonicalToLyricsDocument, fromLyricsDocumentToCanonical} from '@/features/lyrics/canonical/lyricsJsonParser';
+import {parseTtml} from '@/features/lyrics/engine/ttmlParser';
+import {appleLyricSides} from '@/features/lyrics/components/appleLyricsLayout';
+import {startPreview, stopPreview} from '@/features/lyrics/services/previewTrack';
 import {HomeLyricsScreen} from '@/features/lyrics/screens/HomeLyricsScreen';
 import {
   buildChatConversation,
@@ -528,7 +531,126 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     }
   });
 
-  it('vertically centers active parent line across LINE, WORD, SYLLABLE, and PHONEME modes without intra-line scroll jumps', () => {
+  it('keeps TTML voices together through import, export and timing changes', () => {
+    const track = parseTtml(`
+      <p begin="0s" end="2s" ttm:agent="v1">One</p>
+      <p begin="2s" end="4s" ttm:agent="#v2">Two</p>
+      <p begin="4s" end="6s" ttm:agent="v2">Three</p>
+      <p begin="6s" end="8s" ttm:agent="v1">Four</p>
+      <p begin="8s" end="9s" ttm:role="x-bg">Echo</p>
+      <p begin="9s" end="12s" tts:textAlign="right">Outro</p>
+    `);
+    const restored = fromCanonicalToLyricsDocument(fromLyricsDocumentToCanonical({...sampleLineDoc, ...track}));
+    for (const mode of ['line', 'word', 'syllable', 'phoneme'] as const) {
+      const resolved = resolveLyricsHierarchyForDisplay(restored, mode).resolvedDoc!;
+      expect(appleLyricSides(resolved.lines)).toEqual(['left', 'right', 'right', 'left', 'right', 'right']);
+    }
+  });
+
+  it('groups untagged verses and places a parenthesized response opposite the lead', () => {
+    const lines = [
+      ...sampleLineDoc.lines,
+      {index: 3, text: '(echo)', startTimeMs: 11500, endTimeMs: 12000},
+      {index: 4, text: 'New verse', startTimeMs: 15600, endTimeMs: 18000},
+    ];
+    expect(appleLyricSides(lines)).toEqual(['left', 'left', 'left', 'right', 'right']);
+    expect(appleLyricSides(lines, 'right')).toEqual(['right', 'right', 'right', 'left', 'left']);
+  });
+
+  it('uses phoneme timing gaps without duplicating text or changing punctuation on seek', () => {
+    const line = {
+      index: 0, text: 'Oh, sky!', startTimeMs: 0, endTimeMs: 1200,
+      words: [
+        {text: 'Oh', startTimeMs: 0, endTimeMs: 400},
+        {text: 'sky', startTimeMs: 400, endTimeMs: 1200, syllables: [{
+          text: 'sky', startTimeMs: 400, endTimeMs: 1200, confidence: 1,
+          phonemes: [
+            {symbol: 's', ipa: 's', type: 'consonant' as const, startTimeMs: 400, endTimeMs: 500},
+            {symbol: 'k', ipa: 'k', type: 'consonant' as const, startTimeMs: 600, endTimeMs: 700},
+            {symbol: 'y', ipa: 'aɪ', type: 'diphthong' as const, startTimeMs: 700, endTimeMs: 1200},
+          ],
+        }]},
+      ],
+    };
+    const spec = buildKaraokeLineSpec(line, 'phoneme', true);
+    expect(spec.fullText).toBe(line.text);
+    expect(buildKaraokeLineSpec(line, 'line', true).ranges).toHaveLength(1);
+    const sky = spec.ranges[1]!;
+    expect(sky).toMatchObject({startChar: 4, endChar: 7});
+    expect(computeSyllableHighlightFrame(sky, 950).progress).toBeCloseTo(5 / 6);
+    expect(computeSyllableHighlightFrame(sky, 550).progress).toBeCloseTo(1 / 3);
+    expect(computeSyllableHighlightFrame(sky, 250).progress).toBe(0);
+  });
+
+  it('reuses fixed typography in all four Apple modes and anchors the scale to each voice', () => {
+    const doc = {...sampleLineDoc, lines: sampleLineDoc.lines.map((line, i) => ({
+      ...line, speakerId: i ? 'lead' : 'reply',
+    }))};
+    for (const mode of ['line', 'word', 'syllable', 'phoneme'] as const) {
+      useLyricsStore.getState().setDocument(doc, mode);
+      useLyricsStore.getState().updatePosition(5300, mode);
+      let tree!: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(React.createElement(SynchronizedLyricsView, {
+          document: doc, presentation: 'apple_music', styleSettings: DEFAULT_LYRICS_STYLE,
+          displayMode: mode,
+        }));
+      });
+      try {
+        const rows = tree.root.findAllByType(KaraokeLineText);
+        expect(rows.map(r => r.props.textAlign)).toEqual(['left', 'right', 'right']);
+        expect(rows.every(r => r.props.fixedLayout && r.props.granularity === mode)).toBe(true);
+        const active = rows[1]!;
+        const fonts = active.findAllByType('Text' as any).map(t => StyleSheet.flatten(t.props.style).fontSize);
+        expect([...new Set(fonts)]).toEqual([DEFAULT_LYRICS_STYLE.fontSize]);
+        const wrappers = tree.root.findAll(n => n.type === View && !!n.props.onLayout);
+        expect(StyleSheet.flatten(wrappers[1]!.props.style).transformOrigin).toBe('right top');
+      } finally {
+        act(() => tree.unmount());
+      }
+    }
+  });
+
+  it('leads the next phrase once, cancels on pause and follows a seek immediately', () => {
+    jest.useFakeTimers();
+    const {ScrollView} = require('react-native');
+    const scroll = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    let tree: renderer.ReactTestRenderer | undefined;
+    try {
+      useMusicStore.getState().setSession(null);
+      startPreview();
+      const document = useLyricsStore.getState().document;
+      act(() => {
+        tree = renderer.create(React.createElement(SynchronizedLyricsView, {
+          document, presentation: 'apple_music', styleSettings: DEFAULT_LYRICS_STYLE, displayMode: 'word',
+        }));
+      });
+      act(() => tree!.root.findByType(ScrollView).props.onLayout({nativeEvent: {layout: {height: 400}}}));
+      const rows = tree!.root.findAll(n => n.type === View && !!n.props.onLayout);
+      act(() => rows.forEach((row, i) =>
+        row.props.onLayout({nativeEvent: {layout: {y: 64 + 70 * i, height: 56}}})));
+      act(() => { jest.advanceTimersByTime(100); });
+      scroll.mockClear();
+      act(() => { jest.advanceTimersByTime(3559); });
+      expect(scroll).not.toHaveBeenCalled();
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(scroll).toHaveBeenCalledWith({y: 140, animated: true});
+      act(() => { void useMusicStore.getState().sendAction('pause'); });
+      expect(scroll).toHaveBeenLastCalledWith({y: 70, animated: false});
+      act(() => { useLyricsStore.getState().updatePosition(20500, 'word'); });
+      expect(scroll).toHaveBeenLastCalledWith({y: 350, animated: false});
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      stopPreview();
+      scroll.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['apple_music', 196],
+    ['poster', 80],
+  ] as const)('keeps the %s phrase anchor stable across timing modes', (presentation, targetY) => {
     const {ScrollView, View} = require('react-native');
     const scrollSpy = jest
       .spyOn(ScrollView.prototype, 'scrollTo')
@@ -545,14 +667,14 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
             document: useLyricsStore.getState().document,
             syncState: useLyricsStore.getState().syncState,
             styleSettings: DEFAULT_LYRICS_STYLE,
-            presentation: 'apple_music',
+            presentation,
             displayMode: 'syllable',
           }),
         );
       });
 
       const sv = viewTree!.root.findByType(ScrollView);
-      // Viewport height = 400dp -> half = 200dp
+      // 400dp viewport, with a 64dp first-row anchor in Apple mode.
       act(() => {
         sv.props.onLayout({nativeEvent: {layout: {height: 400}}});
       });
@@ -579,7 +701,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
             document: useLyricsStore.getState().document,
             syncState: useLyricsStore.getState().syncState,
             styleSettings: DEFAULT_LYRICS_STYLE,
-            presentation: 'apple_music',
+            presentation,
             displayMode: 'syllable',
           }),
         );
@@ -589,14 +711,14 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
             document: useLyricsStore.getState().document,
             syncState: useLyricsStore.getState().syncState,
             styleSettings: DEFAULT_LYRICS_STYLE,
-            presentation: 'apple_music',
+            presentation,
             displayMode: 'syllable',
           }),
         );
       });
       expect(scrollSpy).not.toHaveBeenCalled();
 
-      // Advance to line 1 (5000ms) -> scrolls smoothly to center line 1: (260 + 40/2) - 400/2 = 80
+      // Advance to line 1 (5000ms) -> scrolls to the style's reading position
       act(() => {
         useLyricsStore.getState().updatePosition(5000, 'syllable');
         viewTree!.update(
@@ -604,14 +726,14 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
             document: useLyricsStore.getState().document,
             syncState: useLyricsStore.getState().syncState,
             styleSettings: DEFAULT_LYRICS_STYLE,
-            presentation: 'apple_music',
+            presentation,
             displayMode: 'syllable',
           }),
         );
       });
-      expect(scrollSpy).toHaveBeenCalledWith({y: 80, animated: true});
+      expect(scrollSpy).toHaveBeenCalledWith({y: targetY, animated: true});
 
-      // Switch mode from SYLLABLE -> WORD -> parent line 1 STILL stays centered at y = 80!
+      // Switch mode from SYLLABLE -> WORD -> keep the reading position.
       scrollSpy.mockClear();
       act(() => {
         useLyricsStore.getState().recomputeForMode('word');
@@ -620,7 +742,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
             document: useLyricsStore.getState().document,
             syncState: useLyricsStore.getState().syncState,
             styleSettings: DEFAULT_LYRICS_STYLE,
-            presentation: 'apple_music',
+            presentation,
             displayMode: 'word',
           }),
         );
@@ -628,7 +750,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       // RequestAnimationFrame flush if scheduled
       expect(
         scrollSpy.mock.calls.length === 0 ||
-          scrollSpy.mock.calls.some(([arg]: any[]) => arg?.y === 80),
+          scrollSpy.mock.calls.some(([arg]: any[]) => arg?.y === targetY),
       ).toBe(true);
     } finally {
       scrollSpy.mockRestore();

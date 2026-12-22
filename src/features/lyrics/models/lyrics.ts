@@ -61,6 +61,8 @@ export interface LyricLine {
   needsReview?: boolean;
   isInstrumental?: boolean;
   isBackgroundVocal?: boolean;
+  speakerId?: string;
+  textAlign?: 'left' | 'right';
   words?: LyricWord[];
   translation?: string;
   romanized?: string;

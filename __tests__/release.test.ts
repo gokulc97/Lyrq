@@ -93,6 +93,8 @@ it('keeps multiword LiriQo timings within the first ten seconds intact', async (
         lines: [
           {
             text: 'River side',
+            speakerId: 'v2',
+            textAlign: 'right',
             startTime: 1000,
             endTime: 2800,
             syllables: [
@@ -108,6 +110,7 @@ it('keeps multiword LiriQo timings within the first ten seconds intact', async (
   const provider = new LiriQoProvider();
   provider.configure('https://example.test');
   const result = (await provider.search(song))[0]!;
+  expect(result.syllableLines![0]).toMatchObject({speakerId: 'v2', textAlign: 'right'});
   expect(result.syllableLines![0]!.words!.map((w) => w.text)).toEqual(['River', 'side']);
   expect(result.syllableLines![0]!.words![0]!.syllables![1]!.startTimeMs).toBe(1410);
 });
