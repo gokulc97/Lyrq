@@ -4,6 +4,7 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsDisplayMode} from '@/core/types';
 import {
   cycleNextSyncMode,
+  normalizePresentationDisplayMode,
   switchLyricsDisplayMode,
 } from '../synchronization/lyricsModeController';
 
@@ -14,10 +15,9 @@ interface SyncLevelSelectorProps {
 }
 
 /**
- * Shared single text-style synchronization mode toggle for BOTH
- * Dashboard LyricsWidget and FullScreenLyricsScreen.
- * Shows only the currently selected mode and cycles:
- * LINE -> WORD -> SYLLABLE -> PHONEME -> LINE
+ * Shared single text-style synchronization mode toggle for display views.
+ * Shows only the currently selected mode and cycles cleanly:
+ * LINE -> WORD -> SYLLABLE -> LINE
  */
 export const SyncLevelSelector: React.FC<SyncLevelSelectorProps> = ({
   mode,
@@ -25,6 +25,7 @@ export const SyncLevelSelector: React.FC<SyncLevelSelectorProps> = ({
   onChange,
 }) => {
   const theme = useTheme();
+  const displayLabel = normalizePresentationDisplayMode(mode).toUpperCase();
 
   const handlePress = () => {
     const next = cycleNextSyncMode(mode);
@@ -39,7 +40,7 @@ export const SyncLevelSelector: React.FC<SyncLevelSelectorProps> = ({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Lyrics synchronization mode"
-      accessibilityValue={{text: mode.toUpperCase()}}
+      accessibilityValue={{text: displayLabel}}
       hitSlop={10}
       onPress={handlePress}
       style={styles.toggle}>
@@ -48,7 +49,7 @@ export const SyncLevelSelector: React.FC<SyncLevelSelectorProps> = ({
           compact ? styles.textCompact : styles.textRegular,
           {color: theme.accent},
         ]}>
-        {mode.toUpperCase()}
+        {displayLabel}
       </Text>
     </Pressable>
   );

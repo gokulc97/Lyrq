@@ -47,6 +47,7 @@ import {
 import {ColorSettingsScreen} from '@/features/settings/screens/ColorSettingsScreen';
 import {FontSettingsScreen} from '@/features/settings/screens/FontSettingsScreen';
 import {LyricsSettingsScreen} from '@/features/settings/screens/LyricsSettingsScreen';
+import {LyricsSyncSettingsScreen} from '@/features/settings/screens/LyricsSyncSettingsScreen';
 import {SurfaceCustomizationScreen} from '@/features/settings/screens/SurfaceCustomizationScreen';
 
 describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () => {
@@ -399,15 +400,21 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(playerCard.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'music-effects-card-solid_color'})).toHaveLength(0);
 
-      // Lyrics & menu circle buttons removed from Player Card, while Sync pill (no font label) & Studio sit beside controls
+      // Sync & Details box holds compact L/W/S box (green/yellow) and Details (i) icon next to it inside Player Card
       expect(playerCard.findAllByProps({testID: 'home-player-mode-btn'})).toHaveLength(0);
       expect(playerCard.findAllByProps({testID: 'home-player-search-btn'})).toHaveLength(0);
       expect(playerCard.findAllByProps({testID: 'home-header-search-btn'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'home-header-search-btn'})).toHaveLength(0);
-      const sync = playerCard.findByProps({testID: 'home-sync-level-pill'});
-      expect(StyleSheet.flatten(sync.props.style)).toMatchObject({flexDirection: 'row', alignItems: 'center'});
+      const syncDetailsBox = playerCard.findByProps({testID: 'home-sync-details-box'});
+      expect(StyleSheet.flatten(syncDetailsBox.props.style)).toMatchObject({
+        flexDirection: 'row',
+        alignItems: 'center',
+      });
+      const sync = syncDetailsBox.findByProps({testID: 'home-sync-level-pill'});
+      expect(syncDetailsBox.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
       expect(playerCard.findByProps({testID: 'home-lyrics-studio-btn'})).toBeTruthy();
-      // Without matching native lyrics, sync dot is yellow (#FACC15); with native word doc, dot turns green (#22C55E)
+      // Sync box shows single letter (W / L / S) and switches dot color yellow (#FACC15) -> green (#22C55E)
+      expect(syncDetailsBox.findByProps({testID: 'home-sync-letter'}).props.children).toBe('W');
       expect(
         playerCard.findByProps({testID: 'home-sync-status-dot'}).props.style[1].backgroundColor,
       ).toBe('#FACC15');
@@ -451,6 +458,14 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         playerCard.findByProps({testID: 'home-sync-status-dot'}).props.style[1].backgroundColor,
       ).toBe('#22C55E');
 
+      // Clicking sync box cycles W -> S -> L -> W (no phoneme in presentation switching)
+      act(() => sync.props.onPress());
+      expect(syncDetailsBox.findByProps({testID: 'home-sync-letter'}).props.children).toBe('S');
+      act(() => sync.props.onPress());
+      expect(syncDetailsBox.findByProps({testID: 'home-sync-letter'}).props.children).toBe('L');
+      act(() => sync.props.onPress());
+      expect(syncDetailsBox.findByProps({testID: 'home-sync-letter'}).props.children).toBe('W');
+
       // Music source + Audio device details live inside Player Card
       const playerTexts = playerCard
         .findAllByType('Text' as any)
@@ -466,11 +481,28 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
 
       const overlay = lyricsArea.findByProps({testID: 'home-lyrics-controls-overlay'});
       expect(StyleSheet.flatten(overlay.props.style).position).toBe('absolute');
-      expect(overlay.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
+      expect(overlay.findAllByProps({testID: 'home-lyrics-details-icon'})).toHaveLength(0);
       expect(overlay.findByProps({testID: 'home-lyrics-fullscreen-btn'})).toBeTruthy();
       const selector = overlay.findByProps({testID: 'home-lyrics-style-btn'});
       expect(lyricsArea.findAllByProps({testID: 'home-sync-level-pill'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'home-lyrics-studio-btn'})).toHaveLength(0);
+
+      // Tapping A| icon opens the Lyrics Background + Text Size popup instead of navigating away
+      const startSize = useSettingsStore.getState().lyricsStyle.fontSize;
+      act(() => {
+        playerCard.findByProps({testID: 'home-lyrics-studio-btn'}).props.onPress();
+      });
+      expect(mockNav.navigate).not.toHaveBeenCalledWith('LyricsAnimationStudio');
+      const bgPopup = homeTree!.root.findByProps({testID: 'home-bg-studio-popup'});
+      expect(bgPopup.findByProps({testID: 'home-bg-effect-reference_gradient'})).toBeTruthy();
+      act(() => {
+        bgPopup.findByProps({testID: 'home-bg-studio-fontsize-inc'}).props.onPress();
+      });
+      expect(useSettingsStore.getState().lyricsStyle.fontSize).toBe(Math.min(46, startSize + 2));
+      act(() => {
+        bgPopup.findByProps({testID: 'home-bg-studio-close'}).props.onPress();
+      });
+      expect(homeTree!.root.findAllByProps({testID: 'home-bg-studio-popup'})).toHaveLength(0);
 
       // Playback transport (Previous, Play/Pause, Next) is always visible; lyrics overlay icons start hidden
       expect(
@@ -513,16 +545,45 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Clicking Song Name navigates to FullScreenMusicPlayer; Expand icon opens FullScreenLyrics
+      // Clicking Song Name expands Player Details smoothly in-place with Up collapse arrow back to default split
       act(() => {
         homeTree!.root.findByProps({testID: 'home-player-song-title-btn'}).props.onPress();
       });
-      expect(mockNav.navigate).toHaveBeenCalledWith('FullScreenMusicPlayer');
+      expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenMusicPlayer');
+      expect(homeTree!.root.findByProps({testID: 'home-expanded-player-details'})).toBeTruthy();
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-player-collapse-btn'}).props.onPress();
+      });
+      expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
 
+      // Clicking Expand icon expands Lyrics smoothly in-place with album cover + song name + options and Down collapse arrow
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress();
       });
-      expect(mockNav.navigate).toHaveBeenCalledWith('FullScreenLyrics');
+      expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
+      const expandedOverlay = homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'});
+      expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-title'}).props.children).toBe('Toxic');
+      expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
+      expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-menu-btn'})).toBeTruthy();
+      act(() => {
+        expandedOverlay.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress();
+      });
+      expect(homeTree!.root.findAllByProps({testID: 'home-expanded-lyrics-overlay'})).toHaveLength(0);
+
+      // Default Sync Level settings removes Phoneme presentation choice while keeping Auto-Convert to Phoneme JSON
+      let syncSettingsTree: renderer.ReactTestRenderer | null = null;
+      act(() => {
+        syncSettingsTree = renderer.create(
+          React.createElement(LyricsSyncSettingsScreen, {
+            navigation: mockNav,
+            route: {key: 'LyricsSyncSettings', name: 'LyricsSyncSettings'} as any,
+          }),
+        );
+      });
+      expect(syncSettingsTree!.root.findAllByProps({testID: 'sync-pref-phoneme'})).toHaveLength(0);
+      expect(syncSettingsTree!.root.findByProps({testID: 'sync-pref-syllable'})).toBeTruthy();
+      expect(syncSettingsTree!.root.findByProps({testID: 'sync-auto-phoneme-switch'})).toBeTruthy();
+      act(() => syncSettingsTree!.unmount());
 
       // Settings allows customizing auto-hide delay and toggle
       act(() => {

@@ -97,6 +97,14 @@ const initialVisualEffects: VisualEffectsSettings = {
       : DEFAULT_VISUAL_EFFECTS.transitionDurationMs,
 };
 
+const normalizeStoredSyncPref = (
+  mode?: SyncPreferenceMode,
+): SyncPreferenceMode => (mode === 'phoneme' ? 'syllable' : mode ?? 'auto_best');
+
+const normalizeStoredDisplayMode = (
+  mode?: LyricsDisplayMode,
+): LyricsDisplayMode => (mode === 'phoneme' ? 'syllable' : mode ?? 'word');
+
 const initialSurfaces: SurfacesSettings = {
   inAppAutoRotate:
     rawInitial.surfaces?.inAppAutoRotate ?? DEFAULT_SURFACES_SETTINGS.inAppAutoRotate,
@@ -106,6 +114,7 @@ const initialSurfaces: SurfacesSettings = {
   lockscreen: {
     ...DEFAULT_SURFACES_SETTINGS.lockscreen,
     ...(rawInitial.surfaces?.lockscreen ?? {}),
+    displayMode: normalizeStoredSyncPref(rawInitial.surfaces?.lockscreen?.displayMode),
     ...(rawInitial.surfaces?.lockscreen?.followPlayerStyle === false ? {} : {
       followPlayerStyle: true, presentation: rawInitial.lyricsPresentation ?? 'poster',
     }),
@@ -125,7 +134,7 @@ const initialPersisted: PersistedSettings = {
   foregroundServiceEnabled: rawInitial.foregroundServiceEnabled ?? true,
   autoLyricsSearch: rawInitial.autoLyricsSearch ?? true,
   autoSelectBestSync: rawInitial.autoSelectBestSync ?? true,
-  preferredSyncMode: rawInitial.preferredSyncMode ?? 'auto_best',
+  preferredSyncMode: normalizeStoredSyncPref(rawInitial.preferredSyncMode),
   autoConvertToPhoneme: rawInitial.autoConvertToPhoneme ?? true,
   lyricsSyncOffsetMs: rawInitial.lyricsSyncOffsetMs ?? 0,
   showAudioOutputIndicator: rawInitial.showAudioOutputIndicator ?? true,
@@ -141,7 +150,7 @@ const initialPersisted: PersistedSettings = {
   customFonts: Array.isArray(rawInitial.customFonts) ? rawInitial.customFonts : [],
   lyricsStyle: {...DEFAULT_LYRICS_STYLE, ...(rawInitial.lyricsStyle ?? {})},
   lyricsPresentation: rawInitial.lyricsPresentation ?? 'poster',
-  lyricsDisplayMode: rawInitial.lyricsDisplayMode ?? 'word',
+  lyricsDisplayMode: normalizeStoredDisplayMode(rawInitial.lyricsDisplayMode),
   visualEffects: initialVisualEffects,
   surfaces: initialSurfaces,
   liriqoEndpoint: rawInitial.liriqoEndpoint ?? '',
@@ -246,6 +255,12 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   updateSettings: patch => {
     set(state => {
+      if (patch.preferredSyncMode === 'phoneme') {
+        patch = {...patch, preferredSyncMode: 'syllable'};
+      }
+      if (patch.lyricsDisplayMode === 'phoneme') {
+        patch = {...patch, lyricsDisplayMode: 'syllable'};
+      }
       // An app style change also resets the optional lock-screen override.
       if (patch.lyricsPresentation) {
         patch = {...patch, surfaces: {
@@ -461,8 +476,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   updateLockscreenSurface: patch => {
     const prev = get().surfaces;
+    const sanitizedPatch =
+      patch.displayMode === 'phoneme' ? {...patch, displayMode: 'syllable' as const} : patch;
     get().updateSurfaces({lockscreen: {
-      ...prev.lockscreen, ...(patch.presentation ? {followPlayerStyle: false} : {}), ...patch,
+      ...prev.lockscreen, ...(sanitizedPatch.presentation ? {followPlayerStyle: false} : {}), ...sanitizedPatch,
     }});
   },
 

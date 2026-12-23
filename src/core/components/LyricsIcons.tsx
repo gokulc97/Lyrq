@@ -331,6 +331,34 @@ export const ChevronRightIcon: React.FC<IconProps> = ({size = 14, color = '#FFFF
   );
 };
 
+export const ChevronUpIcon: React.FC<IconProps> = ({size = 20, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M6 15L12 9L18 15"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
+export const ChevronDownIcon: React.FC<IconProps> = ({size = 20, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M6 9L12 15L18 9"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
 export const MusicNoteIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

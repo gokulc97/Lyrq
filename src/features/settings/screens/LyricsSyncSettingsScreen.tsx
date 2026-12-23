@@ -31,12 +31,7 @@ const SYNC_MODE_OPTIONS: Array<{
   {
     id: 'auto_best',
     label: 'Auto (Most Detailed Available)',
-    desc: 'Automatically matches the richest sync fetched (Phoneme > Syllable > Word > Line).',
-  },
-  {
-    id: 'phoneme',
-    label: 'Phoneme Level',
-    desc: 'IPA phoneme breakdown with proportional/verified timing.',
+    desc: 'Automatically matches the richest display sync fetched (Syllable > Word > Line). Background Phoneme JSON conversion stays active.',
   },
   {
     id: 'syllable',

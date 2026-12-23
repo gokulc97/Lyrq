@@ -8,8 +8,25 @@ export const SYNC_MODE_CYCLE: readonly LyricsDisplayMode[] = [
   'line',
   'word',
   'syllable',
-  'phoneme',
 ];
+
+export type PresentationSyncMode = 'line' | 'word' | 'syllable';
+
+/**
+ * Presentation sync display is strictly Line / Word / Syllable.
+ * Legacy or background 'phoneme' values coerce to 'syllable' for rendering.
+ */
+export function normalizePresentationDisplayMode(
+  mode?: LyricsDisplayMode | null,
+): PresentationSyncMode {
+  if (mode === 'line' || mode === 'word' || mode === 'syllable') {
+    return mode;
+  }
+  if (mode === 'phoneme') {
+    return 'syllable';
+  }
+  return 'word';
+}
 
 export type FullScreenPresentationStyle =
   | 'poster'
@@ -71,20 +88,22 @@ export function cycleNextPresentationStyle(
 }
 
 export function cycleNextSyncMode(current: LyricsDisplayMode): LyricsDisplayMode {
-  const idx = SYNC_MODE_CYCLE.indexOf(current);
-  const nextIdx = idx < 0 ? 1 : (idx + 1) % SYNC_MODE_CYCLE.length;
+  const normalized = normalizePresentationDisplayMode(current);
+  const idx = SYNC_MODE_CYCLE.indexOf(normalized);
+  const nextIdx = (idx + 1) % SYNC_MODE_CYCLE.length;
   return SYNC_MODE_CYCLE[nextIdx]!;
 }
 
 /**
- * Shared mode switcher used by both Dashboard LyricsWidget and FullScreenLyricsScreen.
+ * Shared mode switcher used across the home player, expanded lyrics, and full-screen view.
  * Persists user preference, reads the latest underlying playback position, and immediately
  * recomputes highlighting without interrupting or resetting audio playback.
  */
 export function switchLyricsDisplayMode(nextMode: LyricsDisplayMode): void {
+  const safeMode = normalizePresentationDisplayMode(nextMode);
   useSettingsStore.getState().updateSettings({
-    lyricsDisplayMode: nextMode,
-    preferredSyncMode: nextMode,
+    lyricsDisplayMode: safeMode,
+    preferredSyncMode: safeMode,
   });
 
   const session = useMusicStore.getState().session;
@@ -100,5 +119,5 @@ export function switchLyricsDisplayMode(nextMode: LyricsDisplayMode): void {
     : undefined;
 
   lyricsPlaybackSynchronizer.reset();
-  useLyricsStore.getState().recomputeForMode(nextMode, livePositionMs);
+  useLyricsStore.getState().recomputeForMode(safeMode, livePositionMs);
 }

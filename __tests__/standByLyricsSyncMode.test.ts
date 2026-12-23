@@ -310,7 +310,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     expect(legacy.lines[0]?.words?.[0]?.syllables?.[0]?.phonemes?.[0]?.ipa).toBe('k');
   });
 
-  it('renders HomeLyricsScreen with Details icon, FullScreen expand, and sync mode cycling across 4 modes', () => {
+  it('renders HomeLyricsScreen with Details icon, inline FullScreen expand, and 3-mode sync cycling (LINE/WORD/SYLLABLE)', () => {
     const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
     const mockRoute = {key: 'HomeLyrics', name: 'HomeLyrics'} as any;
 
@@ -335,7 +335,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       const allTexts = () =>
         tree!.root.findAllByType('Text' as any).map(node => extractText(node.children));
 
-      // Details icon directly on lyrics page opens LyricsDetails
+      // Details icon moved into player sync box still opens LyricsDetails
       const detailsBtn = tree!.root
         .findAllByType(Pressable)
         .find(p => p.props.testID === 'home-lyrics-details-icon');
@@ -343,27 +343,27 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       act(() => detailsBtn!.props.onPress());
       expect(mockNav.navigate).toHaveBeenCalledWith('LyricsDetails');
 
-      // Expand button navigates to FullScreenLyrics
+      // Expand button smoothly expands Lyrics card in-place instead of navigating away
       const expandPressable = tree!.root
         .findAllByType(Pressable)
         .find(p => p.props.testID === 'home-lyrics-fullscreen-btn');
       expect(expandPressable).toBeTruthy();
       act(() => expandPressable!.props.onPress());
-      expect(mockNav.navigate).toHaveBeenCalledWith('FullScreenLyrics');
+      expect(tree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'})).toBeTruthy();
+      const collapseLyricsBtn = tree!.root.findByProps({testID: 'home-lyrics-collapse-btn'});
+      act(() => collapseLyricsBtn.props.onPress());
+      expect(tree!.root.findAllByProps({testID: 'home-expanded-lyrics-overlay'})).toHaveLength(0);
 
       // WORD mode renders natural typography
       expect(allTexts()).toContain('Under the moonlight');
       expect(allTexts()).toContain('One love, two mouths');
 
-      // Cycle sync modes through LyricsModeController
+      // Cycle presentation sync modes through LyricsModeController (no phoneme presentation switch)
       const {switchLyricsDisplayMode, cycleNextSyncMode} = require('@/features/lyrics/synchronization/lyricsModeController');
       act(() => switchLyricsDisplayMode(cycleNextSyncMode('word')));
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
 
       act(() => switchLyricsDisplayMode(cycleNextSyncMode('syllable')));
-      expect(useSettingsStore.getState().lyricsDisplayMode).toBe('phoneme');
-
-      act(() => switchLyricsDisplayMode(cycleNextSyncMode('phoneme')));
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('line');
 
       act(() => switchLyricsDisplayMode(cycleNextSyncMode('line')));
@@ -376,7 +376,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       }
     }
 
-    // 3. FullScreenLyricsScreen opens icon-based top bar + Hamburger menu with Lyrics Mode expander syncing shared state
+    // 3. FullScreenLyricsScreen opens icon-based top bar + Hamburger menu without phoneme sync switch
     let fullScreenTree: renderer.ReactTestRenderer | null = null;
     const mockFullNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
     const mockFullRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
@@ -407,13 +407,11 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       act(() => sylChip!.props.onPress());
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
 
-      // Tap PHONEME chip -> updates shared store state
+      // PHONEME chip is removed from presentation mode selector
       const phnChip = fullScreenTree!.root
         .findAllByType(Pressable)
         .find(n => n.props.testID === 'menu-sync-mode-phoneme');
-      expect(phnChip).toBeTruthy();
-      act(() => phnChip!.props.onPress());
-      expect(useSettingsStore.getState().lyricsDisplayMode).toBe('phoneme');
+      expect(phnChip).toBeUndefined();
     } finally {
       if (fullScreenTree) {
         act(() => fullScreenTree!.unmount());

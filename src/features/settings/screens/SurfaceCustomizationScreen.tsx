@@ -60,7 +60,6 @@ const SYNC_LEVELS: Array<{id: SyncPreferenceMode; label: string}> = [
   {id: 'line', label: 'Line'},
   {id: 'word', label: 'Word'},
   {id: 'syllable', label: 'Syllable'},
-  {id: 'phoneme', label: 'Phoneme'},
 ];
 
 export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route}) => {

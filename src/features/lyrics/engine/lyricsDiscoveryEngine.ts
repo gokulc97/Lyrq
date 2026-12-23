@@ -55,12 +55,11 @@ export function resolveEffectiveDisplayMode(
   preferredMode: SyncPreferenceMode,
 ): LyricsDisplayMode {
   if (preferredMode !== 'auto_best') {
-    return preferredMode;
+    return preferredMode === 'phoneme' ? 'syllable' : preferredMode;
   }
   if (!doc) return 'word';
   switch (doc.syncLevel) {
     case 'phoneme':
-      return 'phoneme';
     case 'syllable':
     case 'character':
       return 'syllable';
