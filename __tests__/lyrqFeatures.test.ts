@@ -575,26 +575,48 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
 
-      // Clicking Expand icon expands Lyrics smoothly in-place with album cover + song name + options and Down collapse arrow
+      // Clicking Expand icon expands Lyrics smoothly in-place without mounting split player card
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress();
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
+      expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
       const expandedOverlay = homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'});
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-title'}).props.children).toBe('Toxic');
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-menu-btn'})).toBeTruthy();
 
-      // Rotating to Landscape in expanded Lyrics and tapping Down arrow collapses cleanly to Landscape split view
+      // Rotating to Landscape in expanded Lyrics maintains Full Lyrics (no split player card)
       act(() => {
         rootScreen.props.onLayout({nativeEvent: {layout: {width: 896, height: 411}}});
       });
       expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-screen-root'}).props.style).flexDirection).toBe('row');
+      expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
+      expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'})).toBeTruthy();
+
+      // Collapsing in Landscape moves to Default Landscape split view with NO leaked Full-Lyrics top bar
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-lyrics-overlay'})).toHaveLength(0);
+      expect(homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'})).toBeTruthy();
       expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-player-card'}).props.style).borderRightWidth).toBe(1);
+
+      // Opening Song Details in Landscape and rotating to Portrait maintains Details, then collapsing returns to Portrait Default
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-player-song-title-btn'}).props.onPress();
+      });
+      expect(homeTree!.root.findByProps({testID: 'home-expanded-player-details'})).toBeTruthy();
+      act(() => {
+        rootScreen.props.onLayout({nativeEvent: {layout: {width: 411, height: 896}}});
+      });
+      expect(homeTree!.root.findByProps({testID: 'home-expanded-player-details'})).toBeTruthy();
+      expect(homeTree!.root.findAllByProps({testID: 'home-lyrics-tap-area'})).toHaveLength(0);
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-player-collapse-btn'}).props.onPress();
+      });
+      expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
+      expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-player-card'}).props.style).borderRightWidth).toBe(0);
 
       // Default Sync Level settings removes Phoneme presentation choice while keeping Auto-Convert to Phoneme JSON
       let syncSettingsTree: renderer.ReactTestRenderer | null = null;
