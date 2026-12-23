@@ -15,10 +15,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.lyrq.native.models.MusicSessionPayload
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 import java.util.LinkedHashMap
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -36,6 +40,8 @@ class MediaSessionTracker private constructor(private val context: Context) {
     private var isRegistered = false
     private var lastArtworkIdentity: String? = null
     private var lastResolvedArtwork = ArtworkResolution(null, null)
+    private val artworkExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var pendingArtworkKey: String? = null
     private val artworkResolutionLock = Any()
     private val artworkResolutionCache = object : LinkedHashMap<String, ArtworkResolution>(
         MAX_ARTWORK_CACHE_ENTRIES,
@@ -227,7 +233,17 @@ class MediaSessionTracker private constructor(private val context: Context) {
 
         val trackKey = "$artist::$title"
         val artworkIdentity = artworkIdentity(metadata, trackKey)
-        val artworkResult = if (artworkIdentity != null && artworkIdentity == lastArtworkIdentity) {
+        val hasDirectBitmap = metadata?.let(::directArtworkBitmap) != null
+        val artworkResult = if (
+            artworkIdentity != null &&
+            artworkIdentity == lastArtworkIdentity &&
+            (lastResolvedArtwork.colors != null || !hasDirectBitmap)
+        ) {
+            if (lastResolvedArtwork.colors == null) {
+                lastResolvedArtwork.uri?.let { uri ->
+                    scheduleArtworkColorResolution(trackKey, artworkIdentity, uri)
+                }
+            }
             lastResolvedArtwork
         } else {
             val resolved = resolveArtworkAndColors(metadata, trackKey, artworkIdentity)
@@ -309,18 +325,21 @@ class MediaSessionTracker private constructor(private val context: Context) {
     ): ArtworkResolution {
         if (metadata == null || artworkIdentity == null) return ArtworkResolution(null, null)
 
-        cachedArtworkResolution(artworkIdentity)?.let { return it }
+        cachedArtworkResolution(artworkIdentity)?.takeIf { it.colors != null }?.let { return it }
 
         val uriStr = artworkUri(metadata)
         val directBitmap = directArtworkBitmap(metadata)
-        val isRemoteUri = uriStr != null && (
-            uriStr.startsWith("http://", ignoreCase = true) ||
-                uriStr.startsWith("https://", ignoreCase = true)
-            )
 
         val resolved = when {
-            isRemoteUri && (directBitmap == null || (directBitmap.width < 320 && directBitmap.height < 320)) -> {
-                ArtworkResolution(uriStr, directBitmap?.let(::extractDominantColors))
+            uriStr != null && (
+                uriStr.startsWith("http://", ignoreCase = true) ||
+                    uriStr.startsWith("https://", ignoreCase = true)
+                ) && (directBitmap == null || (directBitmap.width < 320 && directBitmap.height < 320)) -> {
+                val quickColors = directBitmap?.let(::extractDominantColors)
+                if (quickColors == null) {
+                    scheduleArtworkColorResolution(trackKey, artworkIdentity, uriStr)
+                }
+                ArtworkResolution(uriStr, quickColors)
             }
             directBitmap != null -> {
                 val cachedUri = cacheBitmapToFile(directBitmap, artworkIdentity)
@@ -328,22 +347,91 @@ class MediaSessionTracker private constructor(private val context: Context) {
             }
             uriStr != null && uriStr.startsWith("content://") -> {
                 val cachedOrigUri = cacheContentUriOriginal(uriStr, artworkIdentity)
-                val sampled = loadSampledBitmapFromUri(uriStr)
-                ArtworkResolution(
-                    cachedOrigUri ?: uriStr,
-                    sampled?.let(::extractDominantColors)
-                )
+                val sampled = loadSampledBitmapFromUri(cachedOrigUri ?: uriStr)
+                val colors = sampled?.let(::extractDominantColors)
+                sampled?.recycle()
+                if (colors == null) {
+                    scheduleArtworkColorResolution(trackKey, artworkIdentity, uriStr)
+                }
+                ArtworkResolution(cachedOrigUri ?: uriStr, colors)
             }
             uriStr != null && uriStr.startsWith("file://") -> {
                 val sampled = loadSampledBitmapFromUri(uriStr)
-                ArtworkResolution(uriStr, sampled?.let(::extractDominantColors))
+                val colors = sampled?.let(::extractDominantColors)
+                sampled?.recycle()
+                if (colors == null) {
+                    scheduleArtworkColorResolution(trackKey, artworkIdentity, uriStr)
+                }
+                ArtworkResolution(uriStr, colors)
             }
             !uriStr.isNullOrBlank() -> ArtworkResolution(uriStr, null)
             else -> ArtworkResolution(null, null)
         }
 
-        cacheArtworkResolution(artworkIdentity, resolved)
+        if (resolved.colors != null) {
+            cacheArtworkResolution(artworkIdentity, resolved)
+        }
         return resolved
+    }
+
+    private fun scheduleArtworkColorResolution(
+        trackKey: String,
+        artworkIdentity: String,
+        uriStr: String
+    ) {
+        if (pendingArtworkKey == artworkIdentity) return
+        pendingArtworkKey = artworkIdentity
+        artworkExecutor.execute {
+            if (pendingArtworkKey != artworkIdentity) return@execute
+            var sampled: Bitmap? = null
+            try {
+                sampled = if (
+                    uriStr.startsWith("http://", ignoreCase = true) ||
+                    uriStr.startsWith("https://", ignoreCase = true)
+                ) {
+                    downloadSampledBitmapFromHttp(uriStr)
+                } else {
+                    Thread.sleep(180)
+                    if (pendingArtworkKey != artworkIdentity) return@execute
+                    loadSampledBitmapFromUri(uriStr) ?: run {
+                        Thread.sleep(280)
+                        if (pendingArtworkKey != artworkIdentity) return@execute
+                        loadSampledBitmapFromUri(uriStr)
+                    }
+                }
+                val colors = sampled?.let(::extractDominantColors) ?: return@execute
+                val resolvedUri = if (uriStr.startsWith("content://")) {
+                    cacheContentUriOriginal(uriStr, artworkIdentity) ?: uriStr
+                } else {
+                    uriStr
+                }
+                val resolution = ArtworkResolution(resolvedUri, colors)
+                cacheArtworkResolution(artworkIdentity, resolution)
+                mainHandler.post {
+                    val controller = activeController ?: return@post
+                    val currentMeta = controller.metadata
+                    val currentTitle = currentMeta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                        ?: currentMeta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                        ?: ""
+                    val currentArtist = currentMeta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                        ?: currentMeta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                        ?: ""
+                    val currentTrackKey = "$currentArtist::$currentTitle"
+                    val currentIdentity = artworkIdentity(currentMeta, currentTrackKey)
+                    if (currentTrackKey == trackKey || currentIdentity == artworkIdentity) {
+                        lastArtworkIdentity = artworkIdentity
+                        lastResolvedArtwork = resolution
+                        emitCurrentSession()
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                sampled?.recycle()
+                if (pendingArtworkKey == artworkIdentity) {
+                    pendingArtworkKey = null
+                }
+            }
+        }
     }
 
     private fun artworkUri(metadata: MediaMetadata): String? =
@@ -362,7 +450,10 @@ class MediaSessionTracker private constructor(private val context: Context) {
 
     private fun artworkIdentity(metadata: MediaMetadata?, trackKey: String): String? {
         if (metadata == null) return null
-        artworkUri(metadata)?.takeIf { it.isNotBlank() }?.let { return "uri:$it" }
+        artworkUri(metadata)?.takeIf { it.isNotBlank() }?.let { uri ->
+            // Players using content:// URIs often reuse a single path across track changes.
+            return if (uri.startsWith("content://")) "uri:$uri|$trackKey" else "uri:$uri"
+        }
         val bitmap = directArtworkBitmap(metadata) ?: return null
         return "bitmap:$trackKey:${bitmap.width}x${bitmap.height}:${sampledBitmapFingerprint(bitmap)}"
     }
@@ -411,12 +502,16 @@ class MediaSessionTracker private constructor(private val context: Context) {
                 .joinToString("") { "%02x".format(it) }
             val dir = File(context.cacheDir, "artwork").apply { mkdirs() }
             val file = File(dir, "art_orig_$hash.img")
-            if (!file.exists()) {
+            if (!file.exists() || file.length() <= 0L) {
                 context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { input ->
                     FileOutputStream(file).use { out ->
                         input.copyTo(out)
                     }
                 } ?: return null
+                if (file.length() <= 0L) {
+                    file.delete()
+                    return null
+                }
             }
             "file://${file.absolutePath}"
         } catch (_: Exception) {
@@ -424,18 +519,86 @@ class MediaSessionTracker private constructor(private val context: Context) {
         }
     }
 
+    private fun downloadSampledBitmapFromHttp(urlStr: String, hopsLeft: Int = 2): Bitmap? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Lyrq/1.0")
+            }
+            val code = conn.responseCode
+            if (code in 300..399 && hopsLeft > 0) {
+                val location = conn.getHeaderField("Location")
+                if (!location.isNullOrBlank()) {
+                    val resolvedRedirect = URL(URL(urlStr), location).toString()
+                    conn.disconnect()
+                    conn = null
+                    return downloadSampledBitmapFromHttp(resolvedRedirect, hopsLeft - 1)
+                }
+            }
+            if (code !in 200..299) return null
+            val bytes = conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                val maxBytes = 3 * 1024 * 1024
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+            if (bytes.isEmpty()) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sampleSize = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / sampleSize > 128) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     private fun loadSampledBitmapFromUri(uriStr: String?): Bitmap? {
         if (uriStr.isNullOrBlank()) return null
         return try {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (uriStr.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+            } else if (uriStr.startsWith("file://")) {
+                BitmapFactory.decodeFile(Uri.parse(uriStr).path, bounds)
+            } else {
+                return null
+            }
+            var sampleSize = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            if (maxDim > 0) {
+                while (maxDim / sampleSize > 128) {
+                    sampleSize *= 2
+                }
+            } else {
+                sampleSize = 4
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             if (uriStr.startsWith("content://")) {
                 context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
                     BitmapFactory.decodeStream(it, null, opts)
                 }
-            } else if (uriStr.startsWith("file://")) {
-                BitmapFactory.decodeFile(Uri.parse(uriStr).path, opts)
             } else {
-                null
+                BitmapFactory.decodeFile(Uri.parse(uriStr).path, opts)
             }
         } catch (_: Exception) {
             null
@@ -450,7 +613,9 @@ class MediaSessionTracker private constructor(private val context: Context) {
             .roundToInt()
             .coerceAtLeast(1)
         val buckets = HashMap<Int, ColorBucket>()
+        val allBuckets = HashMap<Int, ColorBucket>()
         var sampledCount = 0
+        var totalOpaque = 0
 
         var y = 0
         while (y < bitmap.height) {
@@ -461,12 +626,13 @@ class MediaSessionTracker private constructor(private val context: Context) {
                     val r = Color.red(pixel)
                     val g = Color.green(pixel)
                     val b = Color.blue(pixel)
+                    val key = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+                    allBuckets.getOrPut(key) { ColorBucket() }.add(r, g, b)
+                    totalOpaque++
                     val hsv = FloatArray(3)
                     Color.RGBToHSV(r, g, b, hsv)
                     if (hsv[2] >= 0.09f && !(hsv[1] < 0.08f && hsv[2] > 0.94f)) {
-                        val key = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
-                        val bucket = buckets.getOrPut(key) { ColorBucket() }
-                        bucket.add(r, g, b)
+                        buckets.getOrPut(key) { ColorBucket() }.add(r, g, b)
                         sampledCount++
                     }
                 }
@@ -475,10 +641,12 @@ class MediaSessionTracker private constructor(private val context: Context) {
             y += stride
         }
 
-        if (sampledCount == 0 || buckets.isEmpty()) return FALLBACK_ARTWORK_COLORS
+        val activeBuckets = if (sampledCount > 0 && buckets.isNotEmpty()) buckets else allBuckets
+        val activeTotal = if (sampledCount > 0 && buckets.isNotEmpty()) sampledCount else totalOpaque
+        if (activeTotal == 0 || activeBuckets.isEmpty()) return FALLBACK_ARTWORK_COLORS
 
-        val minimumPopulation = (sampledCount / 160).coerceAtLeast(2)
-        val candidates = buckets.values
+        val minimumPopulation = (activeTotal / 160).coerceAtLeast(2)
+        val candidates = activeBuckets.values
             .asSequence()
             .filter { it.count >= minimumPopulation }
             .map(::candidateFrom)
@@ -486,10 +654,9 @@ class MediaSessionTracker private constructor(private val context: Context) {
             .sortedByDescending { it.score }
             .toList()
             .ifEmpty {
-                buckets.values
+                activeBuckets.values
                     .asSequence()
                     .map(::candidateFrom)
-                    .filter { it.value >= 0.12f }
                     .sortedByDescending { it.score }
                     .toList()
             }

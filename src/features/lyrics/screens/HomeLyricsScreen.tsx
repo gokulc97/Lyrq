@@ -2,12 +2,15 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   BackHandler,
   Image,
+  LayoutChangeEvent,
   Pressable,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
+  ViewStyle,
 } from 'react-native';
 import Animated, {
   Easing,
@@ -76,13 +79,46 @@ type ExpandedPane = 'split' | 'lyrics' | 'player';
 
 const SYNC_NATIVE_DOT_COLOR = '#22C55E';
 const SYNC_ESTIMATED_DOT_COLOR = '#FACC15';
-const TRANSITION_DURATION_MS = 260;
+const TRANSITION_DURATION_MS = 180;
 const TRANSITION_EASING =
   typeof Easing?.out === 'function' && typeof Easing?.cubic === 'function'
     ? Easing.out(Easing.cubic)
     : typeof Easing?.inOut === 'function'
       ? Easing.inOut(Easing.cubic ?? Easing.quad)
       : undefined;
+
+// Dedicated animated overlay wrapper so split and full-screen overlays each own their own
+// Reanimated descriptor and initialize opacity immediately on mount without stale detachments.
+const FadeControlsOverlay: React.FC<{
+  visible: boolean;
+  overlayTestID: string;
+  style: StyleProp<ViewStyle>;
+  onLayout?: (e: LayoutChangeEvent) => void;
+  children: React.ReactNode;
+}> = ({visible, overlayTestID, style, onLayout, children}) => {
+  const opacity = useSharedValue(visible ? 1 : 0);
+
+  useEffect(() => {
+    opacity.value = withTiming(visible ? 1 : 0, {
+      duration: visible ? 110 : 180,
+    });
+  }, [visible, opacity]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+  }));
+
+  return (
+    <Animated.View
+      testID={overlayTestID}
+      onLayout={onLayout}
+      pointerEvents={visible ? 'auto' : 'none'}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+      style={[style, animStyle]}>
+      {children}
+    </Animated.View>
+  );
+};
 
 // The clock is the only part of the player subscribed to interpolated time.
 const Timeline = React.memo(({color, ink}: {color: string; ink: string}) => {
@@ -265,7 +301,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         duration: TRANSITION_DURATION_MS,
         ...(TRANSITION_EASING ? {easing: TRANSITION_EASING} : {}),
       };
-      paneOpacity.value = 0.28;
+      paneOpacity.value = 0.72;
       paneShiftX.value = startX;
       paneShiftY.value = startY;
       paneOpacity.value = withTiming(1, timingCfg);
@@ -280,7 +316,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     setBgStudioOpen(false);
     setExpandedMenuOpen(false);
     setExpandedPane('lyrics');
-    runGpuTransition(isLandscape ? 26 : 0, isLandscape ? 0 : 28);
+    runGpuTransition(isLandscape ? 16 : 0, isLandscape ? 0 : 16);
     revealControls();
   }, [isLandscape, revealControls, runGpuTransition]);
 
@@ -289,7 +325,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     setBgStudioOpen(false);
     setExpandedMenuOpen(false);
     setExpandedPane('player');
-    runGpuTransition(isLandscape ? -26 : 0, isLandscape ? 0 : -24);
+    runGpuTransition(isLandscape ? -16 : 0, isLandscape ? 0 : -16);
   }, [isLandscape, runGpuTransition]);
 
   const collapseToSplit = useCallback(() => {
@@ -299,12 +335,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     setBgStudioOpen(false);
     setExpandedMenuOpen(false);
     setExpandedPane('split');
+    revealControls();
     if (prev === 'lyrics') {
-      runGpuTransition(isLandscape ? -24 : 0, isLandscape ? 0 : -24);
+      runGpuTransition(isLandscape ? -14 : 0, isLandscape ? 0 : -14);
     } else {
-      runGpuTransition(isLandscape ? 24 : 0, isLandscape ? 0 : 24);
+      runGpuTransition(isLandscape ? 14 : 0, isLandscape ? 0 : 14);
     }
-  }, [expandedPane, isLandscape, runGpuTransition]);
+  }, [expandedPane, isLandscape, revealControls, runGpuTransition]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -328,10 +365,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     });
     return () => sub.remove();
   }, [bgStudioOpen, stylesOpen, expandedMenuOpen, expandedPane, collapseToSplit]);
-
-  const controlsAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(controlsVisible ? 1 : 0, {duration: 220}),
-  }));
 
   const stageTransitionStyle = useAnimatedStyle(() => ({
     opacity: paneOpacity.value,
@@ -747,14 +780,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               </View>
             )}
 
-            <Animated.View
-              testID="home-expanded-lyrics-overlay"
+            <FadeControlsOverlay
+              overlayTestID="home-expanded-lyrics-overlay"
+              visible={controlsVisible}
               onLayout={e => {
                 const h = Math.round(e.nativeEvent.layout.height);
                 if (h > 0 && h !== shadowHeight) setShadowHeight(h);
               }}
-              pointerEvents={controlsVisible ? 'auto' : 'none'}
-              importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
               style={[
                 styles.expandedLyricsOverlay,
                 {
@@ -762,7 +794,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   paddingLeft: isLandscape ? Math.max(12, edges.left) : Math.max(12, insets.left),
                   paddingRight: isLandscape ? Math.max(12, edges.right) : Math.max(12, insets.right),
                 },
-                controlsAnimatedStyle,
               ]}>
               <View pointerEvents="none" style={styles.shadowGradientWrap}>
                 <Svg key={`shadow-${width}-${shadowHeight}-${shadowHex}`} width={width} height={shadowHeight}>
@@ -864,7 +895,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   </Pressable>
                 </View>
               </View>
-            </Animated.View>
+            </FadeControlsOverlay>
           </View>
         ) : (
           <View style={[styles.space, {flexDirection: isLandscape ? 'row' : 'column'}]}>
@@ -1050,11 +1081,10 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 </View>
               )}
 
-              <Animated.View
-                testID="home-lyrics-controls-overlay"
-                pointerEvents={controlsVisible ? 'auto' : 'none'}
-                importantForAccessibility={controlsVisible ? 'auto' : 'no-hide-descendants'}
-                style={[styles.controlsOverlay, controlsAnimatedStyle]}>
+              <FadeControlsOverlay
+                overlayTestID="home-lyrics-controls-overlay"
+                visible={controlsVisible}
+                style={styles.controlsOverlay}>
                 <View style={[styles.row, styles.controlBar]}>
                   <View>
                     {preview ? (
@@ -1086,7 +1116,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                     <ExpandIcon size={18} color={fg} />
                   </Pressable>
                 </View>
-              </Animated.View>
+              </FadeControlsOverlay>
             </View>
           </View>
         )}

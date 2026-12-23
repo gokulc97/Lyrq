@@ -5,6 +5,24 @@ import {create} from 'zustand';
 
 export const PREVIEW_ID = 'lyrq:preview';
 
+interface CachedArtworkColors {
+  primary: string;
+  secondary: string;
+  accent?: string | null;
+}
+
+const MAX_COLOR_CACHE = 32;
+const artworkColorCache = new Map<string, CachedArtworkColors>();
+
+function rememberArtworkColors(key: string, colors: CachedArtworkColors) {
+  if (artworkColorCache.has(key)) artworkColorCache.delete(key);
+  artworkColorCache.set(key, colors);
+  if (artworkColorCache.size > MAX_COLOR_CACHE) {
+    const oldest = artworkColorCache.keys().next().value;
+    if (oldest) artworkColorCache.delete(oldest);
+  }
+}
+
 export interface MusicSession extends NativeMusicSession {
   brandColor: string;
   displayAppName: string;
@@ -30,6 +48,35 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
 
     const prev = get().session;
     const appInfo = identifyMusicApp(raw.packageName, raw.appName);
+    const sameTrack =
+      Boolean(prev) &&
+      prev!.packageName === raw.packageName &&
+      prev!.title === raw.title &&
+      prev!.artist === raw.artist;
+
+    const effectiveUri = raw.artworkUri || (sameTrack ? prev?.artworkUri ?? null : null);
+    const trackKey = `${raw.packageName}::${raw.artist.trim().toLowerCase()}::${raw.title.trim().toLowerCase()}`;
+    const cacheKey = effectiveUri ? `${trackKey}::${effectiveUri}` : trackKey;
+
+    if (raw.artworkPrimaryColor && raw.artworkSecondaryColor) {
+      rememberArtworkColors(cacheKey, {
+        primary: raw.artworkPrimaryColor,
+        secondary: raw.artworkSecondaryColor,
+        accent: raw.artworkAccentColor,
+      });
+    }
+
+    const cachedColors =
+      !raw.artworkPrimaryColor || !raw.artworkSecondaryColor
+        ? artworkColorCache.get(cacheKey) ??
+          (sameTrack && prev?.artworkPrimaryColor && prev?.artworkSecondaryColor
+            ? {
+                primary: prev.artworkPrimaryColor,
+                secondary: prev.artworkSecondaryColor,
+                accent: prev.artworkAccentColor,
+              }
+            : undefined)
+        : undefined;
 
     let stabilizedPositionMs = raw.positionMs;
     let stabilizedUpdatedAt = raw.updatedAt;
@@ -68,6 +115,10 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     set({
       session: {
         ...raw,
+        artworkUri: effectiveUri,
+        artworkPrimaryColor: raw.artworkPrimaryColor ?? cachedColors?.primary ?? null,
+        artworkSecondaryColor: raw.artworkSecondaryColor ?? cachedColors?.secondary ?? null,
+        artworkAccentColor: raw.artworkAccentColor ?? cachedColors?.accent ?? null,
         positionMs: stabilizedPositionMs,
         updatedAt: stabilizedUpdatedAt,
         brandColor: appInfo.brandColor,

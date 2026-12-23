@@ -575,16 +575,26 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
 
-      // Clicking Expand icon expands Lyrics smoothly in-place without mounting split player card
+      // Clicking Expand icon expands Lyrics smoothly in-place with immediate top bar, hiding cleanly after delay and re-revealing immediately
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress();
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
       expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
       const expandedOverlay = homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'});
+      expect(expandedOverlay.props.pointerEvents).toBe('auto');
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-title'}).props.children).toBe('Toxic');
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-menu-btn'})).toBeTruthy();
+
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents).toBe('none');
+      act(() => {
+        rootScreen.props.onStartShouldSetResponderCapture();
+      });
+      expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents).toBe('auto');
 
       // Rotating to Landscape in expanded Lyrics maintains Full Lyrics (no split player card)
       act(() => {
@@ -594,13 +604,56 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
       expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'})).toBeTruthy();
 
-      // Collapsing in Landscape moves to Default Landscape split view with NO leaked Full-Lyrics top bar
+      // Collapsing in Landscape immediately reveals the Expand control box on Default Landscape split view
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-lyrics-overlay'})).toHaveLength(0);
-      expect(homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents).toBe('auto');
       expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-player-card'}).props.style).borderRightWidth).toBe(1);
+
+      // Switching songs maintains & restores album art colors across transient updates and track switches
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          title: 'Song A',
+          artworkUri: 'https://cdn.example.com/a.jpg',
+          artworkPrimaryColor: '#C83246',
+          artworkSecondaryColor: '#244A72',
+          artworkAccentColor: '#8B3E60',
+        });
+      });
+      // Transient playback/metadata update on same track without colors preserves extracted colors
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 12000,
+          artworkPrimaryColor: null,
+          artworkSecondaryColor: null,
+        });
+      });
+      expect(useMusicStore.getState().session?.artworkPrimaryColor).toBe('#C83246');
+      // Switch to Song B without colors -> resolves when async colors arrive, then back to Song A -> restored immediately
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          title: 'Song B',
+          artworkUri: 'https://cdn.example.com/b.jpg',
+          artworkPrimaryColor: null,
+          artworkSecondaryColor: null,
+        });
+      });
+      expect(useMusicStore.getState().session?.artworkPrimaryColor).toBeNull();
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          title: 'Song A',
+          artworkUri: 'https://cdn.example.com/a.jpg',
+          artworkPrimaryColor: null,
+          artworkSecondaryColor: null,
+        });
+      });
+      expect(useMusicStore.getState().session?.artworkPrimaryColor).toBe('#C83246');
 
       // Opening Song Details in Landscape and rotating to Portrait maintains Details, then collapsing returns to Portrait Default
       act(() => {
