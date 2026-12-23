@@ -45,6 +45,62 @@ export const BackArrowIcon: React.FC<IconProps> = ({size = 20, color = '#FFFFFF'
   );
 };
 
+export const ArrowUpIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 19V5M6 11L12 5L18 11"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
+export const ArrowDownIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 5V19M6 13L12 19L18 13"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
+export const ArrowLeftIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M19 12H5M11 6L5 12L11 18"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
+export const ArrowRightIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M5 12H19M13 6L19 12L13 18"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
 export const SearchIcon: React.FC<IconProps> = ({size = 19, color = '#FFFFFF'}) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

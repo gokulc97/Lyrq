@@ -26,14 +26,16 @@ import {PREVIEW_ID, useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  ExpandIcon,
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
   FontIcon,
   HamburgerMenuIcon,
   InfoIcon,
   LyricsStyleIcon,
   NextTrackIcon,
+  PaletteIcon,
   PauseBarsIcon,
   PlayTriangleIcon,
   PreviousTrackIcon,
@@ -121,7 +123,7 @@ const FadeControlsOverlay: React.FC<{
 };
 
 // The clock is the only part of the player subscribed to interpolated time.
-const Timeline = React.memo(({color, ink}: {color: string; ink: string}) => {
+const Timeline = React.memo(({color, ink, shiftLeft = 0}: {color: string; ink: string; shiftLeft?: number}) => {
   const position = useMusicStore(s => s.interpolatedPositionMs);
   const duration = useMusicStore(s => s.session?.durationMs ?? 0);
   const canSeek = useMusicStore(s => s.session?.canSeek);
@@ -147,7 +149,7 @@ const Timeline = React.memo(({color, ink}: {color: string; ink: string}) => {
       onPress={e =>
         trackWidth.current && seek((e.nativeEvent.locationX * duration) / trackWidth.current)
       }
-      style={styles.timeline}>
+      style={[styles.timeline, shiftLeft !== 0 ? {marginLeft: shiftLeft} : null]}>
       <View pointerEvents="none" style={{height: 3, backgroundColor: hexWithAlpha(ink, 0.22)}}>
         <View style={{width: `${fraction * 100}%`, backgroundColor: color, height: 3}} />
       </View>
@@ -441,11 +443,14 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const openSearch = () => navigation.navigate('LyricsSearch');
 
-  const compactTransport = isLandscape && playerWidth < 330;
-  const toolBoxSize = compactTransport ? 29 : 34;
+  const compactTransport = isLandscape && playerWidth < 340;
+  const toolBoxSize = compactTransport ? 28 : 34;
   const toolGap = compactTransport ? 4 : 6;
-  const transportActionWidth = compactTransport ? 32 : 40;
+  const transportActionWidth = compactTransport ? 30 : 40;
   const transportPlaySize = compactTransport ? 44 : 50;
+  const transportCenterGap = compactTransport ? 12 : 18;
+  // In landscape, align logo, artwork hero, progress bar, and bottom buttons onto one left vertical line.
+  const landscapeLeftAlignShift = isLandscape ? 16 - edges.left : 0;
 
   const button = (
     label: string,
@@ -559,8 +564,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
           squareIconBoxStyle(bgStudioOpen, boxPx),
           {opacity: pressed ? 0.65 : 1},
         ]}>
-        <FontIcon
-          size={Math.round(boxPx * 0.52)}
+        <PaletteIcon
+          size={Math.round(boxPx * 0.54)}
           color={bgStudioOpen ? ink : accent}
         />
       </Pressable>
@@ -699,11 +704,14 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 hitSlop={10}
                 onPress={collapseToSplit}
                 style={[
-                  styles.collapsePill,
+                  styles.collapseIconBox,
                   {backgroundColor: controlBackground, borderColor: rule},
                 ]}>
-                <ChevronUpIcon size={18} color={fg} />
-                <Text style={[styles.label, {color: fg}]}>PLAYER</Text>
+                {isLandscape ? (
+                  <ArrowRightIcon size={19} color={fg} />
+                ) : (
+                  <ArrowDownIcon size={19} color={fg} />
+                )}
               </Pressable>
 
               <View style={styles.row}>
@@ -822,7 +830,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   hitSlop={10}
                   onPress={collapseToSplit}
                   style={[styles.expandedIconBtn, {borderColor: rule, backgroundColor: controlBackground}]}>
-                  <ChevronDownIcon size={20} color={fg} />
+                  {isLandscape ? (
+                    <ArrowLeftIcon size={19} color={fg} />
+                  ) : (
+                    <ArrowUpIcon size={19} color={fg} />
+                  )}
                 </Pressable>
 
                 <View style={styles.expandedTrackInfo}>
@@ -914,7 +926,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 },
               ]}>
               <View
-                style={[styles.row, {height: edges.headerHeight, marginLeft: edges.headerMargin}]}>
+                style={[
+                  styles.row,
+                  {
+                    height: edges.headerHeight,
+                    marginLeft: isLandscape ? landscapeLeftAlignShift : edges.headerMargin,
+                  },
+                ]}>
                 <LyrqMark size={19} color={accent} />
                 <Text style={[styles.brand, type]}>LYRQ</Text>
                 <View
@@ -938,7 +956,12 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 )}
               </View>
 
-              <View style={[styles.hero, taller && styles.tallHero]}>
+              <View
+                style={[
+                  styles.hero,
+                  taller && styles.tallHero,
+                  {marginLeft: landscapeLeftAlignShift},
+                ]}>
                 <View style={{width: size, height: size, marginBottom: taller ? 12 : 0}}>
                   <View style={[styles.shadow, {backgroundColor: hexWithAlpha('#000000', 0.55)}]} />
                   {session?.artworkUri && !artLoadFailed ? (
@@ -989,9 +1012,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   )}
                 </View>
               </View>
-              {session && <Timeline color={accent} ink={fg} />}
+              {session && <Timeline color={accent} ink={fg} shiftLeft={landscapeLeftAlignShift} />}
               {idle ? (
-                <View style={[styles.idleActions, {marginLeft: edges.controlsMargin}]}>
+                <View
+                  style={[
+                    styles.idleActions,
+                    {marginLeft: isLandscape ? landscapeLeftAlignShift : edges.controlsMargin},
+                  ]}>
                   <Pressable onPress={startPreview} style={[styles.cta, {backgroundColor: accent}]}>
                     <PlayTriangleIcon size={13} color={ink} />
                     <Text style={[styles.label, {color: ink}]}>PREVIEW</Text>
@@ -1012,9 +1039,12 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 <View
                   testID="home-player-controls-overlay"
                   pointerEvents="auto"
-                  style={[styles.transport, {marginLeft: edges.controlsMargin}]}>
+                  style={[
+                    styles.transport,
+                    {marginLeft: isLandscape ? landscapeLeftAlignShift : edges.controlsMargin},
+                  ]}>
                   {renderLeftBoxes()}
-                  <View style={styles.transportCenter}>
+                  <View style={[styles.transportCenter, {gap: transportCenterGap}]}>
                     {button(
                       'Previous track',
                       () => sendAction('previous'),
@@ -1113,7 +1143,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                         opacity: pressed ? 0.65 : 1,
                       },
                     ]}>
-                    <ExpandIcon size={18} color={fg} />
+                    {isLandscape ? (
+                      <ArrowRightIcon size={18} color={fg} />
+                    ) : (
+                      <ArrowUpIcon size={18} color={fg} />
+                    )}
                   </Pressable>
                 </View>
               </FadeControlsOverlay>
@@ -1371,14 +1405,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: 10,
   },
-  collapsePill: {
-    flexDirection: 'row',
+  collapseIconBox: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
   },
   expandedLandscapeBody: {
     flex: 1,
