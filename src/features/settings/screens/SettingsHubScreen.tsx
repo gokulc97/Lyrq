@@ -1,17 +1,27 @@
 import React from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ScrollView, StyleSheet, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {
-  BackArrowIcon,
+  DiagnosticsIcon,
   FontIcon,
+  MusicNoteIcon,
   PaletteIcon,
+  WaveformIcon,
 } from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
-import {getAllFontOptions, normalizeLyricsFontFamily} from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {spacing} from '@/core/theme/tokens';
+import {
+  getAllFontOptions,
+  normalizeLyricsFontFamily,
+} from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {
+  BoxyNavRow,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SettingsHub'>;
 
@@ -25,8 +35,9 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
 
   const fontOpts = getAllFontOptions(customFonts);
   const activeFontLabel =
-    fontOpts.find(f => f.id === normalizeLyricsFontFamily(appFont.fontFamily, customFonts))?.shortLabel ??
-    'Poppins';
+    fontOpts.find(
+      f => f.id === normalizeLyricsFontFamily(appFont.fontFamily, customFonts),
+    )?.shortLabel ?? 'Poppins';
 
   const activeSurfacesCount = [
     surfaces.widget.enabled,
@@ -47,115 +58,76 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <View style={styles.topBar}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <BackArrowIcon size={20} color={theme.textPrimary} />
-          <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Back</Text>
-        </Pressable>
-      </View>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Settings"
+        backLabel="Back"
+        onBack={() => navigation.goBack()}
+      />
 
-      <Text
-        style={[
-          styles.heading,
-          {color: theme.textPrimary, fontFamily: theme.appFontFamily},
-        ]}>
-        Settings
-      </Text>
+      <BoxySectionHeader theme={theme} label="Personalization" />
 
-      <Text style={[styles.sectionLabel, {color: theme.textMuted}]}>PERSONALIZATION</Text>
-
-      {/* 1. Font */}
-      <Pressable
+      <BoxyNavRow
         testID="settings-cat-font"
+        theme={theme}
+        icon={<FontIcon size={20} color={theme.accent} />}
+        title="Font"
+        subtitle={`${activeFontLabel} · ${Math.round(appFont.fontSizeScale * 100)}% · Import a font`}
         onPress={() => navigation.navigate('FontSettings')}
-        style={[styles.catCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={[styles.iconBox, {backgroundColor: theme.surfaceElevated}]}>
-          <FontIcon size={20} color={theme.accent} />
-        </View>
-        <View style={styles.catText}>
-          <Text style={[styles.catTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            Font
-          </Text>
-          <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            {activeFontLabel} · {Math.round(appFont.fontSizeScale * 100)}% · Import a font
-          </Text>
-        </View>
-        <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
-      </Pressable>
+      />
 
-      {/* 2. Color */}
-      <Pressable
+      <BoxyNavRow
         testID="settings-cat-color"
+        theme={theme}
+        icon={<PaletteIcon size={20} color={theme.accent} />}
+        title="Color"
+        subtitle={`${theme.pairName}${theme.swapped ? ' (Swapped)' : ''} · Edit palette`}
+        rightSlot={
+          <View
+            style={[
+              styles.colorSwatchSquare,
+              {
+                backgroundColor: theme.accent,
+                borderColor: theme.cardBorder,
+              },
+            ]}
+          />
+        }
         onPress={() => navigation.navigate('ColorSettings')}
-        style={[styles.catCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={[styles.iconBox, {backgroundColor: theme.surfaceElevated}]}>
-          <PaletteIcon size={20} color={theme.accent} />
-        </View>
-        <View style={styles.catText}>
-          <Text style={[styles.catTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            Color
-          </Text>
-          <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            {theme.pairName} {theme.swapped ? '(Swapped)' : ''} · Edit palette
-          </Text>
-        </View>
-        <View style={styles.pairDots}>
-          <View style={[styles.dot, {backgroundColor: theme.primaryColor, borderColor: theme.cardBorder}]} />
-          <View style={[styles.dot, {backgroundColor: theme.secondaryColor, borderColor: theme.cardBorder}]} />
-        </View>
-      </Pressable>
+      />
 
-      {/* 3. Lyrics */}
-      <Text style={[styles.sectionLabel, {color: theme.textMuted}]}>LYRICS & PLAYBACK</Text>
+      <BoxySectionHeader theme={theme} label="Lyrics & Playback" withDivider />
 
-      <Pressable
+      <BoxyNavRow
         testID="settings-cat-lyrics"
+        theme={theme}
+        icon={<MusicNoteIcon size={20} color={theme.accent} />}
+        title="Lyrics"
+        subtitle={`${activeSurfacesCount} displays on · ${
+          preferredSyncMode === 'auto_best'
+            ? 'best available timing'
+            : `${preferredSyncMode} sync`
+        }`}
         onPress={() => navigation.navigate('LyricsSettings')}
-        style={[styles.catCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={[styles.iconBox, {backgroundColor: theme.surfaceElevated}]}>
-          <Text style={{color: theme.accent, fontSize: 18, fontWeight: '900'}}>♪</Text>
-        </View>
-        <View style={styles.catText}>
-          <Text style={[styles.catTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            Lyrics
-          </Text>
-          <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            {activeSurfacesCount} displays on · {preferredSyncMode === 'auto_best' ? 'Best available timing' : preferredSyncMode + ' sync'}
-          </Text>
-        </View>
-        <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
-      </Pressable>
+      />
 
-      {/* 4. System */}
-      <Text style={[styles.sectionLabel, {color: theme.textMuted}]}>SYSTEM</Text>
+      <BoxySectionHeader theme={theme} label="System" withDivider />
 
-      <Pressable
+      <BoxyNavRow
+        theme={theme}
+        icon={<WaveformIcon size={20} color={theme.accent} />}
+        title="Music access"
+        subtitle="Playback detection and background access"
         onPress={() => navigation.navigate('PermissionSetup')}
-        style={[styles.catCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={styles.catText}>
-          <Text style={[styles.catTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            Music access
-          </Text>
-          <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            Playback detection and background access
-          </Text>
-        </View>
-        <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
-      </Pressable>
+      />
 
-      <Pressable
+      <BoxyNavRow
+        theme={theme}
+        icon={<DiagnosticsIcon size={20} color={theme.accent} />}
+        title="Diagnostics & Cache"
+        subtitle="Player, output device and storage"
         onPress={() => navigation.navigate('AboutDiagnostics')}
-        style={[styles.catCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={styles.catText}>
-          <Text style={[styles.catTitle, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            Diagnostics & Cache
-          </Text>
-          <Text style={[styles.catSub, {color: theme.textSecondary}]}>
-            Player, output device and storage
-          </Text>
-        </View>
-        <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
-      </Pressable>
+      />
     </ScrollView>
   );
 };
@@ -163,28 +135,10 @@ export const SettingsHubScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 12},
-  topBar: {flexDirection: 'row', alignItems: 'center'},
-  backBtn: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  heading: {fontSize: 28, fontWeight: '900', marginBottom: 4},
-  sectionLabel: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
-  catCard: {
-    borderBottomWidth: 1,
-    borderRadius: radii.sm,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  colorSwatchSquare: {
+    width: 24,
+    height: 24,
+    borderRadius: 0,
+    borderWidth: 1,
   },
-  iconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  catText: {flex: 1, gap: 2},
-  catTitle: {fontSize: 16, fontWeight: '800'},
-  catSub: {fontSize: 12},
-  pairDots: {flexDirection: 'row', gap: 4},
-  dot: {width: 16, height: 16, borderRadius: 8, borderWidth: 1},
 });

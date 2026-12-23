@@ -316,3 +316,87 @@ export const PlaylistIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}
     </Svg>
   );
 };
+
+export const ChevronRightIcon: React.FC<IconProps> = ({size = 14, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 6L15 12L9 18"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+    </Svg>
+  );
+};
+
+export const MusicNoteIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 18V5L20 3V16"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx={6.5} cy={18} r={2.5} stroke={color} strokeWidth={1.9} />
+      <Circle cx={17.5} cy={16} r={2.5} stroke={color} strokeWidth={1.9} />
+    </Svg>
+  );
+};
+
+export const WaveformIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 10V14M8 7V17M12 4V20M16 7V17M20 10V14"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="square"
+      />
+    </Svg>
+  );
+};
+
+export const DiagnosticsIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 14L6.5 6H17.5L20 14V19H4V14Z"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinejoin="round"
+      />
+      <Path d="M4 14H20" stroke={color} strokeWidth={1.9} />
+    </Svg>
+  );
+};
+
+export const SyncIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4 7H14M18 7H20M4 12H8M12 12H20M4 17H15M19 17H20"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="square"
+      />
+      <Rect x={14} y={5} width={4} height={4} stroke={color} strokeWidth={1.8} />
+      <Rect x={8} y={10} width={4} height={4} stroke={color} strokeWidth={1.8} />
+      <Rect x={15} y={15} width={4} height={4} stroke={color} strokeWidth={1.8} />
+    </Svg>
+  );
+};
+
+export const SourcesIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={4} y={4} width={7} height={7} stroke={color} strokeWidth={1.9} />
+      <Rect x={13} y={4} width={7} height={7} stroke={color} strokeWidth={1.9} />
+      <Rect x={4} y={13} width={7} height={7} stroke={color} strokeWidth={1.9} />
+      <Rect x={13} y={13} width={7} height={7} stroke={color} strokeWidth={1.9} />
+    </Svg>
+  );
+};

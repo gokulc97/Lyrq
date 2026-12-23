@@ -5,7 +5,12 @@ import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
+import {
+  BOXY_MONO_FONT,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+} from '@/features/settings/components/BoxySettingsPrimitives';
 import {LocalLyricsIndexItem} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
 import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
@@ -175,28 +180,39 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <View style={styles.headerRow}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={{color: theme.textSecondary, fontWeight: '700'}}>← Back</Text>
-        </Pressable>
-        <View style={styles.topActions}>
-          <Pressable onPress={handleImport}>
-            <Text style={{color: theme.accent, fontWeight: '700'}}>Import JSON</Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('CreateLyrics')}>
-            <Text style={{color: theme.accent, fontWeight: '700'}}>+ Create</Text>
-          </Pressable>
-        </View>
-      </View>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Offline Library"
+        backLabel="Back"
+        onBack={() => navigation.goBack()}
+        subtitle="Downloaded, created & exported canonical files"
+        rightSlot={
+          <View style={styles.topActions}>
+            <Pressable
+              onPress={handleImport}
+              style={[styles.headerActionBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
+              <Text style={[styles.headerActionText, {color: theme.accent}]}>IMPORT JSON</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => navigation.navigate('CreateLyrics')}
+              style={[styles.headerActionBtn, {borderColor: theme.accent, backgroundColor: theme.surface}]}>
+              <Text style={[styles.headerActionText, {color: theme.accent}]}>+ CREATE</Text>
+            </Pressable>
+          </View>
+        }
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary}]}>Offline Lyrics Library</Text>
+      <BoxySectionHeader theme={theme} label="FILTER & SEARCH" />
 
       <TextInput
         value={search}
         onChangeText={setSearch}
         placeholder="Search by title, artist, album, or provider"
         placeholderTextColor={theme.textMuted}
-        style={[styles.input, {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder}]}
+        style={[
+          styles.input,
+          {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder},
+        ]}
       />
 
       <View style={styles.filterRow}>
@@ -208,10 +224,19 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
               onPress={() => setCategory(cat)}
               style={[
                 styles.chip,
-                {backgroundColor: active ? theme.accent : theme.surface, borderColor: theme.cardBorder},
+                {
+                  backgroundColor: active ? theme.accent : theme.surface,
+                  borderColor: active ? theme.accent : theme.cardBorder,
+                },
               ]}>
-              <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '700'}}>
-                {cat}
+              <Text
+                style={{
+                  color: active ? theme.onAccent : theme.textPrimary,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontSize: 11,
+                  fontWeight: '800',
+                }}>
+                {cat.toUpperCase()}
               </Text>
             </Pressable>
           );
@@ -219,8 +244,15 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
       </View>
 
       <View style={styles.filterRow}>
-        <Text style={{color: theme.textMuted, fontSize: 12, fontWeight: '700', alignSelf: 'center'}}>
-          Sort:
+        <Text
+          style={{
+            color: theme.textMuted,
+            fontFamily: BOXY_MONO_FONT,
+            fontSize: 11,
+            fontWeight: '800',
+            alignSelf: 'center',
+          }}>
+          SORT:
         </Text>
         {(['date', 'title', 'artist'] as SortBy[]).map(s => {
           const active = sortBy === s;
@@ -230,15 +262,26 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
               onPress={() => setSortBy(s)}
               style={[
                 styles.chip,
-                {backgroundColor: active ? theme.surfaceElevated : theme.surface, borderColor: active ? theme.accent : theme.cardBorder},
+                {
+                  backgroundColor: active ? theme.surfaceElevated : theme.surface,
+                  borderColor: active ? theme.accent : theme.cardBorder,
+                },
               ]}>
-              <Text style={{color: active ? theme.accent : theme.textSecondary, fontSize: 11, fontWeight: '700'}}>
+              <Text
+                style={{
+                  color: active ? theme.accent : theme.textSecondary,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontSize: 11,
+                  fontWeight: '800',
+                }}>
                 {s.toUpperCase()}
               </Text>
             </Pressable>
           );
         })}
       </View>
+
+      <BoxySectionHeader theme={theme} label="SAVED DOCUMENTS" withDivider />
 
       {renameTarget && (
         <View style={[styles.card, {backgroundColor: theme.surfaceElevated, borderColor: theme.accent}]}>
@@ -248,14 +291,23 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
             onChangeText={setRenameText}
             placeholder="New filename"
             placeholderTextColor={theme.textMuted}
-            style={[styles.input, {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder}]}
+            style={[
+              styles.input,
+              {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder},
+            ]}
           />
           <View style={styles.filterRow}>
             <Pressable onPress={() => setRenameTarget(null)} style={[styles.chip, {borderColor: theme.cardBorder}]}>
-              <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Cancel</Text>
+              <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontWeight: '700', fontSize: 11}}>
+                CANCEL
+              </Text>
             </Pressable>
-            <Pressable onPress={confirmRename} style={[styles.chip, {backgroundColor: theme.accent, borderColor: theme.accent}]}>
-              <Text style={{color: '#FFFFFF', fontWeight: '800'}}>Save Name</Text>
+            <Pressable
+              onPress={confirmRename}
+              style={[styles.chip, {backgroundColor: theme.accent, borderColor: theme.accent}]}>
+              <Text style={{color: theme.onAccent, fontFamily: BOXY_MONO_FONT, fontWeight: '800', fontSize: 11}}>
+                SAVE NAME
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -263,7 +315,7 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
 
       {filtered.length === 0 ? (
         <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-          <Text style={{color: theme.textSecondary, textAlign: 'center'}}>
+          <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12, textAlign: 'center'}}>
             No local lyrics yet. Download from Lyrics Search, import a Canonical JSON, or tap + Create.
           </Text>
         </View>
@@ -273,34 +325,44 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
             key={item.filePath}
             style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.cardTop}>
-              <View style={{flex: 1}}>
+              <View style={{flex: 1, gap: 2}}>
                 <Text style={[styles.title, {color: theme.textPrimary}]} numberOfLines={1}>
                   {item.title}
                 </Text>
-                <Text style={{color: theme.textSecondary, fontSize: 13}} numberOfLines={1}>
+                <Text style={[styles.monoSub, {color: theme.textSecondary}]} numberOfLines={1}>
                   {item.artist} {item.album ? `· ${item.album}` : ''}
                 </Text>
               </View>
-              <Text style={{color: theme.textMuted, fontSize: 11, fontWeight: '700'}}>
-                {item.category.toUpperCase()}
-              </Text>
+              <View style={[styles.categoryTag, {borderColor: theme.cardBorder}]}>
+                <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800'}}>
+                  {item.category.toUpperCase()}
+                </Text>
+              </View>
             </View>
 
             <View style={styles.badgeRow}>
               <Text style={[styles.statusBadge, {color: theme.accent}]}>
                 {item.syncStatus.replace(/_/g, ' ').toUpperCase()}
               </Text>
-              <Text style={{color: item.hasVerifiedTiming ? theme.success : theme.warning, fontSize: 11, fontWeight: '700'}}>
+              <Text
+                style={{
+                  color: item.hasVerifiedTiming ? theme.success : theme.warning,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontSize: 11,
+                  fontWeight: '700',
+                }}>
                 {item.hasVerifiedTiming ? 'Verified / Provider' : item.hasEstimatedTiming ? 'Estimated Timing' : 'Untimed'}
               </Text>
-              <Text style={{color: theme.textMuted, fontSize: 11}}>· {item.provider}</Text>
+              <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 11}}>
+                · {item.provider}
+              </Text>
             </View>
 
             <View style={styles.actionsRow}>
               <Pressable
                 onPress={() => navigation.navigate('LyricsSyncEditor', {filePath: item.filePath})}
                 style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-                <Text style={{color: '#FFFFFF', fontSize: 12, fontWeight: '800'}}>Open Editor</Text>
+                <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>Open Editor</Text>
               </Pressable>
               <Pressable
                 onPress={() => handleApplyToDashboard(item)}
@@ -356,17 +418,26 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, paddingTop: 42, gap: 12, paddingBottom: 40},
-  headerRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  topActions: {flexDirection: 'row', gap: 16},
-  heading: {fontSize: 24, fontWeight: '900'},
-  input: {borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14},
+  topActions: {flexDirection: 'row', gap: 8},
+  headerActionBtn: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 9, paddingVertical: 6},
+  headerActionText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800', letterSpacing: 0.9},
+  input: {
+    borderWidth: 1,
+    borderRadius: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 14,
+    fontFamily: BOXY_MONO_FONT,
+  },
   filterRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
-  chip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 6},
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 8},
-  cardTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+  chip: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 12, paddingVertical: 6},
+  card: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 8},
+  cardTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8},
   title: {fontSize: 16, fontWeight: '800'},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 12},
+  categoryTag: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 7, paddingVertical: 2},
   badgeRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center'},
-  statusBadge: {fontSize: 11, fontWeight: '800'},
+  statusBadge: {fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'},
   actionsRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4},
-  actionBtn: {paddingHorizontal: 11, paddingVertical: 6, borderRadius: radii.pill},
+  actionBtn: {paddingHorizontal: 11, paddingVertical: 6, borderRadius: 0},
 });

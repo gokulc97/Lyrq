@@ -4,10 +4,10 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {LyricsSurfaceType, RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
-import {BackArrowIcon} from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
 import {
   BaseSurfaceConfig,
   LyricsPresentationStyle,
@@ -21,6 +21,14 @@ import {
 } from '@/features/lyrics/synchronization/lyricsFontResolver';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {permissionService} from '@/services/permissions/permissionService';
+import {
+  BOXY_MONO_FONT,
+  BoxyCard,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+  BoxyStepperButtons,
+  boxySwitchProps,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SurfaceCustomization'>;
 
@@ -120,19 +128,28 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-        <BackArrowIcon size={20} color={theme.textPrimary} />
-        <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Lyrics Settings</Text>
-      </Pressable>
+      <BoxyScreenHeader
+        theme={theme}
+        title={SURFACE_TITLES[surface]}
+        backLabel="Lyrics"
+        onBack={() => navigation.goBack()}
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        {SURFACE_TITLES[surface]}
-      </Text>
-
-      {/* Live Preview */}
-      <View style={[styles.previewBox, {backgroundColor: previewBg, borderColor: theme.cardBorder}]}>
-        <Text style={{color: previewText, opacity: 0.65, fontSize: 10, fontWeight: '800'}}>
-          LIVE PREVIEW · {current.backgroundMode.replace('_', ' ').toUpperCase()} · {activeLyricsFontLabel}
+      <View
+        style={[
+          styles.previewBox,
+          {backgroundColor: previewBg, borderColor: theme.accent},
+        ]}>
+        <Text
+          style={{
+            color: previewText,
+            opacity: 0.72,
+            fontFamily: BOXY_MONO_FONT,
+            fontSize: 10,
+            fontWeight: '800',
+            letterSpacing: 1.2,
+          }}>
+          LIVE PREVIEW · {current.backgroundMode.replace('_', ' ').toUpperCase()} · {activeLyricsFontLabel.toUpperCase()}
         </Text>
         <Text
           style={{
@@ -155,28 +172,36 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
         </Text>
       </View>
 
-      {/* Enable & Audio Playback Rule */}
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxyCard theme={theme}>
         <View style={styles.rowBetween}>
-          <Text style={{color: theme.textPrimary, fontWeight: '800'}}>Enable {SURFACE_TITLES[surface]}</Text>
-          <Switch value={current.enabled} onValueChange={enabled => updateCurrent({enabled})} />
+          <Text style={[styles.rowTitleBold, {color: theme.textPrimary}]}>
+            Enable {SURFACE_TITLES[surface]}
+          </Text>
+          <Switch
+            value={current.enabled}
+            onValueChange={enabled => updateCurrent({enabled})}
+            {...boxySwitchProps(theme, current.enabled)}
+          />
         </View>
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
         <View style={styles.rowBetween}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Only When Audio Is Playing</Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+              Only When Audio Is Playing
+            </Text>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
               Automatically hides lyrics when music pauses or stops
             </Text>
           </View>
           <Switch
             value={current.onlyWhilePlaying}
             onValueChange={onlyWhilePlaying => updateCurrent({onlyWhilePlaying})}
+            {...boxySwitchProps(theme, current.onlyWhilePlaying)}
           />
         </View>
-      </View>
+      </BoxyCard>
 
-      {/* Background Style */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>BACKGROUND STYLE</Text>
+      <BoxySectionHeader theme={theme} label="Background Style" withDivider />
       <View style={styles.bgList}>
         {BG_MODES.map(mode => {
           const active = current.backgroundMode === mode.id;
@@ -188,83 +213,102 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
               style={[
                 styles.bgOption,
                 {
-                  backgroundColor: active ? theme.surfaceElevated : theme.surface,
+                  backgroundColor: active
+                    ? hexWithAlpha(theme.accent, 0.08)
+                    : theme.surface,
                   borderColor: active ? theme.accent : theme.cardBorder,
+                  borderWidth: active ? 1.5 : 1,
                 },
               ]}>
-              <Text style={{color: active ? theme.accent : theme.textPrimary, fontWeight: '800', fontSize: 14}}>
+              <Text
+                style={{
+                  color: active ? theme.accent : theme.textPrimary,
+                  fontWeight: '800',
+                  fontSize: 14,
+                }}>
                 {mode.label}
               </Text>
-              <Text style={{color: theme.textSecondary, fontSize: 11}}>{mode.desc}</Text>
+              <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+                {mode.desc}
+              </Text>
             </Pressable>
           );
         })}
       </View>
 
-      {/* Typography & Opacity */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>TEXT SIZE & OPACITY</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="Text Size & Opacity" withDivider />
+      <BoxyCard theme={theme}>
         <View style={styles.rowBetween}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Font Size: {current.fontSize}px
-          </Text>
-          <View style={styles.stepRow}>
-            <Pressable
-              onPress={() => updateCurrent({fontSize: Math.max(12, current.fontSize - 1)})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => updateCurrent({fontSize: Math.min(36, current.fontSize + 1)})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
+          <View>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>Font Size</Text>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              {current.fontSize}px
+            </Text>
           </View>
+          <BoxyStepperButtons
+            theme={theme}
+            onDecrement={() =>
+              updateCurrent({fontSize: Math.max(12, current.fontSize - 1)})
+            }
+            onIncrement={() =>
+              updateCurrent({fontSize: Math.min(36, current.fontSize + 1)})
+            }
+          />
         </View>
 
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
         <View style={styles.rowBetween}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Background Opacity: {Math.round(current.backgroundOpacity * 100)}%
-          </Text>
-          <View style={styles.stepRow}>
-            <Pressable
-              onPress={() =>
-                updateCurrent({
-                  backgroundOpacity: Math.max(0.2, Number((current.backgroundOpacity - 0.1).toFixed(2))),
-                })
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() =>
-                updateCurrent({
-                  backgroundOpacity: Math.min(1, Number((current.backgroundOpacity + 0.1).toFixed(2))),
-                })
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
+          <View>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+              Background Opacity
+            </Text>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              {Math.round(current.backgroundOpacity * 100)}%
+            </Text>
           </View>
+          <BoxyStepperButtons
+            theme={theme}
+            onDecrement={() =>
+              updateCurrent({
+                backgroundOpacity: Math.max(
+                  0.2,
+                  Number((current.backgroundOpacity - 0.1).toFixed(2)),
+                ),
+              })
+            }
+            onIncrement={() =>
+              updateCurrent({
+                backgroundOpacity: Math.min(
+                  1,
+                  Number((current.backgroundOpacity + 0.1).toFixed(2)),
+                ),
+              })
+            }
+          />
         </View>
+
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
 
         <Pressable onPress={() => navigation.navigate('LyricsAnimationStudio')}>
-          <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
-            Lyrics Font: {activeLyricsFontLabel} (Change in Animation Studio →)
+          <Text
+            style={{
+              color: theme.accent,
+              fontFamily: BOXY_MONO_FONT,
+              fontSize: 11.5,
+              fontWeight: '800',
+            }}>
+            LYRICS FONT: {activeLyricsFontLabel.toUpperCase()} (EDIT IN ANIMATION STUDIO →)
           </Text>
         </Pressable>
-      </View>
+      </BoxyCard>
 
-      {/* Surface-Specific Controls */}
       {surface === 'lockscreen' ? (
         <>
-          <Text style={[styles.section, {color: theme.textMuted}]}>LOCKSCREEN STYLE & BEHAVIOR</Text>
-          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-            <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
-              LOCK SCREEN STYLE
-            </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 12}}>
-              Set a separate look here. Choosing a style in the player will update all displays again.
+          <BoxySectionHeader theme={theme} label="Lockscreen Style & Behavior" withDivider />
+          <BoxyCard theme={theme}>
+            <Text style={[styles.fieldTag, {color: theme.textSecondary}]}>
+              LYRICS SHOW STYLE
             </Text>
             <View style={styles.chipWrap}>
               {LOCKSCREEN_STYLES.map(st => {
@@ -280,7 +324,13 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
                         borderColor: active ? theme.accent : theme.cardBorder,
                       },
                     ]}>
-                    <Text style={{color: active ? theme.onAccent : theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+                    <Text
+                      style={{
+                        color: active ? theme.onAccent : theme.textPrimary,
+                        fontFamily: BOXY_MONO_FONT,
+                        fontSize: 11.5,
+                        fontWeight: '800',
+                      }}>
                       {st.label}
                     </Text>
                   </Pressable>
@@ -288,7 +338,9 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
               })}
             </View>
 
-            <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
+            <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
+            <Text style={[styles.fieldTag, {color: theme.textSecondary}]}>
               LOCKSCREEN SYNC MODE
             </Text>
             <View style={styles.chipWrap}>
@@ -305,7 +357,13 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
                         borderColor: active ? theme.accent : theme.cardBorder,
                       },
                     ]}>
-                    <Text style={{color: active ? theme.onAccent : theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+                    <Text
+                      style={{
+                        color: active ? theme.onAccent : theme.textPrimary,
+                        fontFamily: BOXY_MONO_FONT,
+                        fontSize: 11.5,
+                        fontWeight: '800',
+                      }}>
                       {lvl.label}
                     </Text>
                   </Pressable>
@@ -313,45 +371,59 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
               })}
             </View>
 
+            <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
             <View style={styles.rowBetween}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Auto-Show When Locked</Text>
+              <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+                Auto-Show When Locked
+              </Text>
               <Switch
                 value={surfaces.lockscreen.autoShowOnLock}
                 onValueChange={autoShowOnLock => updateLockscreenSurface({autoShowOnLock})}
+                {...boxySwitchProps(theme, surfaces.lockscreen.autoShowOnLock)}
               />
             </View>
 
             <View style={styles.rowBetween}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Show Song Title Header</Text>
+              <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+                Show Song Title Header
+              </Text>
               <Switch
                 value={surfaces.lockscreen.showTrackHeader}
                 onValueChange={showTrackHeader => updateLockscreenSurface({showTrackHeader})}
+                {...boxySwitchProps(theme, surfaces.lockscreen.showTrackHeader)}
               />
             </View>
 
             <Pressable
               onPress={() => LyrqNative.openLockscreenLyricsPreview()}
               style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-              <Text style={{color: theme.onAccent, fontWeight: '800'}}>
-                Preview Lockscreen Lyrics Now
+              <Text style={[styles.actionBtnText, {color: theme.onAccent}]}>
+                PREVIEW LOCKSCREEN LYRICS NOW
               </Text>
             </Pressable>
-          </View>
+          </BoxyCard>
         </>
       ) : null}
 
       {surface === 'widget' ? (
         <>
-          <Text style={[styles.section, {color: theme.textMuted}]}>WIDGET OPTIONS</Text>
-          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          <BoxySectionHeader theme={theme} label="Widget Options" withDivider />
+          <BoxyCard theme={theme}>
             <View style={styles.rowBetween}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Show Track Header</Text>
+              <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+                Show Track Header
+              </Text>
               <Switch
                 value={surfaces.widget.showTrackHeader}
                 onValueChange={showTrackHeader => updateWidgetSurface({showTrackHeader})}
+                {...boxySwitchProps(theme, surfaces.widget.showTrackHeader)}
               />
             </View>
-            <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>LINES SHOWN</Text>
+            <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+            <Text style={[styles.fieldTag, {color: theme.textSecondary}]}>
+              LINES SHOWN
+            </Text>
             <View style={styles.chipWrap}>
               {([1, 2, 3] as const).map(cnt => {
                 const active = surfaces.widget.linesCount === cnt;
@@ -366,7 +438,13 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
                         borderColor: active ? theme.accent : theme.cardBorder,
                       },
                     ]}>
-                    <Text style={{color: active ? theme.onAccent : theme.textPrimary, fontWeight: '800'}}>
+                    <Text
+                      style={{
+                        color: active ? theme.onAccent : theme.textPrimary,
+                        fontFamily: BOXY_MONO_FONT,
+                        fontWeight: '800',
+                        fontSize: 12,
+                      }}>
                       {cnt} {cnt === 1 ? 'Line' : 'Lines'}
                     </Text>
                   </Pressable>
@@ -376,55 +454,72 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
             <Pressable
               onPress={() => LyrqNative.refreshWidgets()}
               style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-              <Text style={{color: theme.onAccent, fontWeight: '800'}}>Refresh Home Widgets</Text>
+              <Text style={[styles.actionBtnText, {color: theme.onAccent}]}>
+                REFRESH HOME WIDGETS
+              </Text>
             </Pressable>
-          </View>
+          </BoxyCard>
         </>
       ) : null}
 
       {surface === 'notification' ? (
         <>
-          <Text style={[styles.section, {color: theme.textMuted}]}>NOTIFICATION OPTIONS</Text>
-          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          <BoxySectionHeader theme={theme} label="Notification Options" withDivider />
+          <BoxyCard theme={theme}>
             <View style={styles.rowBetween}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Show Next Lyric Line</Text>
+              <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+                Show Next Lyric Line
+              </Text>
               <Switch
                 value={surfaces.notification.showNextLine}
                 onValueChange={showNextLine => updateNotificationSurface({showNextLine})}
+                {...boxySwitchProps(theme, surfaces.notification.showNextLine)}
               />
             </View>
+            <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
             <View style={styles.rowBetween}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Show Play/Pause Controls</Text>
+              <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+                Show Play/Pause Controls
+              </Text>
               <Switch
                 value={surfaces.notification.showPlaybackControls}
-                onValueChange={showPlaybackControls => updateNotificationSurface({showPlaybackControls})}
+                onValueChange={showPlaybackControls =>
+                  updateNotificationSurface({showPlaybackControls})
+                }
+                {...boxySwitchProps(theme, surfaces.notification.showPlaybackControls)}
               />
             </View>
-          </View>
+          </BoxyCard>
         </>
       ) : null}
 
       {surface === 'floatingOverlay' ? (
         <>
-          <Text style={[styles.section, {color: theme.textMuted}]}>FLOATING PILL OPTIONS</Text>
-          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          <BoxySectionHeader theme={theme} label="Floating Pill Options" withDivider />
+          <BoxyCard theme={theme}>
             {!permissions.overlayPermission ? (
               <Pressable
                 onPress={() => permissionService.openOverlaySettings()}
                 style={[styles.actionBtn, {backgroundColor: theme.warning}]}>
-                <Text style={{color: '#000000', fontWeight: '800'}}>
-                  Grant Display Over Other Apps Permission
+                <Text style={[styles.actionBtnText, {color: '#000000'}]}>
+                  GRANT DISPLAY OVER OTHER APPS PERMISSION
                 </Text>
               </Pressable>
             ) : null}
             <View style={styles.rowBetween}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Compact Pill Layout</Text>
+              <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+                Compact Pill Layout
+              </Text>
               <Switch
                 value={surfaces.floatingOverlay.compactPill}
                 onValueChange={compactPill => updateFloatingOverlaySurface({compactPill})}
+                {...boxySwitchProps(theme, surfaces.floatingOverlay.compactPill)}
               />
             </View>
-            <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>LINES SHOWN</Text>
+            <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+            <Text style={[styles.fieldTag, {color: theme.textSecondary}]}>
+              LINES SHOWN
+            </Text>
             <View style={styles.chipWrap}>
               {([1, 2] as const).map(cnt => {
                 const active = surfaces.floatingOverlay.linesCount === cnt;
@@ -439,14 +534,20 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
                         borderColor: active ? theme.accent : theme.cardBorder,
                       },
                     ]}>
-                    <Text style={{color: active ? theme.onAccent : theme.textPrimary, fontWeight: '800'}}>
+                    <Text
+                      style={{
+                        color: active ? theme.onAccent : theme.textPrimary,
+                        fontFamily: BOXY_MONO_FONT,
+                        fontWeight: '800',
+                        fontSize: 12,
+                      }}>
                       {cnt} {cnt === 1 ? 'Line' : 'Lines'}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
-          </View>
+          </BoxyCard>
         </>
       ) : null}
     </ScrollView>
@@ -456,23 +557,44 @@ export const SurfaceCustomizationScreen: React.FC<Props> = ({navigation, route})
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 12},
-  backBtn: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  heading: {fontSize: 26, fontWeight: '900'},
-  section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
   previewBox: {
+    borderRadius: 0,
     borderWidth: 1,
-    borderRadius: radii.lg,
     padding: spacing.lg,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 12},
-  rowBetween: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  toggleTextCol: {flex: 1, gap: 2},
+  rowTitleBold: {fontWeight: '800', fontSize: 15},
+  rowTitle: {fontWeight: '700', fontSize: 14},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 16},
+  hairline: {height: 1, width: '100%'},
   bgList: {gap: 8},
-  bgOption: {borderWidth: 1, borderRadius: radii.md, padding: 12, gap: 2},
-  stepRow: {flexDirection: 'row', gap: 8},
-  stepBtn: {paddingHorizontal: 13, paddingVertical: 6, borderRadius: 8},
+  bgOption: {borderRadius: 0, padding: 13, gap: 3},
+  fieldTag: {
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
   chipWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
-  chip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 7},
-  actionBtn: {borderRadius: radii.pill, paddingVertical: 12, alignItems: 'center'},
+  chip: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  actionBtn: {borderRadius: 0, paddingVertical: 13, alignItems: 'center'},
+  actionBtnText: {
+    fontFamily: BOXY_MONO_FONT,
+    fontWeight: '800',
+    fontSize: 12,
+    letterSpacing: 1,
+  },
 });

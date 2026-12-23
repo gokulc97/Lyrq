@@ -5,13 +5,21 @@ import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
-import {BackArrowIcon} from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
 import {SyncPreferenceMode} from '@/core/types';
 import {resolveEffectiveDisplayMode} from '@/features/lyrics/engine/lyricsDiscoveryEngine';
 import {lyricsDownloadService} from '@/features/lyrics/services/lyricsDownloadService';
+import {
+  BOXY_MONO_FONT,
+  BoxyCard,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+  BoxyStepperButtons,
+  boxySwitchProps,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsSyncSettings'>;
 
@@ -79,7 +87,10 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
 
   const handleExportCurrentPhonemeJson = async () => {
     if (!document && !canonicalDocument) {
-      Alert.alert('No Active Lyrics', 'Play or load a song first to convert to Phoneme JSON.');
+      Alert.alert(
+        'No Active Lyrics',
+        'Play or load a song first to convert to Phoneme JSON.',
+      );
       return;
     }
     setExporting(true);
@@ -113,68 +124,80 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-        <BackArrowIcon size={20} color={theme.textPrimary} />
-        <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Lyrics Settings</Text>
-      </Pressable>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Lyrics Sync"
+        backLabel="Lyrics"
+        onBack={() => navigation.goBack()}
+        subtitle="Provider priority ranking, timing offset & phoneme enrichment"
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Lyrics Sync Settings
-      </Text>
-
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxyCard theme={theme}>
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '800'}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitleBold, {color: theme.textPrimary}]}>
               Auto-Select Best Sync Across Providers
             </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Analyzes all providers (e.g., if one returns Word sync and another returns Line sync, automatically chooses Word).
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              Analyzes all providers (e.g., chooses Word over Line automatically).
             </Text>
           </View>
           <Switch
             testID="sync-auto-best-switch"
             value={autoSelectBestSync}
             onValueChange={v => updateSettings({autoSelectBestSync: v})}
+            {...boxySwitchProps(theme, autoSelectBestSync)}
           />
         </View>
 
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '800'}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitleBold, {color: theme.textPrimary}]}>
               Auto-Convert to Phoneme Level JSON
             </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Preserves retrieved Line/Word/Syllable timings at 100% confidence and expands down to Phoneme JSON.
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              Preserves Line/Word/Syllable at 100% confidence and expands to Phoneme JSON.
             </Text>
           </View>
           <Switch
             testID="sync-auto-phoneme-switch"
             value={autoConvertToPhoneme}
             onValueChange={v => updateSettings({autoConvertToPhoneme: v})}
+            {...boxySwitchProps(theme, autoConvertToPhoneme)}
           />
         </View>
 
-        <View style={styles.toggleRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Sync Offset: {lyricsSyncOffsetMs >= 0 ? `+${lyricsSyncOffsetMs}` : lyricsSyncOffsetMs}ms
-          </Text>
-          <View style={styles.stepRow}>
-            <Pressable
-              onPress={() => updateSettings({lyricsSyncOffsetMs: lyricsSyncOffsetMs - 150})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-150</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => updateSettings({lyricsSyncOffsetMs: lyricsSyncOffsetMs + 150})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+150</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>DEFAULT SYNC LEVEL</Text>
+        <View style={styles.toggleRow}>
+          <View>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+              Sync Offset
+            </Text>
+            <Text style={[styles.monoSub, {color: theme.accent}]}>
+              {lyricsSyncOffsetMs >= 0
+                ? `+${lyricsSyncOffsetMs}`
+                : lyricsSyncOffsetMs}
+              ms
+            </Text>
+          </View>
+          <BoxyStepperButtons
+            theme={theme}
+            decLabel="-150"
+            incLabel="+150"
+            onDecrement={() =>
+              updateSettings({lyricsSyncOffsetMs: lyricsSyncOffsetMs - 150})
+            }
+            onIncrement={() =>
+              updateSettings({lyricsSyncOffsetMs: lyricsSyncOffsetMs + 150})
+            }
+          />
+        </View>
+      </BoxyCard>
+
+      <BoxySectionHeader theme={theme} label="Default Sync Level" withDivider />
       <View style={styles.modeList}>
         {SYNC_MODE_OPTIONS.map(opt => {
           const active = preferredSyncMode === opt.id;
@@ -186,27 +209,40 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
               style={[
                 styles.modeCard,
                 {
-                  backgroundColor: active ? theme.surfaceElevated : theme.surface,
+                  backgroundColor: active
+                    ? hexWithAlpha(theme.accent, 0.08)
+                    : theme.surface,
                   borderColor: active ? theme.accent : theme.cardBorder,
+                  borderWidth: active ? 1.5 : 1,
                 },
               ]}>
-              <Text style={{color: active ? theme.accent : theme.textPrimary, fontWeight: '800', fontSize: 15}}>
+              <Text
+                style={{
+                  color: active ? theme.accent : theme.textPrimary,
+                  fontWeight: '800',
+                  fontSize: 15,
+                  fontFamily: theme.appFontFamily,
+                }}>
                 {opt.label}
               </Text>
-              <Text style={{color: theme.textSecondary, fontSize: 12}}>{opt.desc}</Text>
+              <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+                {opt.desc}
+              </Text>
             </Pressable>
           );
         })}
       </View>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>ACTIVE TRACK & PHONEME JSON</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 14}}>
+      <BoxySectionHeader theme={theme} label="Active Track & Phoneme JSON" withDivider />
+      <BoxyCard theme={theme}>
+        <Text style={[styles.rowTitleBold, {color: theme.textPrimary}]}>
           {document ? `${document.title} — ${document.artist}` : 'No track loaded'}
         </Text>
-        <Text style={{color: theme.textSecondary, fontSize: 12}}>
+        <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
           {document
-            ? `Provider: ${document.provider.toUpperCase()} · Source Sync: ${(document.originalSyncLevel ?? document.syncLevel).toUpperCase()}`
+            ? `Provider: ${document.provider.toUpperCase()} · Source Sync: ${(
+                document.originalSyncLevel ?? document.syncLevel
+              ).toUpperCase()}`
             : 'Play a song or search lyrics to convert into Phoneme JSON.'}
         </Text>
         <View style={styles.btnRow}>
@@ -221,22 +257,31 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
                   bypassCache: true,
                 })
               }
-              style={[styles.secondaryBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '700', fontSize: 12}}>
-                Re-Analyze Providers
+              style={[
+                styles.secondaryBtn,
+                {
+                  borderColor: theme.cardBorder,
+                  backgroundColor: theme.surfaceElevated,
+                },
+              ]}>
+              <Text style={[styles.btnMono, {color: theme.textPrimary}]}>
+                RE-ANALYZE
               </Text>
             </Pressable>
           ) : null}
           <Pressable
             disabled={exporting}
             onPress={handleExportCurrentPhonemeJson}
-            style={[styles.primaryBtn, {backgroundColor: theme.accent, opacity: exporting ? 0.6 : 1}]}>
-            <Text style={{color: theme.onAccent, fontWeight: '800', fontSize: 12}}>
-              {exporting ? 'Converting…' : 'Convert & Export Phoneme JSON'}
+            style={[
+              styles.primaryBtn,
+              {backgroundColor: theme.accent, opacity: exporting ? 0.6 : 1},
+            ]}>
+            <Text style={[styles.btnMono, {color: theme.onAccent}]}>
+              {exporting ? 'CONVERTING…' : 'CONVERT & EXPORT PHONEME JSON'}
             </Text>
           </Pressable>
         </View>
-      </View>
+      </BoxyCard>
     </ScrollView>
   );
 };
@@ -244,16 +289,37 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 12},
-  backBtn: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  heading: {fontSize: 26, fontWeight: '900'},
-  section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
-  toggleRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  stepRow: {flexDirection: 'row', gap: 8},
-  stepBtn: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8},
+  toggleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  toggleTextCol: {flex: 1, gap: 2},
+  rowTitleBold: {fontWeight: '800', fontSize: 14},
+  rowTitle: {fontWeight: '700', fontSize: 14},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 16},
+  hairline: {height: 1, width: '100%'},
   modeList: {gap: 8},
-  modeCard: {borderWidth: 1, borderRadius: radii.md, padding: 12, gap: 3},
-  btnRow: {flexDirection: 'row', gap: 8, flexWrap: 'wrap'},
-  secondaryBtn: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10},
-  primaryBtn: {flex: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center'},
+  modeCard: {borderRadius: 0, padding: 13, gap: 4},
+  btnRow: {flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4},
+  secondaryBtn: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  primaryBtn: {
+    flex: 1,
+    borderRadius: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  btnMono: {
+    fontFamily: BOXY_MONO_FONT,
+    fontWeight: '800',
+    fontSize: 11,
+    letterSpacing: 0.8,
+  },
 });

@@ -1,11 +1,21 @@
 import React from 'react';
 import {Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
+import {NativeStackScreenProps} from '@react-navigation/native-stack';
+import {RootStackParamList} from '@/app/navigation/types';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
 import {LyricsDisplayMode} from '@/core/types';
+import {
+  BOXY_MONO_FONT,
+  BoxyCard,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+  BoxyStepperButtons,
+  boxySwitchProps,
+} from '@/features/settings/components/BoxySettingsPrimitives';
 import {MusicVisualEffectsLayer} from '@/features/visuals/components/MusicVisualEffectsLayer';
 import {
   normalizeVisualEffectType,
@@ -79,7 +89,9 @@ const COMPLETED_COLOR_SWATCHES: Array<{id: string; label: string; previewColor: 
   {id: '#FF5E7E', label: 'Rose', previewColor: '#FF5E7E'},
 ];
 
-export const LyricsAnimationStudioScreen: React.FC = () => {
+export const LyricsAnimationStudioScreen: React.FC<
+  Partial<NativeStackScreenProps<RootStackParamList, 'LyricsAnimationStudio'>>
+> = ({navigation}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
   const presentation = useSettingsStore(s => s.lyricsPresentation);
@@ -154,11 +166,15 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Lyrics studio
-      </Text>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Lyrics Studio"
+        backLabel="Back"
+        subtitle="Presentation modes · timing colors · visuals"
+        onBack={navigation ? () => navigation.goBack() : undefined}
+      />
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>PRESENTATION</Text>
+      <BoxySectionHeader theme={theme} label="PRESENTATION" />
       <View style={styles.list}>
         {PRESENTATION_MODES.map(m => {
           const active = effectivePresentation === m.id;
@@ -172,31 +188,49 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
                 {
                   backgroundColor: active ? theme.surfaceElevated : theme.surface,
                   borderColor: active ? theme.accent : theme.cardBorder,
+                  borderWidth: active ? 2 : 1,
                 },
               ]}>
-              <Text style={{color: active ? theme.accent : theme.textPrimary, fontWeight: '800', fontSize: 15}}>
-                {m.label}
-              </Text>
-              <Text style={{color: theme.textSecondary, fontSize: 12}}>{m.desc}</Text>
+              <View style={styles.modeTitleRow}>
+                <Text
+                  style={{
+                    color: active ? theme.accent : theme.textPrimary,
+                    fontFamily: theme.appFontFamily,
+                    fontWeight: '800',
+                    fontSize: 15,
+                  }}>
+                  {m.label}
+                </Text>
+                {active ? (
+                  <View style={[styles.activeTag, {borderColor: theme.accent}]}>
+                    <Text style={[styles.activeTagText, {color: theme.accent}]}>ACTIVE</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={[styles.monoSub, {color: theme.textSecondary}]}>{m.desc}</Text>
             </Pressable>
           );
         })}
       </View>
 
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxyCard theme={theme}>
         <View style={styles.modeColorHeader}>
           <View style={styles.modePickerLeft}>
             <Text style={[styles.sectionInline, {color: theme.textMuted}]}>TIMING COLORS</Text>
             <SyncLevelSelector mode={displayMode as LyricsDisplayMode} />
           </View>
-          <Pressable onPress={resetCurrentModeColors}>
-            <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>Reset</Text>
+          <Pressable
+            onPress={resetCurrentModeColors}
+            style={[styles.resetBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated}]}>
+            <Text style={[styles.resetBtnText, {color: theme.accent}]}>RESET</Text>
           </Pressable>
         </View>
 
         <View style={styles.swatchSection}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>{labels.activeHeading}</Text>
-          <Text style={{color: theme.textSecondary, fontSize: 11}}>{labels.activeHint}</Text>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
+            {labels.activeHeading}
+          </Text>
+          <Text style={[styles.monoHint, {color: theme.textSecondary}]}>{labels.activeHint}</Text>
           <View style={styles.row}>
             {ACTIVE_COLOR_SWATCHES.map(c => {
               const selected =
@@ -222,8 +256,10 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
         </View>
 
         <View style={styles.swatchSection}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>{labels.completedHeading}</Text>
-          <Text style={{color: theme.textSecondary, fontSize: 11}}>{labels.completedHint}</Text>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
+            {labels.completedHeading}
+          </Text>
+          <Text style={[styles.monoHint, {color: theme.textSecondary}]}>{labels.completedHint}</Text>
           <View style={styles.row}>
             {COMPLETED_COLOR_SWATCHES.map(item => {
               const selected =
@@ -251,17 +287,25 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
             })}
           </View>
         </View>
-      </View>
+      </BoxyCard>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>{orbit ? 'ORBIT TYPOGRAPHY' : 'LYRICS FONT (LYRICS ONLY)'}</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader
+        theme={theme}
+        label={orbit ? 'ORBIT TYPOGRAPHY' : 'LYRICS FONT (LYRICS ONLY)'}
+        withDivider
+      />
+      <BoxyCard theme={theme}>
         <View style={styles.modeColorHeader}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>{orbit ? 'APP FONT' : 'LYRICS FONT SELECTOR'}</Text>
-          <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
-            {activeFontOption.shortLabel}
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
+            {orbit ? 'APP FONT' : 'LYRICS FONT SELECTOR'}
           </Text>
+          <View style={[styles.activeTag, {borderColor: theme.accent}]}>
+            <Text style={[styles.activeTagText, {color: theme.accent}]}>
+              {activeFontOption.shortLabel}
+            </Text>
+          </View>
         </View>
-        <Text style={{color: theme.textSecondary, fontSize: 11}}>
+        <Text style={[styles.monoHint, {color: theme.textSecondary}]}>
           {orbit ? 'Orbit uses the typeface selected in Font Settings.' :
             'Applies to lyrics in the app, lock screen, widget, notification and floating overlay.'}
         </Text>
@@ -297,21 +341,14 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
         </View>}
 
         <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <Text style={{color: theme.textPrimary, fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700'}}>
             Lyrics Size: {lyricsStyle.fontSize}px
           </Text>
-          <View style={styles.row}>
-            <Pressable
-              onPress={() => updateLyricsStyle({fontSize: Math.max(18, lyricsStyle.fontSize - 2)})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => updateLyricsStyle({fontSize: Math.min(46, lyricsStyle.fontSize + 2)})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
-          </View>
+          <BoxyStepperButtons
+            theme={theme}
+            onDecrement={() => updateLyricsStyle({fontSize: Math.max(18, lyricsStyle.fontSize - 2)})}
+            onIncrement={() => updateLyricsStyle({fontSize: Math.min(46, lyricsStyle.fontSize + 2)})}
+          />
         </View>
 
         <View style={[styles.fontSampleBox, {backgroundColor: '#000000', borderColor: theme.cardBorder}]}>
@@ -332,10 +369,10 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
             Under the moonlight
           </Text>
         </View>
-      </View>
+      </BoxyCard>
 
       {/* Lyrics Background Settings (from Appearance & Visual Effects) */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS BACKGROUND SETTINGS</Text>
+      <BoxySectionHeader theme={theme} label="LYRICS BACKGROUND SETTINGS" withDivider />
       <View
         style={[
           styles.effectPreviewCard,
@@ -463,42 +500,30 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
         </Pressable>
       ) : null}
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>TIMING & DISPLAY</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="TIMING & DISPLAY" withDivider />
+      <BoxyCard theme={theme}>
         <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <Text style={{color: theme.textPrimary, fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700'}}>
             Transition Speed: {lyricsStyle.scrollSpeedMs}ms
           </Text>
-          <View style={styles.row}>
-            <Pressable
-              onPress={() => updateLyricsStyle({scrollSpeedMs: Math.max(120, lyricsStyle.scrollSpeedMs - 60)})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => updateLyricsStyle({scrollSpeedMs: Math.min(800, lyricsStyle.scrollSpeedMs + 60)})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
-          </View>
+          <BoxyStepperButtons
+            theme={theme}
+            onDecrement={() => updateLyricsStyle({scrollSpeedMs: Math.max(120, lyricsStyle.scrollSpeedMs - 60)})}
+            onIncrement={() => updateLyricsStyle({scrollSpeedMs: Math.min(800, lyricsStyle.scrollSpeedMs + 60)})}
+          />
         </View>
 
         <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <Text style={{color: theme.textPrimary, fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700'}}>
             Sync Offset: {syncOffsetMs >= 0 ? `+${syncOffsetMs}` : syncOffsetMs}ms
           </Text>
-          <View style={styles.row}>
-            <Pressable
-              onPress={() => updateSettings({lyricsSyncOffsetMs: syncOffsetMs - 150})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-150</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => updateSettings({lyricsSyncOffsetMs: syncOffsetMs + 150})}
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+150</Text>
-            </Pressable>
-          </View>
+          <BoxyStepperButtons
+            theme={theme}
+            decLabel="-150"
+            incLabel="+150"
+            onDecrement={() => updateSettings({lyricsSyncOffsetMs: syncOffsetMs - 150})}
+            onIncrement={() => updateSettings({lyricsSyncOffsetMs: syncOffsetMs + 150})}
+          />
         </View>
 
         <View style={styles.switchRow}>
@@ -506,6 +531,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           <Switch
             value={lyricsStyle.showTranslation}
             onValueChange={v => updateLyricsStyle({showTranslation: v})}
+            {...boxySwitchProps(theme, lyricsStyle.showTranslation)}
           />
         </View>
 
@@ -514,83 +540,87 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           <Switch
             value={lyricsStyle.showRomanized}
             onValueChange={v => updateLyricsStyle({showRomanized: v})}
+            {...boxySwitchProps(theme, lyricsStyle.showRomanized)}
           />
         </View>
-      </View>
+      </BoxyCard>
     </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {flex: 1},
-  content: {padding: spacing.lg, gap: 14},
-  heading: {fontSize: 24, fontWeight: '900'},
-  section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
-  sectionInline: {fontSize: 11, fontWeight: '800', letterSpacing: 1.1},
+  content: {padding: spacing.lg, gap: 12},
+  sectionInline: {fontSize: 11, fontFamily: BOXY_MONO_FONT, fontWeight: '800', letterSpacing: 1.5},
   list: {gap: 10},
-  modeCard: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 4},
+  modeCard: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 6},
+  modeTitleRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  activeTag: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 7, paddingVertical: 2},
+  activeTagText: {fontFamily: BOXY_MONO_FONT, fontSize: 9, fontWeight: '800', letterSpacing: 1.1},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 16},
+  monoHint: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 15},
   modeColorHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   modePickerLeft: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  resetBtn: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 10, paddingVertical: 5},
+  resetBtnText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800', letterSpacing: 1},
   swatchSection: {gap: 6},
-  swatchLabel: {fontSize: 12, fontWeight: '800', letterSpacing: 0.6},
+  swatchLabel: {fontSize: 13, fontWeight: '800', letterSpacing: 0.4},
   row: {flexDirection: 'row', gap: 10, flexWrap: 'wrap'},
-  swatch: {width: 36, height: 36, borderRadius: 18},
+  swatch: {width: 36, height: 36, borderRadius: 0},
   completedSwatch: {alignItems: 'center', justifyContent: 'center'},
   fontChip: {
     borderWidth: 1,
-    borderRadius: radii.pill,
+    borderRadius: 0,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   fontSampleBox: {
     borderWidth: 1,
-    borderRadius: radii.sm,
-    paddingVertical: 12,
+    borderRadius: 0,
+    paddingVertical: 14,
     paddingHorizontal: 12,
   },
   effectPreviewCard: {
     height: 116,
     borderWidth: 1,
-    borderRadius: radii.md,
+    borderRadius: 0,
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
   },
   effectPreviewOverlay: {paddingHorizontal: spacing.md, alignItems: 'center', gap: 4},
   backgroundOptionGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
-  backgroundOption: {width: '48%', minHeight: 140, borderRadius: radii.md, padding: 8, gap: 6},
+  backgroundOption: {width: '48%', minHeight: 140, borderRadius: 0, padding: 8, gap: 6},
   backgroundThumbnail: {
     height: 60,
-    borderRadius: radii.sm,
+    borderRadius: 0,
     overflow: 'hidden',
     backgroundColor: '#000000',
     alignItems: 'center',
     justifyContent: 'center',
   },
   thumbnailSample: {color: '#FFFFFF', fontSize: 18, fontWeight: '900'},
-  paletteInfo: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 8},
+  paletteInfo: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 8},
   paletteRow: {flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1},
   paletteDot: {
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: 0,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.32)',
   },
   regenerateButton: {
     borderWidth: 1,
-    borderRadius: radii.md,
+    borderRadius: 0,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
   switchRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  stepBtn: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8},
 });

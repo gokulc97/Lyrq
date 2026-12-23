@@ -1,23 +1,36 @@
 import React, {useCallback, useEffect} from 'react';
-import {LyrqMark} from '@/core/components/LyrqMark';
 import {AppState, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
+import {
+  DiagnosticsIcon,
+  NotificationIcon,
+  OverlayIcon,
+  WaveformIcon,
+} from '@/core/components/LyricsIcons';
+import {LyrqMark} from '@/core/components/LyrqMark';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
 import {permissionService} from '@/services/permissions/permissionService';
+import {
+  BOXY_MONO_FONT,
+  BoxyIconFrame,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PermissionSetup'>;
 
 export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
-  const perms = useSystemStore((s) => s.permissions);
-  const setPermissions = useSystemStore((s) => s.setPermissions);
-  const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const perms = useSystemStore(s => s.permissions);
+  const setPermissions = useSystemStore(s => s.setPermissions);
+  const updateSettings = useSettingsStore(s => s.updateSettings);
 
   const refresh = useCallback(async () => {
     const status = await permissionService.getStatus();
@@ -26,7 +39,7 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
 
   useEffect(() => {
     refresh();
-    const listener = AppState.addEventListener('change', (status) => {
+    const listener = AppState.addEventListener('change', status => {
       if (status === 'active') refresh();
     });
     return () => listener.remove();
@@ -38,6 +51,7 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
       desc: 'Allow notification access so Lyrq can see your music player. Automatic search sends the song title and artist to lyrics providers.',
       granted: perms.notificationListener,
       required: true,
+      icon: <WaveformIcon size={18} color={theme.accent} />,
       onPress: () => permissionService.openNotificationListenerSettings(),
     },
     {
@@ -45,6 +59,7 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
       desc: 'Read along in the notification shade.',
       granted: perms.postNotifications,
       required: false,
+      icon: <NotificationIcon size={18} color={theme.accent} />,
       onPress: async () => {
         await permissionService.requestPostNotificationsPermission();
         refresh();
@@ -55,6 +70,7 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
       desc: 'Keep a small lyric window above other apps.',
       granted: perms.overlayPermission,
       required: false,
+      icon: <OverlayIcon size={18} color={theme.accent} />,
       onPress: () => permissionService.openOverlaySettings(),
     },
     {
@@ -62,13 +78,16 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
       desc: 'Change battery settings if Android stops updating lyrics.',
       granted: perms.batteryOptimizationExempt,
       required: false,
+      icon: <DiagnosticsIcon size={18} color={theme.accent} />,
       onPress: () => permissionService.openBatteryOptimizationSettings(),
     },
   ];
 
+  const canGoBack = navigation.canGoBack();
+
   const handleContinue = () => {
     updateSettings({onboardingCompleted: true});
-    if (navigation.canGoBack()) {
+    if (canGoBack) {
       navigation.goBack();
     } else {
       navigation.replace('HomeLyrics');
@@ -86,66 +105,155 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
           paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
-      ]}
-    >
-      <View style={styles.rowTop}>
-        <LyrqMark size={25} color={theme.accent} />
-        <Text style={{fontFamily: theme.appFontFamily, letterSpacing: 2, color: theme.accent}}>
-          LYRQ
-        </Text>
-        <View style={{flex: 1}} />
-        <Pressable onPress={handleContinue} hitSlop={12}>
-          <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Continue →</Text>
-        </Pressable>
-      </View>
-      <Text style={[styles.title, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Follow the music.
-      </Text>
-      <Text style={[styles.sub, {color: theme.textSecondary}]}>
-        Choose where lyrics appear. You can try the preview or search without granting access.
-      </Text>
+      ]}>
+      {canGoBack ? (
+        <BoxyScreenHeader
+          theme={theme}
+          title="Music access"
+          backLabel="Settings"
+          onBack={() => navigation.goBack()}
+          subtitle="Choose where lyrics appear. Preview or search works without granting access."
+        />
+      ) : (
+        <View style={styles.onboardingHeader}>
+          <View style={styles.brandRow}>
+            <View
+              style={[
+                styles.brandBox,
+                {
+                  borderColor: hexWithAlpha(theme.accent, 0.72),
+                  backgroundColor: hexWithAlpha(theme.accent, 0.08),
+                },
+              ]}>
+              <LyrqMark size={18} color={theme.accent} />
+            </View>
+            <Text
+              style={{
+                fontFamily: BOXY_MONO_FONT,
+                letterSpacing: 2.4,
+                color: theme.accent,
+                fontWeight: '800',
+              }}>
+              LYRQ
+            </Text>
+            <View style={{flex: 1}} />
+            <Pressable
+              onPress={handleContinue}
+              hitSlop={12}
+              style={[
+                styles.skipBox,
+                {borderColor: theme.cardBorder, backgroundColor: theme.surface},
+              ]}>
+              <Text
+                style={{
+                  color: theme.textPrimary,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontWeight: '700',
+                  fontSize: 11,
+                }}>
+                Continue →
+              </Text>
+            </Pressable>
+          </View>
+          <Text
+            style={[
+              styles.title,
+              {color: theme.textPrimary, fontFamily: theme.appFontFamily},
+            ]}>
+            Follow the music.
+          </Text>
+          <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+            Choose where lyrics appear. You can try the preview or search without granting access.
+          </Text>
+          <View style={[styles.headerAccentRule, {backgroundColor: theme.accent}]} />
+        </View>
+      )}
 
-      {rows.map((item) => (
+      <BoxySectionHeader theme={theme} label="Permissions & Access" />
+
+      {rows.map(item => (
         <Pressable
           key={item.title}
           disabled={item.granted}
           onPress={item.onPress}
           accessibilityRole="button"
-          style={[styles.card, {borderColor: theme.cardBorder}]}
-        >
-          <View style={styles.rowTop}>
-            <Text
-              style={[
-                styles.cardTitle,
-                {color: theme.textPrimary, fontFamily: theme.appFontFamily},
-              ]}
-            >
-              {item.title}
-            </Text>
-            <Text
-              style={{
-                color: item.granted || item.required ? theme.accent : theme.textSecondary,
-                fontWeight: '800',
-                fontSize: 11,
-                letterSpacing: 1,
-              }}
-            >
-              {item.granted ? 'ON' : item.required ? 'SET UP  ↗' : 'OPTIONAL  ↗'}
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.surface,
+              borderColor: item.granted ? hexWithAlpha(theme.accent, 0.55) : theme.cardBorder,
+            },
+          ]}>
+          <BoxyIconFrame theme={theme} icon={item.icon} />
+          <View style={styles.cardBody}>
+            <View style={styles.rowTop}>
+              <Text
+                style={[
+                  styles.cardTitle,
+                  {color: theme.textPrimary, fontFamily: theme.appFontFamily},
+                ]}>
+                {item.title}
+              </Text>
+              <View
+                style={[
+                  styles.statusBadgeBox,
+                  {
+                    borderColor: item.granted || item.required ? theme.accent : theme.cardBorder,
+                    backgroundColor: item.granted
+                      ? hexWithAlpha(theme.accent, 0.14)
+                      : theme.surfaceElevated,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    color: item.granted || item.required ? theme.accent : theme.textSecondary,
+                    fontFamily: BOXY_MONO_FONT,
+                    fontWeight: '800',
+                    fontSize: 10.5,
+                    letterSpacing: 1,
+                  }}>
+                  {item.granted ? 'ON' : item.required ? 'SET UP ↗' : 'OPTIONAL ↗'}
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              {item.desc}
             </Text>
           </View>
-          <Text style={[styles.cardDesc, {color: theme.textSecondary}]}>{item.desc}</Text>
         </Pressable>
       ))}
 
       <View style={styles.footerRow}>
-        <Pressable onPress={refresh} style={[styles.secondaryBtn, {borderColor: theme.cardBorder}]}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Refresh</Text>
+        <Pressable
+          onPress={refresh}
+          style={[
+            styles.secondaryBtn,
+            {borderColor: theme.cardBorder, backgroundColor: theme.surface},
+          ]}>
+          <Text
+            style={{
+              color: theme.textPrimary,
+              fontFamily: BOXY_MONO_FONT,
+              fontWeight: '800',
+              fontSize: 12,
+              letterSpacing: 0.8,
+            }}>
+            REFRESH
+          </Text>
         </Pressable>
         <Pressable
           onPress={handleContinue}
-          style={[styles.primaryBtn, {backgroundColor: theme.accent}]}
-        >
-          <Text style={{color: theme.onAccent, fontWeight: '800'}}>Continue to Lyrq</Text>
+          style={[styles.primaryBtn, {backgroundColor: theme.accent}]}>
+          <Text
+            style={{
+              color: theme.onAccent,
+              fontFamily: BOXY_MONO_FONT,
+              fontWeight: '800',
+              fontSize: 12,
+              letterSpacing: 0.8,
+            }}>
+            Continue to Lyrq
+          </Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -154,22 +262,60 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
 
 const styles = StyleSheet.create({
   container: {flex: 1},
-  content: {padding: spacing.lg, gap: 14},
-  title: {fontSize: 34, marginTop: 14, letterSpacing: -1.4},
-  sub: {fontSize: 15, lineHeight: 22},
-  card: {borderTopWidth: 1, paddingVertical: 12, gap: 5},
-  rowTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8},
+  content: {padding: spacing.lg, gap: 12},
+  onboardingHeader: {gap: 8, marginBottom: 4},
+  brandRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  brandBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 0,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skipBox: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  title: {fontSize: 32, fontWeight: '900', marginTop: 6, letterSpacing: -0.5},
+  headerAccentRule: {height: 2, width: '100%', marginTop: 4},
+  card: {
+    borderRadius: 0,
+    borderWidth: 1,
+    padding: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardBody: {flex: 1, gap: 5},
+  rowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
   cardTitle: {fontSize: 15, fontWeight: '800', flex: 1},
-  cardDesc: {fontSize: 13, lineHeight: 18},
-  btn: {paddingVertical: 10, borderRadius: radii.sm, alignItems: 'center', marginTop: 4},
-  btnText: {fontSize: 13, fontWeight: '800'},
-  footerRow: {flexDirection: 'row', gap: 12, marginTop: 8},
+  statusBadgeBox: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11.5, lineHeight: 16},
+  footerRow: {flexDirection: 'row', gap: 10, marginTop: 8},
   secondaryBtn: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: radii.sm,
+    borderRadius: 0,
     borderWidth: 1,
     alignItems: 'center',
   },
-  primaryBtn: {flex: 1, paddingVertical: 14, borderRadius: radii.sm, alignItems: 'center'},
+  primaryBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 0,
+    alignItems: 'center',
+  },
 });

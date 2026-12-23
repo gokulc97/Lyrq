@@ -12,16 +12,38 @@ import {
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
-import {BackArrowIcon, SwapIcon} from '@/core/components/LyricsIcons';
+import {SwapIcon} from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {computeContrastRatio, isValidHexColor} from '@/core/theme/themes';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
+import {
+  BOXY_MONO_FONT,
+  BoxyCard,
+  BoxyIconFrame,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+  boxySwitchProps,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ColorSettings'>;
 
-const QUICK_PRIMARY_SWATCHES = ['#09090E', '#081426', '#121212', '#071F18', '#1E0F29', '#F8FAFC'];
-const QUICK_SECONDARY_SWATCHES = ['#FF5E7E', '#67E8F9', '#F5EFE6', '#5EEAD4', '#FBBF24', '#0F172A'];
+const QUICK_PRIMARY_SWATCHES = [
+  '#09090E',
+  '#081426',
+  '#121212',
+  '#071F18',
+  '#1E0F29',
+  '#F8FAFC',
+];
+const QUICK_SECONDARY_SWATCHES = [
+  '#FF5E7E',
+  '#67E8F9',
+  '#F5EFE6',
+  '#5EEAD4',
+  '#FBBF24',
+  '#0F172A',
+];
 
 export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
@@ -41,7 +63,10 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
 
   const handleAddPair = () => {
     if (!isValidHexColor(newPrimary) || !isValidHexColor(newSecondary)) {
-      Alert.alert('Invalid Hex Color', 'Enter valid 6-digit hex codes like #0B132B and #6FFFE9.');
+      Alert.alert(
+        'Invalid Hex Color',
+        'Enter valid 6-digit hex codes like #0B132B and #6FFFE9.',
+      );
       return;
     }
     addColorPair({
@@ -69,59 +94,86 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-        <BackArrowIcon size={20} color={theme.textPrimary} />
-        <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Settings</Text>
-      </Pressable>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Color Pairs"
+        backLabel="Settings"
+        onBack={() => navigation.goBack()}
+        subtitle="Primary = Background · Secondary = Text & Accent"
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Color Pairs
-      </Text>
-      <Text style={{color: theme.textSecondary, fontSize: 13}}>
-        1st color acts as Primary (Background) and 2nd color as Secondary (Text & Accent). Toggle Swap to flip them app-wide.
-      </Text>
-
-      {/* Swap Colors Toggle */}
-      <View style={[styles.swapCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={styles.swapLeft}>
-          <SwapIcon size={20} color={theme.accent} />
-          <View style={{flex: 1}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 15}}>
+      <BoxyCard theme={theme}>
+        <View style={styles.swapRow}>
+          <BoxyIconFrame theme={theme} icon={<SwapIcon size={18} color={theme.accent} />} />
+          <View style={styles.flexOne}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
               Swap Primary & Secondary
             </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
               {swapColors
-                ? `Background: ${theme.secondaryColor} · Text: ${theme.primaryColor}`
-                : `Background: ${theme.primaryColor} · Text: ${theme.secondaryColor}`}
+                ? `BG: ${theme.secondaryColor} · FG: ${theme.primaryColor}`
+                : `BG: ${theme.primaryColor} · FG: ${theme.secondaryColor}`}
             </Text>
           </View>
+          <Switch
+            testID="swap-colors-toggle"
+            value={swapColors}
+            onValueChange={toggleSwapColors}
+            {...boxySwitchProps(theme, swapColors)}
+          />
         </View>
-        <Switch testID="swap-colors-toggle" value={swapColors} onValueChange={toggleSwapColors} />
-      </View>
+      </BoxyCard>
 
-      {/* Live Preview */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>SELECTED COLOR PREVIEW</Text>
-      <View style={[styles.previewCard, {backgroundColor: theme.background, borderColor: theme.cardBorder}]}>
-        <View style={[styles.previewInner, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-          <Text style={{color: theme.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1.1}}>
-            {theme.pairName.toUpperCase()} {theme.swapped ? '· SWAPPED' : ''}
+      <BoxySectionHeader theme={theme} label="Selected Color Preview" withDivider />
+      <View
+        style={[
+          styles.previewCard,
+          {backgroundColor: theme.background, borderColor: theme.cardBorder},
+        ]}>
+        <View
+          style={[
+            styles.previewInner,
+            {backgroundColor: theme.surface, borderColor: theme.accent},
+          ]}>
+          <Text
+            style={{
+              color: theme.accent,
+              fontFamily: BOXY_MONO_FONT,
+              fontSize: 11,
+              fontWeight: '800',
+              letterSpacing: 1.4,
+            }}>
+            {theme.pairName.toUpperCase()}
+            {theme.swapped ? ' · SWAPPED' : ''}
           </Text>
-          <Text style={{color: theme.textPrimary, fontSize: 18, fontWeight: '900'}}>
+          <Text
+            style={{
+              color: theme.textPrimary,
+              fontSize: 18,
+              fontWeight: '900',
+              fontFamily: theme.appFontFamily,
+            }}>
             Primary & Secondary Live Theme
           </Text>
-          <Text style={{color: theme.textSecondary, fontSize: 12}}>
-            Applies to the entire app, Solid Color Widget, Solid Color Lockscreen, Notification, and Floating Pill.
+          <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+            Applies across app UI, Solid Color Widget, Lockscreen, Notification, and Floating Pill.
           </Text>
           <View style={[styles.previewBtn, {backgroundColor: theme.accent}]}>
-            <Text style={{color: theme.onAccent, fontWeight: '800', fontSize: 12}}>
-              Sample Button
+            <Text
+              style={{
+                color: theme.onAccent,
+                fontFamily: BOXY_MONO_FONT,
+                fontWeight: '800',
+                fontSize: 11,
+                letterSpacing: 1,
+              }}>
+              SAMPLE ACTION
             </Text>
           </View>
         </View>
       </View>
 
-      {/* Default & Custom Pairs Grid */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>COLOR PAIRS</Text>
+      <BoxySectionHeader theme={theme} label="Color Pairs" withDivider />
       <View style={styles.pairsGrid}>
         {colorPairs.map(pair => {
           const active = pair.id === selectedColorPairId;
@@ -137,26 +189,58 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
                 {
                   backgroundColor: cardBg,
                   borderColor: active ? cardFg : theme.cardBorder,
-                  borderWidth: active ? 2.5 : 1,
+                  borderWidth: active ? 2 : 1,
                 },
               ]}>
               <View style={styles.pairTop}>
                 <View style={styles.swatchDuo}>
-                  <View style={[styles.dot, {backgroundColor: pair.primary, borderColor: cardFg}]} />
-                  <View style={[styles.dot, {backgroundColor: pair.secondary, borderColor: cardFg}]} />
+                  <View
+                    style={[
+                      styles.squareDot,
+                      {backgroundColor: pair.primary, borderColor: cardFg},
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.squareDot,
+                      {backgroundColor: pair.secondary, borderColor: cardFg},
+                    ]}
+                  />
                 </View>
                 {pair.isCustom ? (
                   <Pressable onPress={() => deleteColorPair(pair.id)} hitSlop={8}>
-                    <Text style={{color: cardFg, fontSize: 12, fontWeight: '900'}}>✕</Text>
+                    <Text
+                      style={{
+                        color: cardFg,
+                        fontFamily: BOXY_MONO_FONT,
+                        fontSize: 12,
+                        fontWeight: '900',
+                      }}>
+                      ✕
+                    </Text>
                   </Pressable>
                 ) : active ? (
-                  <Text style={{color: cardFg, fontSize: 12, fontWeight: '900'}}>✓</Text>
+                  <Text
+                    style={{
+                      color: cardFg,
+                      fontFamily: BOXY_MONO_FONT,
+                      fontSize: 12,
+                      fontWeight: '900',
+                    }}>
+                    ✓
+                  </Text>
                 ) : null}
               </View>
               <Text style={{color: cardFg, fontWeight: '800', fontSize: 13}} numberOfLines={1}>
                 {pair.name}
               </Text>
-              <Text style={{color: cardFg, opacity: 0.72, fontSize: 10}}>
+              <Text
+                style={{
+                  color: cardFg,
+                  opacity: 0.78,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontSize: 10,
+                }}>
                 {pair.primary} · {pair.secondary}
               </Text>
             </Pressable>
@@ -164,9 +248,8 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
         })}
       </View>
 
-      {/* Add New Color Pair */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>ADD NEW COLOR PAIR</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="Add New Color Pair" withDivider />
+      <BoxyCard theme={theme}>
         <TextInput
           value={newName}
           onChangeText={setNewName}
@@ -174,11 +257,15 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
           placeholderTextColor={theme.textMuted}
           style={[
             styles.input,
-            {backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.cardBorder},
+            {
+              backgroundColor: theme.surfaceElevated,
+              color: theme.textPrimary,
+              borderColor: theme.cardBorder,
+            },
           ]}
         />
 
-        <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
+        <Text style={[styles.fieldTag, {color: theme.textSecondary}]}>
           1ST COLOR (PRIMARY)
         </Text>
         <View style={styles.hexRow}>
@@ -199,7 +286,12 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
             placeholderTextColor={theme.textMuted}
             style={[
               styles.input,
-              {flex: 1, backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.cardBorder},
+              styles.flexOne,
+              {
+                backgroundColor: theme.surfaceElevated,
+                color: theme.textPrimary,
+                borderColor: theme.cardBorder,
+              },
             ]}
           />
         </View>
@@ -208,12 +300,20 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
             <Pressable
               key={c}
               onPress={() => setNewPrimary(c)}
-              style={[styles.miniSwatch, {backgroundColor: c, borderColor: theme.cardBorder}]}
+              style={[
+                styles.miniSwatch,
+                {
+                  backgroundColor: c,
+                  borderColor:
+                    newPrimary.toUpperCase() === c ? theme.accent : theme.cardBorder,
+                  borderWidth: newPrimary.toUpperCase() === c ? 2 : 1,
+                },
+              ]}
             />
           ))}
         </View>
 
-        <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
+        <Text style={[styles.fieldTag, {color: theme.textSecondary}]}>
           2ND COLOR (SECONDARY)
         </Text>
         <View style={styles.hexRow}>
@@ -234,7 +334,12 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
             placeholderTextColor={theme.textMuted}
             style={[
               styles.input,
-              {flex: 1, backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.cardBorder},
+              styles.flexOne,
+              {
+                backgroundColor: theme.surfaceElevated,
+                color: theme.textPrimary,
+                borderColor: theme.cardBorder,
+              },
             ]}
           />
         </View>
@@ -243,14 +348,29 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
             <Pressable
               key={c}
               onPress={() => setNewSecondary(c)}
-              style={[styles.miniSwatch, {backgroundColor: c, borderColor: theme.cardBorder}]}
+              style={[
+                styles.miniSwatch,
+                {
+                  backgroundColor: c,
+                  borderColor:
+                    newSecondary.toUpperCase() === c ? theme.accent : theme.cardBorder,
+                  borderWidth: newSecondary.toUpperCase() === c ? 2 : 1,
+                },
+              ]}
             />
           ))}
         </View>
 
         {contrast !== null ? (
-          <Text style={{color: contrast >= 4.5 ? theme.success : theme.warning, fontSize: 11, fontWeight: '700'}}>
-            Contrast ratio: {contrast}:1 {contrast >= 4.5 ? '(Crisp readability)' : '(Low contrast warning)'}
+          <Text
+            style={{
+              color: contrast >= 4.5 ? theme.success : theme.warning,
+              fontFamily: BOXY_MONO_FONT,
+              fontSize: 11,
+              fontWeight: '700',
+            }}>
+            Contrast ratio: {contrast}:1{' '}
+            {contrast >= 4.5 ? '(Crisp readability)' : '(Low contrast warning)'}
           </Text>
         ) : null}
 
@@ -258,11 +378,18 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
           testID="add-color-pair-btn"
           onPress={handleAddPair}
           style={[styles.addBtn, {backgroundColor: theme.accent}]}>
-          <Text style={{color: theme.onAccent, fontWeight: '800', fontSize: 14}}>
-            Add & Apply Color Pair
+          <Text
+            style={{
+              color: theme.onAccent,
+              fontFamily: BOXY_MONO_FONT,
+              fontWeight: '800',
+              fontSize: 12,
+              letterSpacing: 1,
+            }}>
+            ADD & APPLY COLOR PAIR
           </Text>
         </Pressable>
-      </View>
+      </BoxyCard>
     </ScrollView>
   );
 };
@@ -270,32 +397,46 @@ export const ColorSettingsScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 12},
-  backBtn: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  heading: {fontSize: 26, fontWeight: '900'},
-  section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
-  swapCard: {
-    borderWidth: 1,
-    borderRadius: radii.md,
-    padding: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
+  flexOne: {flex: 1, gap: 2},
+  swapRow: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  rowTitle: {fontWeight: '800', fontSize: 15},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 16},
+  previewCard: {borderRadius: 0, borderWidth: 1, padding: 8},
+  previewInner: {borderRadius: 0, borderWidth: 1, padding: 14, gap: 8},
+  previewBtn: {
+    alignSelf: 'flex-start',
+    borderRadius: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 2,
   },
-  swapLeft: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10},
-  previewCard: {borderWidth: 1, borderRadius: radii.lg, padding: 10},
-  previewInner: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 6},
-  previewBtn: {alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill, marginTop: 4},
   pairsGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
-  pairCard: {width: '48%', borderRadius: radii.md, padding: 12, gap: 6},
+  pairCard: {width: '48%', borderRadius: 0, padding: 12, gap: 6},
   pairTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  swatchDuo: {flexDirection: 'row', gap: 5},
-  dot: {width: 18, height: 18, borderRadius: 9, borderWidth: 1},
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 10},
-  input: {borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14},
+  swatchDuo: {flexDirection: 'row', gap: 6},
+  squareDot: {width: 16, height: 16, borderRadius: 0, borderWidth: 1},
+  input: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 13,
+  },
+  fieldTag: {
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
   hexRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  hexPreview: {width: 36, height: 36, borderRadius: 10, borderWidth: 1},
+  hexPreview: {width: 36, height: 36, borderRadius: 0, borderWidth: 1},
   swatchRow: {flexDirection: 'row', gap: 8, flexWrap: 'wrap'},
-  miniSwatch: {width: 28, height: 28, borderRadius: 14, borderWidth: 1},
-  addBtn: {borderRadius: radii.pill, paddingVertical: 12, alignItems: 'center', marginTop: 4},
+  miniSwatch: {width: 28, height: 28, borderRadius: 0},
+  addBtn: {
+    borderRadius: 0,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: 4,
+  },
 });

@@ -2,8 +2,14 @@ import React, {useState} from 'react';
 import {Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
+import {
+  BOXY_MONO_FONT,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+} from '@/features/settings/components/BoxySettingsPrimitives';
 import {lyricsDocumentService} from '../services/lyricsDocumentService';
 import {lyricsExportService} from '../services/lyricsExportService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
@@ -14,6 +20,7 @@ const LANGUAGES = ['en', 'ta', 'hi', 'ml', 'te', 'kn', 'ja', 'ko', 'zh', 'es', '
 
 export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
@@ -71,11 +78,24 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
-      contentContainerStyle={styles.content}>
-      <Pressable onPress={() => navigation.goBack()}>
-        <Text style={{color: theme.textSecondary, fontWeight: '700'}}>← Back</Text>
-      </Pressable>
-      <Text style={[styles.heading, {color: theme.textPrimary}]}>Create Lyrics JSON</Text>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(42, insets.top + 10),
+          paddingBottom: Math.max(40, insets.bottom + 16),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
+        },
+      ]}>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Create Lyrics JSON"
+        backLabel="Back"
+        subtitle="Author track metadata and line-by-line text"
+        onBack={() => navigation.goBack()}
+      />
+
+      <BoxySectionHeader theme={theme} label="TRACK DETAILS" />
 
       <TextInput
         value={title}
@@ -117,7 +137,7 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
         />
       </View>
 
-      <Text style={[styles.label, {color: theme.textMuted}]}>LANGUAGE</Text>
+      <BoxySectionHeader theme={theme} label="LANGUAGE" withDivider />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{flexGrow: 0}}>
         {LANGUAGES.map(l => {
           const active = language === l;
@@ -127,9 +147,18 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
               onPress={() => setLanguage(l)}
               style={[
                 styles.langChip,
-                {backgroundColor: active ? theme.accent : theme.surface, borderColor: theme.cardBorder},
+                {
+                  backgroundColor: active ? theme.accent : theme.surface,
+                  borderColor: active ? theme.accent : theme.cardBorder,
+                },
               ]}>
-              <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 12}}>
+              <Text
+                style={{
+                  color: active ? theme.onAccent : theme.textPrimary,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontWeight: '800',
+                  fontSize: 12,
+                }}>
                 {l.toUpperCase()}
               </Text>
             </Pressable>
@@ -137,7 +166,7 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
         })}
       </ScrollView>
 
-      <Text style={[styles.label, {color: theme.textMuted}]}>LYRICS TEXT (ONE LINE PER ROW)</Text>
+      <BoxySectionHeader theme={theme} label="LYRICS TEXT (ONE LINE PER ROW)" withDivider />
       <TextInput
         value={lyricsText}
         onChangeText={setLyricsText}
@@ -152,19 +181,19 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
         <Pressable
           onPress={() => handleSave(false)}
           style={[styles.secondaryBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
-          <Text style={{color: theme.textPrimary, fontWeight: '800'}}>Save Local</Text>
+          <Text style={[styles.btnText, {color: theme.textPrimary}]}>Save Local</Text>
         </Pressable>
         <Pressable
           onPress={() => handleSave(true)}
-          style={[styles.primaryBtn, {backgroundColor: theme.accent}]}>
-          <Text style={{color: '#FFFFFF', fontWeight: '800'}}>Save & Open Editor</Text>
+          style={[styles.primaryBtn, {backgroundColor: theme.accent, borderColor: theme.accent}]}>
+          <Text style={[styles.btnText, {color: theme.onAccent}]}>Save & Open Editor</Text>
         </Pressable>
       </View>
 
       <Pressable
         onPress={handleExport}
         style={[styles.exportBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated}]}>
-        <Text style={{color: theme.accent, fontWeight: '800'}}>Export Canonical JSON</Text>
+        <Text style={[styles.btnText, {color: theme.accent}]}>Export Canonical JSON</Text>
       </Pressable>
     </ScrollView>
   );
@@ -173,14 +202,20 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, paddingTop: 42, gap: 12, paddingBottom: 40},
-  heading: {fontSize: 24, fontWeight: '900'},
-  label: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 4},
-  input: {borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14},
+  input: {
+    borderWidth: 1,
+    borderRadius: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 14,
+    fontFamily: BOXY_MONO_FONT,
+  },
   rowInputs: {flexDirection: 'row', gap: 10},
-  langChip: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill, borderWidth: 1, marginRight: 8},
-  textArea: {borderWidth: 1, borderRadius: radii.md, padding: 14, minHeight: 160, fontSize: 15, lineHeight: 22},
+  langChip: {paddingHorizontal: 14, paddingVertical: 8, borderRadius: 0, borderWidth: 1, marginRight: 8},
+  textArea: {borderWidth: 1, borderRadius: 0, padding: 14, minHeight: 160, fontSize: 15, lineHeight: 22},
   btnRow: {flexDirection: 'row', gap: 10, marginTop: 6},
-  secondaryBtn: {flex: 1, borderWidth: 1, borderRadius: radii.pill, paddingVertical: 14, alignItems: 'center'},
-  primaryBtn: {flex: 1, borderRadius: radii.pill, paddingVertical: 14, alignItems: 'center'},
-  exportBtn: {borderWidth: 1, borderRadius: radii.pill, paddingVertical: 13, alignItems: 'center'},
+  secondaryBtn: {flex: 1, borderWidth: 1, borderRadius: 0, paddingVertical: 13, alignItems: 'center'},
+  primaryBtn: {flex: 1, borderWidth: 1, borderRadius: 0, paddingVertical: 13, alignItems: 'center'},
+  exportBtn: {borderWidth: 1, borderRadius: 0, paddingVertical: 12, alignItems: 'center'},
+  btnText: {fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '800', letterSpacing: 0.6},
 });

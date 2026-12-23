@@ -12,16 +12,27 @@ import {
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
-import {BackArrowIcon} from '@/core/components/LyricsIcons';
+import {FontIcon} from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
 import {
   getAllFontOptions,
   normalizeLyricsFontFamily,
   resolveAppFontFamily,
 } from '@/features/lyrics/synchronization/lyricsFontResolver';
 import {LyrqNative} from '@/native/android/LyrqNative';
+import {
+  BOXY_MONO_FONT,
+  BoxyCard,
+  BoxyIconFrame,
+  BoxyNavRow,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+  BoxyStepperButtons,
+  boxySwitchProps,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FontSettings'>;
 
@@ -76,20 +87,15 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-        <BackArrowIcon size={20} color={theme.textPrimary} />
-        <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Settings</Text>
-      </Pressable>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Font"
+        backLabel="Settings"
+        onBack={() => navigation.goBack()}
+        subtitle="App UI typeface, scale & .ttf/.otf font import"
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Font Settings
-      </Text>
-      <Text style={{color: theme.textSecondary, fontSize: 13}}>
-        Choose the app typeface, resize UI text, upload your own .ttf / .otf font files, or set a lyrics-only font in Lyrics Animation Studio.
-      </Text>
-
-      {/* Font Selection Dropdown */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>FONT SELECTION DROPDOWN</Text>
+      <BoxySectionHeader theme={theme} label="Font Selection Dropdown" />
       <Pressable
         testID="font-dropdown-trigger"
         onPress={() => setDropdownOpen(v => !v)}
@@ -97,7 +103,8 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
           styles.dropdownHeader,
           {backgroundColor: theme.surface, borderColor: theme.accent},
         ]}>
-        <View style={{flex: 1}}>
+        <BoxyIconFrame theme={theme} icon={<FontIcon size={19} color={theme.accent} />} />
+        <View style={styles.flexOne}>
           <Text
             style={{
               color: theme.textPrimary,
@@ -107,19 +114,28 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
             }}>
             {activeOption.label}
           </Text>
-          <Text style={{color: theme.textSecondary, fontSize: 11}}>
+          <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
             {activeOption.description}
           </Text>
         </View>
-        <Text style={{color: theme.accent, fontSize: 18, fontWeight: '800'}}>
-          {dropdownOpen ? '▾' : '▸'}
-        </Text>
+        <View
+          style={[
+            styles.squareToggleBox,
+            {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated},
+          ]}>
+          <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontWeight: '900'}}>
+            {dropdownOpen ? '▾' : '▸'}
+          </Text>
+        </View>
       </Pressable>
 
       {dropdownOpen ? (
         <View
           testID="font-dropdown-list"
-          style={[styles.dropdownList, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          style={[
+            styles.dropdownList,
+            {backgroundColor: theme.surface, borderColor: theme.cardBorder},
+          ]}>
           {allOptions.map(opt => {
             const selected = opt.id === activeId;
             return (
@@ -128,12 +144,14 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
                 style={[
                   styles.dropdownItem,
                   {
-                    backgroundColor: selected ? theme.surfaceElevated : 'transparent',
+                    backgroundColor: selected
+                      ? hexWithAlpha(theme.accent, 0.08)
+                      : 'transparent',
                     borderBottomColor: theme.cardBorder,
                   },
                 ]}>
                 <Pressable
-                  style={{flex: 1, gap: 2}}
+                  style={styles.flexOne}
                   onPress={() => {
                     updateAppFont({fontFamily: opt.id});
                     setDropdownOpen(false);
@@ -147,7 +165,7 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
                     }}>
                     {opt.label}
                   </Text>
-                  <Text style={{color: theme.textMuted, fontSize: 11}}>
+                  <Text style={[styles.monoSub, {color: theme.textMuted}]}>
                     {opt.description}
                   </Text>
                 </Pressable>
@@ -155,12 +173,22 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
                   <Pressable
                     onPress={() => removeCustomFont(opt.id)}
                     style={[styles.delBtn, {borderColor: theme.danger}]}>
-                    <Text style={{color: theme.danger, fontSize: 11, fontWeight: '800'}}>
-                      Remove
+                    <Text
+                      style={{
+                        color: theme.danger,
+                        fontFamily: BOXY_MONO_FONT,
+                        fontSize: 11,
+                        fontWeight: '800',
+                      }}>
+                      REMOVE
                     </Text>
                   </Pressable>
                 ) : selected ? (
-                  <Text style={{color: theme.accent, fontWeight: '900'}}>✓</Text>
+                  <View style={[styles.checkBox, {borderColor: theme.accent}]}>
+                    <Text style={{color: theme.accent, fontWeight: '900', fontSize: 12}}>
+                      ✓
+                    </Text>
+                  </View>
                 ) : null}
               </View>
             );
@@ -168,109 +196,125 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
         </View>
       ) : null}
 
-      {/* Upload Custom Font (.ttf / .otf) */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>UPLOAD CUSTOM FONT (.TTF / .OTF)</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="Upload Custom Font (.TTF / .OTF)" withDivider />
+      <BoxyCard theme={theme}>
         <TextInput
           value={customFontName}
           onChangeText={setCustomFontName}
-          placeholder="Name your font (e.g. Spotify Circular, Inter Bold)"
+          placeholder="Font label (e.g. Inter Bold)"
           placeholderTextColor={theme.textMuted}
           style={[
             styles.input,
-            {backgroundColor: theme.surfaceElevated, color: theme.textPrimary, borderColor: theme.cardBorder},
+            {
+              backgroundColor: theme.surfaceElevated,
+              color: theme.textPrimary,
+              borderColor: theme.cardBorder,
+            },
           ]}
         />
         <Pressable
           testID="upload-custom-font-btn"
           disabled={uploading}
           onPress={handleUploadFont}
-          style={[styles.uploadBtn, {backgroundColor: theme.accent, opacity: uploading ? 0.6 : 1}]}>
-          <Text style={{color: theme.onAccent, fontWeight: '800', fontSize: 14}}>
-            {uploading ? 'Importing Font…' : 'Upload .ttf / .otf Font File'}
+          style={[
+            styles.uploadBtn,
+            {backgroundColor: theme.accent, opacity: uploading ? 0.6 : 1},
+          ]}>
+          <Text style={[styles.ctaLabel, {color: theme.onAccent}]}>
+            {uploading ? 'IMPORTING FONT…' : 'UPLOAD .TTF / .OTF FONT FILE'}
           </Text>
         </Pressable>
-      </View>
+      </BoxyCard>
 
-      {/* Resize & Basic Options */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>SIZE & SPACING</Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="Size & Spacing" withDivider />
+      <BoxyCard theme={theme}>
         <View style={styles.rowBetween}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Font Size Scale: {Math.round(appFont.fontSizeScale * 100)}%
-          </Text>
-          <View style={styles.stepRow}>
-            <Pressable
-              onPress={() =>
-                updateAppFont({
-                  fontSizeScale: Math.max(0.85, Number((appFont.fontSizeScale - 0.05).toFixed(2))),
-                })
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() =>
-                updateAppFont({
-                  fontSizeScale: Math.min(1.35, Number((appFont.fontSizeScale + 0.05).toFixed(2))),
-                })
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
+          <View>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+              Font Size Scale
+            </Text>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              {Math.round(appFont.fontSizeScale * 100)}%
+            </Text>
           </View>
+          <BoxyStepperButtons
+            theme={theme}
+            onDecrement={() =>
+              updateAppFont({
+                fontSizeScale: Math.max(
+                  0.85,
+                  Number((appFont.fontSizeScale - 0.05).toFixed(2)),
+                ),
+              })
+            }
+            onIncrement={() =>
+              updateAppFont({
+                fontSizeScale: Math.min(
+                  1.35,
+                  Number((appFont.fontSizeScale + 0.05).toFixed(2)),
+                ),
+              })
+            }
+          />
         </View>
 
-        <View style={styles.rowBetween}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Line Spacing: {appFont.lineSpacingScale.toFixed(2)}x
-          </Text>
-          <View style={styles.stepRow}>
-            <Pressable
-              onPress={() =>
-                updateAppFont({
-                  lineSpacingScale: Math.max(0.9, Number((appFont.lineSpacingScale - 0.05).toFixed(2))),
-                })
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() =>
-                updateAppFont({
-                  lineSpacingScale: Math.min(1.4, Number((appFont.lineSpacingScale + 0.05).toFixed(2))),
-                })
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
-          </View>
-        </View>
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
 
         <View style={styles.rowBetween}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <View>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>Line Spacing</Text>
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              {appFont.lineSpacingScale.toFixed(2)}x
+            </Text>
+          </View>
+          <BoxyStepperButtons
+            theme={theme}
+            onDecrement={() =>
+              updateAppFont({
+                lineSpacingScale: Math.max(
+                  0.9,
+                  Number((appFont.lineSpacingScale - 0.05).toFixed(2)),
+                ),
+              })
+            }
+            onIncrement={() =>
+              updateAppFont({
+                lineSpacingScale: Math.min(
+                  1.4,
+                  Number((appFont.lineSpacingScale + 0.05).toFixed(2)),
+                ),
+              })
+            }
+          />
+        </View>
+
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
+        <View style={styles.rowBetween}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
               Show Font Preview Bar in Lyrics Page
             </Text>
-            <Text style={{color: theme.textMuted, fontSize: 11}}>
-              Displays a quick font preview banner on the Home Lyrics view
+            <Text style={[styles.monoSub, {color: theme.textMuted}]}>
+              Displays a quick font preview banner on Home Lyrics
             </Text>
           </View>
           <Switch
             value={appFont.previewOnLyricsPage}
             onValueChange={v => updateAppFont({previewOnLyricsPage: v})}
+            {...boxySwitchProps(theme, appFont.previewOnLyricsPage)}
           />
         </View>
-      </View>
+      </BoxyCard>
 
-      {/* Live Preview */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>LIVE FONT PREVIEW</Text>
-      <View style={[styles.previewCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="Live Font Preview" withDivider />
+      <BoxyCard theme={theme} style={styles.previewCard}>
         <Text
           style={{
             color: theme.accent,
-            fontSize: Math.round(12 * appFont.fontSizeScale),
-            fontFamily: resolvedPreviewFont,
+            fontSize: Math.round(11 * appFont.fontSizeScale),
+            fontFamily: resolvedPreviewFont ?? BOXY_MONO_FONT,
+            letterSpacing: 1.5,
           }}>
           {activeOption.label.toUpperCase()}
         </Text>
@@ -278,7 +322,9 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
           style={{
             color: theme.textPrimary,
             fontSize: Math.round(22 * appFont.fontSizeScale),
-            lineHeight: Math.round(28 * appFont.fontSizeScale * appFont.lineSpacingScale),
+            lineHeight: Math.round(
+              28 * appFont.fontSizeScale * appFont.lineSpacingScale,
+            ),
             fontFamily: resolvedPreviewFont,
           }}>
           Under the neon lights, every lyric flows in perfect time.
@@ -286,20 +332,20 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
         <Text
           style={{
             color: theme.textSecondary,
-            fontSize: Math.round(14 * appFont.fontSizeScale),
-            fontFamily: resolvedPreviewFont,
+            fontSize: Math.round(13 * appFont.fontSizeScale),
+            fontFamily: resolvedPreviewFont ?? BOXY_MONO_FONT,
           }}>
           01:24 · Synchronized Lyrics Preview
         </Text>
-      </View>
+      </BoxyCard>
 
-      <Pressable
+      <BoxyNavRow
+        theme={theme}
+        icon={<FontIcon size={18} color={theme.accent} />}
+        title="Lyrics-Only Font"
+        subtitle="Configure dedicated lyrics typeface in Animation Studio"
         onPress={() => navigation.navigate('LyricsAnimationStudio')}
-        style={[styles.studioLink, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-        <Text style={{color: theme.accent, fontWeight: '800', fontSize: 13}}>
-          Set Lyrics-Only Font in Lyrics Animation Studio →
-        </Text>
-      </Pressable>
+      />
     </ScrollView>
   );
 };
@@ -307,36 +353,76 @@ export const FontSettingsScreen: React.FC<Props> = ({navigation}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 12},
-  backBtn: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  heading: {fontSize: 26, fontWeight: '900'},
-  section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
+  flexOne: {flex: 1, gap: 3},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 16},
   dropdownHeader: {
+    borderRadius: 0,
     borderWidth: 1.5,
-    borderRadius: radii.md,
-    padding: spacing.md,
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
+  },
+  squareToggleBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 0,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dropdownList: {
+    borderRadius: 0,
     borderWidth: 1,
-    borderRadius: radii.md,
-    overflow: 'hidden',
   },
   dropdownItem: {
-    padding: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    padding: 14,
+    borderBottomWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  delBtn: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4},
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 12},
-  input: {borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14},
-  uploadBtn: {borderRadius: radii.pill, paddingVertical: 12, alignItems: 'center'},
-  rowBetween: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  stepRow: {flexDirection: 'row', gap: 8},
-  stepBtn: {paddingHorizontal: 13, paddingVertical: 7, borderRadius: 8},
-  previewCard: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 8},
-  studioLink: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, alignItems: 'center'},
+  delBtn: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  checkBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 0,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  input: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 13,
+  },
+  uploadBtn: {
+    borderRadius: 0,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  ctaLabel: {
+    fontFamily: BOXY_MONO_FONT,
+    fontWeight: '800',
+    fontSize: 12,
+    letterSpacing: 1.1,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  rowTitle: {fontWeight: '700', fontSize: 14},
+  toggleTextCol: {flex: 1, gap: 2},
+  hairline: {height: 1, width: '100%'},
+  previewCard: {gap: 10},
 });

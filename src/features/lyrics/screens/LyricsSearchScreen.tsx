@@ -15,8 +15,13 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
 import {DownloadHistoryEntry, SearchHistoryEntry} from '@/core/types';
+import {
+  BOXY_MONO_FONT,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+} from '@/features/settings/components/BoxySettingsPrimitives';
 import {CanonicalLyricsDocument, LocalLyricsIndexItem} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument, fromLyricsDocumentToCanonical} from '../canonical/lyricsJsonParser';
 import {ConvertedLyricsPreviewModal} from '../components/ConvertedLyricsPreviewModal';
@@ -313,56 +318,71 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <View style={styles.headerRow}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={{color: theme.textSecondary, fontWeight: '700'}}>← Back</Text>
-        </Pressable>
-        <View style={styles.quickNav}>
-          <Pressable onPress={() => navigation.navigate('LyricsLibrary')}>
-            <Text style={{color: theme.accent, fontWeight: '700'}}>Library</Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('CreateLyrics')}>
-            <Text style={{color: theme.accent, fontWeight: '700'}}>+ Create</Text>
-          </Pressable>
-        </View>
-      </View>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Lyrics Search"
+        backLabel="Back"
+        onBack={() => navigation.goBack()}
+        subtitle="Multi-provider sync search · history · JSON exports"
+        rightSlot={
+          <View style={styles.quickNav}>
+            <Pressable
+              onPress={() => navigation.navigate('LyricsLibrary')}
+              style={[styles.quickBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
+              <Text style={[styles.quickBtnText, {color: theme.accent}]}>LIBRARY</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => navigation.navigate('CreateLyrics')}
+              style={[styles.quickBtn, {borderColor: theme.accent, backgroundColor: theme.surface}]}>
+              <Text style={[styles.quickBtnText, {color: theme.accent}]}>+ CREATE</Text>
+            </Pressable>
+          </View>
+        }
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Multi-Provider Lyrics Search
-      </Text>
+      <BoxySectionHeader theme={theme} label="SEARCH PROVIDERS" />
 
       <TextInput
         value={title}
         onChangeText={setTitle}
         placeholder="Song title"
         placeholderTextColor={theme.textMuted}
-        style={[styles.input, {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder}]}
+        style={[
+          styles.input,
+          {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder},
+        ]}
       />
       <TextInput
         value={artist}
         onChangeText={setArtist}
         placeholder="Artist name"
         placeholderTextColor={theme.textMuted}
-        style={[styles.input, {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder}]}
+        style={[
+          styles.input,
+          {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder},
+        ]}
       />
       <TextInput
         value={album}
         onChangeText={setAlbum}
         placeholder="Album (optional)"
         placeholderTextColor={theme.textMuted}
-        style={[styles.input, {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder}]}
+        style={[
+          styles.input,
+          {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder},
+        ]}
       />
 
       <Pressable
         testID="lyrics-search-submit-btn"
         onPress={handleSearch}
-        style={[styles.searchBtn, {backgroundColor: theme.accent, borderRadius: radii.pill}]}>
+        style={[styles.searchBtn, {backgroundColor: theme.accent, borderColor: theme.accent}]}>
         <Text style={[styles.searchText, {color: theme.onAccent}]}>
           {isSearching ? 'Searching All Providers…' : 'Search All Providers'}
         </Text>
       </Pressable>
 
-      {feedback ? <Text style={{color: theme.success, fontWeight: '700'}}>{feedback}</Text> : null}
+      {feedback ? <Text style={[styles.feedbackText, {color: theme.success}]}>{feedback}</Text> : null}
 
       {cards.map(card => (
         <View
@@ -372,7 +392,13 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
             <Text style={[styles.providerName, {color: theme.textPrimary}]}>{card.providerName}</Text>
             <View style={styles.statusWrap}>
               {card.status === 'searching' && <ActivityIndicator size="small" color={theme.accent} />}
-              <Text style={{color: statusColor(card.status), fontSize: 12, fontWeight: '800'}}>
+              <Text
+                style={{
+                  color: statusColor(card.status),
+                  fontFamily: BOXY_MONO_FONT,
+                  fontSize: 11,
+                  fontWeight: '800',
+                }}>
                 {card.statusMessage}
               </Text>
             </View>
@@ -389,7 +415,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                 {item.document.artist}
                 {item.document.album ? ` · ${item.document.album}` : ''}
               </Text>
-              <Text style={{color: theme.accent, fontSize: 12, fontWeight: '700'}}>
+              <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}}>
                 Sync: {item.document.syncLevel.toUpperCase()} · Match {Math.round(item.confidence * 100)}% ·{' '}
                 {item.document.lines.length} lines
               </Text>
@@ -441,21 +467,24 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
       {/* Previous Search History */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={[styles.sectionLabel, {color: theme.textMuted}]}>PREVIOUS SEARCH HISTORY</Text>
+        <View style={{flex: 1}}>
+          <BoxySectionHeader theme={theme} label="PREVIOUS SEARCH HISTORY" withDivider />
+        </View>
         {searchHistory.length > 0 ? (
           <Pressable
             onPress={() => {
               lyricsHistoryService.clearSearchHistory();
               setSearchHistory([]);
-            }}>
-            <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>Clear</Text>
+            }}
+            style={[styles.smallActionBox, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
+            <Text style={[styles.smallActionText, {color: theme.accent}]}>CLEAR</Text>
           </Pressable>
         ) : null}
       </View>
 
       {searchHistory.length === 0 ? (
         <View style={[styles.emptyCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-          <Text style={{color: theme.textMuted, fontSize: 12}}>
+          <Text style={[styles.monoMuted, {color: theme.textMuted}]}>
             Your past lyrics searches will appear here.
           </Text>
         </View>
@@ -465,7 +494,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
             key={entry.id}
             style={[styles.historyRow, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <Pressable
-              style={{flex: 1, gap: 2}}
+              style={{flex: 1, gap: 3}}
               onPress={() => {
                 setTitle(entry.title);
                 setArtist(entry.artist);
@@ -475,7 +504,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
               <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 14}} numberOfLines={1}>
                 {entry.title} — {entry.artist}
               </Text>
-              <Text style={{color: theme.textSecondary, fontSize: 11}}>
+              <Text style={[styles.monoMuted, {color: theme.textSecondary}]}>
                 {entry.resultCount} matches
                 {entry.bestSyncLevel ? ` · Best: ${entry.bestSyncLevel.toUpperCase()}` : ''}
                 {entry.bestProvider ? ` (${entry.bestProvider})` : ''}
@@ -483,8 +512,9 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
             </Pressable>
             <Pressable
               onPress={() => setSearchHistory(lyricsHistoryService.removeSearchEntry(entry.id))}
-              hitSlop={8}>
-              <Text style={{color: theme.textMuted, fontSize: 13, fontWeight: '800'}}>✕</Text>
+              hitSlop={8}
+              style={[styles.removeBox, {borderColor: theme.cardBorder}]}>
+              <Text style={{color: theme.textMuted, fontSize: 11, fontWeight: '800'}}>✕</Text>
             </Pressable>
           </View>
         ))
@@ -492,17 +522,19 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
       {/* Lyrics Download History & Master Files */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={[styles.sectionLabel, {color: theme.textMuted}]}>
-          LYRICS DOWNLOAD HISTORY & FILES
-        </Text>
-        <Pressable onPress={() => navigation.navigate('LyricsLibrary')}>
-          <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>Full Library →</Text>
+        <View style={{flex: 1}}>
+          <BoxySectionHeader theme={theme} label="LYRICS DOWNLOAD HISTORY & FILES" withDivider />
+        </View>
+        <Pressable
+          onPress={() => navigation.navigate('LyricsLibrary')}
+          style={[styles.smallActionBox, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
+          <Text style={[styles.smallActionText, {color: theme.accent}]}>LIBRARY &gt;</Text>
         </Pressable>
       </View>
 
       {combinedDownloads.length === 0 ? (
         <View style={[styles.emptyCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-          <Text style={{color: theme.textMuted, fontSize: 12}}>
+          <Text style={[styles.monoMuted, {color: theme.textMuted}]}>
             Downloaded lyrics, source files, and Lyrq master JSON files appear here.
           </Text>
         </View>
@@ -512,11 +544,11 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
             key={item.key}
             style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.providerHeader}>
-              <View style={{flex: 1}}>
+              <View style={{flex: 1, gap: 2}}>
                 <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 14}} numberOfLines={1}>
                   {item.title}
                 </Text>
-                <Text style={{color: theme.textSecondary, fontSize: 12}} numberOfLines={1}>
+                <Text style={[styles.monoMuted, {color: theme.textSecondary}]} numberOfLines={1}>
                   {item.artist} · {item.provider} · {item.syncLabel}
                 </Text>
               </View>
@@ -592,36 +624,55 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 12, paddingBottom: 40},
-  headerRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  quickNav: {flexDirection: 'row', gap: 16},
-  heading: {fontSize: 24, fontWeight: '900'},
-  input: {borderWidth: 1, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15},
-  searchBtn: {paddingVertical: 14, alignItems: 'center'},
-  searchText: {fontSize: 15, fontWeight: '800'},
-  providerCard: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 10},
+  quickNav: {flexDirection: 'row', gap: 8},
+  quickBtn: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 10, paddingVertical: 6},
+  quickBtnText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800', letterSpacing: 1},
+  input: {
+    borderWidth: 1,
+    borderRadius: 0,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 14,
+    fontFamily: BOXY_MONO_FONT,
+  },
+  searchBtn: {borderWidth: 1, borderRadius: 0, paddingVertical: 13, alignItems: 'center'},
+  searchText: {fontFamily: BOXY_MONO_FONT, fontSize: 13, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase'},
+  feedbackText: {fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700'},
+  providerCard: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 10},
   providerHeader: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   providerName: {fontSize: 15, fontWeight: '800'},
   statusWrap: {flexDirection: 'row', alignItems: 'center', gap: 6},
-  itemBox: {borderWidth: 1, borderRadius: radii.sm, padding: 12, gap: 4},
+  itemBox: {borderWidth: 1, borderRadius: 0, padding: 12, gap: 4},
   resultTitle: {fontSize: 16, fontWeight: '800'},
-  resultSub: {fontSize: 13},
+  resultSub: {fontFamily: BOXY_MONO_FONT, fontSize: 12},
   actionsRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6},
-  actionBtn: {paddingHorizontal: 11, paddingVertical: 6, borderRadius: radii.pill},
+  actionBtn: {paddingHorizontal: 11, paddingVertical: 6, borderRadius: 0},
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
+    alignItems: 'flex-end',
+    gap: 10,
+    marginTop: 4,
   },
-  sectionLabel: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2},
-  emptyCard: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md},
+  smallActionBox: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 10, paddingVertical: 5, marginBottom: 2},
+  smallActionText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800', letterSpacing: 1},
+  monoMuted: {fontFamily: BOXY_MONO_FONT, fontSize: 11},
+  emptyCard: {borderWidth: 1, borderRadius: 0, padding: spacing.md},
   historyRow: {
     borderWidth: 1,
-    borderRadius: radii.md,
+    borderRadius: 0,
     paddingHorizontal: 14,
     paddingVertical: 11,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  removeBox: {
+    width: 26,
+    height: 26,
+    borderWidth: 1,
+    borderRadius: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -4,15 +4,28 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {LyricsSurfaceType, RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {
-  BackArrowIcon,
+  FontIcon,
   LockIcon,
   NotificationIcon,
   OverlayIcon,
+  SearchIcon,
+  SourcesIcon,
+  SyncIcon,
   WidgetIcon,
 } from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {spacing} from '@/core/theme/tokens';
+import {
+  BOXY_MONO_FONT,
+  BoxyCard,
+  BoxyIconFrame,
+  BoxyNavRow,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+  boxySwitchProps,
+} from '../components/BoxySettingsPrimitives';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsSettings'>;
 
@@ -55,140 +68,149 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
           paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-        <BackArrowIcon size={20} color={theme.textPrimary} />
-        <Text style={{color: theme.textSecondary, fontWeight: '700'}}>Settings</Text>
-      </Pressable>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Lyrics"
+        backLabel="Settings"
+        onBack={() => navigation.goBack()}
+        subtitle="Surfaces, display rules, sync engine & studio"
+      />
 
-      <Text style={[styles.heading, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-        Lyrics Settings
-      </Text>
+      <BoxySectionHeader
+        theme={theme}
+        label="Android Lyrics Surfaces (While Audio Plays)"
+      />
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>
-        ANDROID LYRICS SURFACES (ONLY WHILE AUDIO PLAYS)
-      </Text>
-
-      {/* Lockscreen Lyrics */}
       <SurfaceRowCard
+        theme={theme}
         icon={<LockIcon size={19} color={theme.accent} />}
         title="Lockscreen Lyrics"
-        subtitle={`${BG_LABELS[surfaces.lockscreen.backgroundMode]} · ${surfaces.lockscreen.presentation.replace('_', ' ')} · Tap to customize`}
+        subtitle={`${BG_LABELS[surfaces.lockscreen.backgroundMode]} · ${surfaces.lockscreen.presentation.replace('_', ' ')} · Tap to edit`}
         enabled={surfaces.lockscreen.enabled}
         onToggle={enabled => updateLockscreenSurface({enabled})}
         onPress={() => openSurface('lockscreen')}
       />
 
-      {/* Notification Panel Lyrics */}
       <SurfaceRowCard
+        theme={theme}
         icon={<NotificationIcon size={19} color={theme.accent} />}
         title="Notification Panel Lyrics"
-        subtitle={`${BG_LABELS[surfaces.notification.backgroundMode]} · Live line updates · Tap to customize`}
+        subtitle={`${BG_LABELS[surfaces.notification.backgroundMode]} · Live line updates · Tap to edit`}
         enabled={surfaces.notification.enabled}
         onToggle={enabled => updateNotificationSurface({enabled})}
         onPress={() => openSurface('notification')}
       />
 
-      {/* Home Screen Widget */}
       <SurfaceRowCard
+        theme={theme}
         icon={<WidgetIcon size={19} color={theme.accent} />}
         title="Home Screen Widget"
-        subtitle={`${BG_LABELS[surfaces.widget.backgroundMode]} · ${surfaces.widget.linesCount} lines · Tap to customize`}
+        subtitle={`${BG_LABELS[surfaces.widget.backgroundMode]} · ${surfaces.widget.linesCount} lines · Tap to edit`}
         enabled={surfaces.widget.enabled}
         onToggle={enabled => updateWidgetSurface({enabled})}
         onPress={() => openSurface('widget')}
       />
 
-      {/* Floating Lyrics Pill Overlay */}
       <SurfaceRowCard
+        theme={theme}
         icon={<OverlayIcon size={19} color={theme.accent} />}
-        title="Floating Lyrics Pill (Overlay)"
-        subtitle={`${BG_LABELS[surfaces.floatingOverlay.backgroundMode]} · Draggable over apps · Tap to customize`}
+        title="Floating Lyrics Pill"
+        subtitle={`${BG_LABELS[surfaces.floatingOverlay.backgroundMode]} · Draggable overlay · Tap to edit`}
         enabled={surfaces.floatingOverlay.enabled}
         onToggle={enabled => updateFloatingOverlaySurface({enabled})}
         onPress={() => openSurface('floatingOverlay')}
       />
 
-      {/* In-App Behavior */}
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="In-App Behavior" withDivider />
+      <BoxyCard theme={theme}>
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
               In-App Auto-Rotate (Portrait & Landscape)
             </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Allows seamless portrait and landscape lyrics display inside the app
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              Seamless orientation transitions inside Lyrq
             </Text>
           </View>
           <Switch
             value={surfaces.inAppAutoRotate}
             onValueChange={v => updateSurfaces({inAppAutoRotate: v})}
+            {...boxySwitchProps(theme, surfaces.inAppAutoRotate)}
           />
         </View>
 
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
               Keep Screen Awake in App
             </Text>
           </View>
           <Switch
             value={surfaces.inAppKeepScreenAwake}
             onValueChange={v => updateSurfaces({inAppKeepScreenAwake: v})}
+            {...boxySwitchProps(theme, surfaces.inAppKeepScreenAwake)}
           />
         </View>
 
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
               Auto Search Lyrics When Song Plays
             </Text>
           </View>
           <Switch
             value={autoLyricsSearch}
             onValueChange={v => updateSettings({autoLyricsSearch: v})}
+            {...boxySwitchProps(theme, autoLyricsSearch)}
           />
         </View>
 
+        <View style={[styles.hairline, {backgroundColor: theme.cardBorder}]} />
+
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
               Background Lyrics Service
             </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Keeps Widget, Lockscreen, Notification & Overlay live when minimized
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              Keeps Widget, Lockscreen, Notification & Overlay live
             </Text>
           </View>
           <Switch
             value={foregroundServiceEnabled}
             onValueChange={v => updateSettings({foregroundServiceEnabled: v})}
+            {...boxySwitchProps(theme, foregroundServiceEnabled)}
           />
         </View>
-      </View>
+      </BoxyCard>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>
-        HOME PAGE CONTROLS AUTO-HIDE
-      </Text>
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+      <BoxySectionHeader theme={theme} label="Home Controls Auto-Hide" withDivider />
+      <BoxyCard theme={theme}>
         <View style={styles.toggleRow}>
-          <View style={{flex: 1, paddingRight: 10}}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-              Auto-hide lyrics controls
+          <View style={styles.toggleTextCol}>
+            <Text style={[styles.rowTitle, {color: theme.textPrimary}]}>
+              Auto-Hide Clickable Icons
             </Text>
-            <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Tap the screen to show the style selector, lyrics details and expand button. Playback controls stay visible.
+            <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+              Hides Info, Studio, Settings & Expand after inactivity
             </Text>
           </View>
           <Switch
             testID="home-controls-autohide-toggle"
             value={homeControlsAutoHide}
             onValueChange={v => updateSettings({homeControlsAutoHide: v})}
+            {...boxySwitchProps(theme, homeControlsAutoHide)}
           />
         </View>
 
         {homeControlsAutoHide ? (
           <View style={styles.delayBlock}>
-            <Text style={{color: theme.textPrimary, fontWeight: '700', fontSize: 13}}>
-              Hide controls after {Math.round(homeControlsAutoHideMs / 1000)}s
+            <Text style={[styles.monoSub, {color: theme.textPrimary, fontWeight: '800'}]}>
+              HIDE AFTER: {Math.round(homeControlsAutoHideMs / 1000)}S
             </Text>
             <View style={styles.delayRow}>
               {[2000, 3000, 5000, 8000, 10000].map(ms => {
@@ -202,13 +224,16 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
                     style={[
                       styles.delayChip,
                       {
-                        backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                        backgroundColor: selected
+                          ? theme.accent
+                          : hexWithAlpha(theme.textPrimary, 0.03),
                         borderColor: selected ? theme.accent : theme.cardBorder,
                       },
                     ]}>
                     <Text
                       style={{
                         color: selected ? theme.onAccent : theme.textPrimary,
+                        fontFamily: BOXY_MONO_FONT,
                         fontSize: 12,
                         fontWeight: '800',
                       }}>
@@ -220,31 +245,39 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
             </View>
           </View>
         ) : null}
-      </View>
+      </BoxyCard>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>SEARCH, SYNC & STUDIO</Text>
+      <BoxySectionHeader theme={theme} label="Search, Sync & Studio" withDivider />
 
-      <NavRow
+      <BoxyNavRow
+        theme={theme}
+        icon={<SearchIcon size={18} color={theme.accent} />}
         title="Lyrics Search & History"
-        subtitle="Multi-provider search, search history, downloads, source files & Master JSON export"
+        subtitle="Multi-provider search, downloads, source files & Master JSON"
         onPress={() => navigation.navigate('LyricsSearch')}
       />
 
-      <NavRow
+      <BoxyNavRow
+        theme={theme}
+        icon={<SyncIcon size={18} color={theme.accent} />}
         title="Lyrics Sync Settings"
-        subtitle={`Preferred: ${preferredSyncMode.toUpperCase()} · Auto-select richest sync & Phoneme JSON conversion`}
+        subtitle={`Preferred: ${preferredSyncMode.toUpperCase()} · Auto-best & Phoneme JSON`}
         onPress={() => navigation.navigate('LyricsSyncSettings')}
       />
 
-      <NavRow
+      <BoxyNavRow
+        theme={theme}
+        icon={<SourcesIcon size={18} color={theme.accent} />}
         title="Music & Lyrics Sources"
-        subtitle="Apple Music, Spotify, YouTube, YouTube Music, LRCLIB, LiriQo, NetEase & Custom APIs"
+        subtitle="Players, LRCLIB, LiriQo, NetEase & Custom APIs"
         onPress={() => navigation.navigate('MusicSources')}
       />
 
-      <NavRow
+      <BoxyNavRow
+        theme={theme}
+        icon={<FontIcon size={18} color={theme.accent} />}
         title="Lyrics Animation Studio"
-        subtitle="Presentation styles, lyrics-only font selector, lyrics backgrounds & colors"
+        subtitle="Presentation styles, lyrics font, backgrounds & colors"
         onPress={() => navigation.navigate('LyricsAnimationStudio')}
       />
     </ScrollView>
@@ -252,81 +285,73 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
 };
 
 const SurfaceRowCard: React.FC<{
+  theme: ReturnType<typeof useTheme>;
   icon: React.ReactNode;
   title: string;
   subtitle: string;
   enabled: boolean;
   onToggle: (v: boolean) => void;
   onPress: () => void;
-}> = ({icon, title, subtitle, enabled, onToggle, onPress}) => {
-  const theme = useTheme();
-  return (
-    <View style={[styles.surfaceRow, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-      <Pressable onPress={onPress} style={styles.surfaceMain}>
-        <View style={[styles.iconBox, {backgroundColor: theme.surfaceElevated}]}>{icon}</View>
-        <View style={{flex: 1, gap: 2}}>
-          <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 15}}>{title}</Text>
-          <Text style={{color: theme.textSecondary, fontSize: 11}} numberOfLines={2}>
-            {subtitle}
-          </Text>
-        </View>
-      </Pressable>
-      <Switch value={enabled} onValueChange={onToggle} />
-    </View>
-  );
-};
-
-const NavRow: React.FC<{title: string; subtitle: string; onPress: () => void}> = ({
-  title,
-  subtitle,
-  onPress,
-}) => {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.navRow, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-      <View style={{flex: 1, gap: 2}}>
-        <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 15}}>{title}</Text>
-        <Text style={{color: theme.textSecondary, fontSize: 12}}>{subtitle}</Text>
+}> = ({theme, icon, title, subtitle, enabled, onToggle, onPress}) => (
+  <View
+    style={[
+      styles.surfaceRow,
+      {backgroundColor: theme.surface, borderColor: theme.cardBorder},
+    ]}>
+    <Pressable onPress={onPress} style={styles.surfaceMain}>
+      <BoxyIconFrame theme={theme} icon={icon} />
+      <View style={styles.surfaceTextCol}>
+        <Text
+          style={{
+            color: theme.textPrimary,
+            fontWeight: '800',
+            fontSize: 15,
+            fontFamily: theme.appFontFamily,
+          }}>
+          {title}
+        </Text>
+        <Text style={[styles.monoSub, {color: theme.textSecondary}]} numberOfLines={2}>
+          {subtitle}
+        </Text>
       </View>
-      <Text style={{color: theme.textMuted, fontSize: 18, fontWeight: '700'}}>›</Text>
     </Pressable>
-  );
-};
+    <Switch
+      value={enabled}
+      onValueChange={onToggle}
+      {...boxySwitchProps(theme, enabled)}
+    />
+  </View>
+);
 
 const styles = StyleSheet.create({
   container: {flex: 1},
   content: {padding: spacing.lg, gap: 11},
-  backBtn: {flexDirection: 'row', alignItems: 'center', gap: 4},
-  heading: {fontSize: 26, fontWeight: '900'},
-  section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 8},
   surfaceRow: {
+    borderRadius: 0,
     borderWidth: 1,
-    borderRadius: radii.md,
-    padding: 12,
+    padding: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
   surfaceMain: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12},
-  iconBox: {width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14, marginTop: 4},
-  toggleRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  delayBlock: {gap: 8},
-  delayRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
-  delayChip: {
-    borderWidth: 1,
-    borderRadius: radii.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  navRow: {
-    borderWidth: 1,
-    borderRadius: radii.md,
-    padding: spacing.md,
+  surfaceTextCol: {flex: 1, gap: 3},
+  toggleRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 10,
+  },
+  toggleTextCol: {flex: 1, gap: 2},
+  rowTitle: {fontWeight: '700', fontSize: 14},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11, lineHeight: 16},
+  hairline: {height: 1, width: '100%'},
+  delayBlock: {gap: 8, marginTop: 4},
+  delayRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  delayChip: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
   },
 });
