@@ -2,9 +2,12 @@ package com.lyrq.orbit;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.SystemClock;
@@ -19,12 +22,8 @@ import java.util.List;
 
 /** A single display-synced canvas shared by the player and the lock screen. */
 public final class OrbitView extends View {
-    // Each stop is a distance from the camera, from the current lyric to the vanishing point.
-    private static final float[] WORD_Y = {0.56f, 0.35f, 0.16f, 0.015f};
-    private static final float[] LINE_Y = {0.575f, 0.32f, 0.145f, 0.015f};
-    private static final float[] SCALE = {1f, 0.54f, 0.31f, 0.16f};
-    private static final float[] ALPHA = {1f, 0.71f, 0.42f, 0f};
-
+    private final OrbitCamera camera = new OrbitCamera();
+    private final Paint trail = new Paint(Paint.FILTER_BITMAP_FLAG);
     private int textColor = Color.WHITE;
     private final OrbitStars stars = new OrbitStars();
     private final Tile[] cache = new Tile[6];
@@ -117,36 +116,16 @@ public final class OrbitView extends View {
         }
 
         boolean motion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
-        float depth = motion ? track.depth(now, active, lineMode) : active;
-        int front = (int) Math.floor(depth);
-        float progress = depth - front;
-        float flight = 4f * progress * (1f - progress);
-        float time = motion ? now * 0.00017f + (depth + 1f) * (lineMode ? 0.16f : 0.086f) : 0;
-        stars.draw(canvas, w, h, density, time, flight);
+        camera.position(track, now, active, lineMode, motion);
+        stars.draw(canvas, w, h, density, camera, motion ? now : 0);
 
-        // Draw back to front. Only the exiting lyric has a short radial motion trail.
-        for (int i = Math.min(front + 3, track.cues.size() - 1); i >= Math.max(front, 0); i--) {
-            String text = track.cues.get(i).text;
-            if (text.isEmpty()) continue;
-            int slot = i % cache.length;
-            Tile tile = cache[slot];
-            if (tile == null || tile.index != i) {
-                tile = new Tile(i, text, w, h);
-                cache[slot] = tile;
-            }
-            if (i == front) {
-                float fade = (1f - progress) * (1f - progress);
-                if (progress > 0.04f && fade > 0.025f) {
-                    for (int k = 1; k <= 8; k++) {
-                        tile.draw(canvas, -progress - k * flight * 0.014f, fade * flight * (0.14f - k * 0.013f));
-                    }
-                }
-                tile.draw(canvas, -progress, fade * (1f - 0.46f * flight));
-            } else {
-                int step = i - front;
-                float t = step == 1 ? 1f - (1f - progress) * (1f - progress) : progress;
-                tile.draw(canvas, step - t, mix(ALPHA[step], ALPHA[step - 1], t));
-            }
+        // All planes share one camera, including the departing lyric. A plane
+        // is first shaped when it is still beyond the visible depth range.
+        int last = Math.min(camera.front + (lineMode ? 3 : 4), track.cues.size() - 1);
+        int first = Math.max(camera.front, 0);
+        for (int i = last; i >= first; i--) {
+            Tile tile = tileAt(i);
+            if (tile != null) tile.draw(canvas, i > first ? tileAt(i - 1) : null);
         }
         if (!playing || !isShown() || getWindowVisibility() != VISIBLE) return;
         if (motion) postInvalidateOnAnimation();
@@ -156,8 +135,16 @@ public final class OrbitView extends View {
         }
     }
 
-    private static float mix(float a, float b, float t) {
-        return a + (b - a) * t;
+    private Tile tileAt(int index) {
+        String text = track.cues.get(index).text;
+        if (text.isEmpty()) return null;
+        int slot = index % cache.length;
+        Tile tile = cache[slot];
+        if (tile == null || tile.index != index) {
+            tile = new Tile(index, text, getWidth(), getHeight());
+            cache[slot] = tile;
+        }
+        return tile;
     }
 
     /** Shape once at the largest readable size. Transforming the result never reflows a line. */
@@ -165,7 +152,9 @@ public final class OrbitView extends View {
         final int index;
         final StaticLayout layout;
         final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        final float fit, shift;
+        final float fit, worldX, maskScale;
+        final float top, bottom, halfWidth;
+        final Bitmap mask;
 
         Tile(int index, String text, int w, int h) {
             this.index = index;
@@ -192,32 +181,85 @@ public final class OrbitView extends View {
                 .setIncludePad(true)
                 .build();
             fit = Math.min(1f, (lineMode ? 0.306f : 0.254f) * h / layout.getHeight());
-            float slack = Math.max(0, w - Layout.getDesiredWidth(text, paint) * fit);
-            shift = lineMode ? 0 : (index % 2 == 0 ? -1 : 1) * Math.min(0.066f * w, slack * 0.24f);
+            worldX = camera.worldX(index);
+            // Ink bounds exclude the font's extra padding. They allow a
+            // nearer plane to obscure a distant one without moving either.
+            Rect bounds = new Rect();
+            int last = layout.getLineCount() - 1;
+            paint.getTextBounds(text, 0, layout.getLineEnd(0), bounds);
+            top = (layout.getLineBaseline(0) + bounds.top - layout.getHeight() * 0.5f) * fit;
+            paint.getTextBounds(text, layout.getLineStart(last), text.length(), bounds);
+            bottom = (layout.getLineBaseline(last) + bounds.bottom - layout.getHeight() * 0.5f) * fit;
+            halfWidth = (last > 0 ? width : layout.getLineWidth(0)) * fit * 0.5f;
+
+            // A small soft glyph mask is enough for the shutter samples.
+            // Keep StaticLayout for the sharp text at every reading distance.
+            maskScale = Math.min(0.5f, 0.56f * fit / density);
+            mask = Bitmap.createBitmap((int) Math.ceil(layout.getWidth() * maskScale),
+                (int) Math.ceil(layout.getHeight() * maskScale), Bitmap.Config.ALPHA_8);
+            Canvas raster = new Canvas(mask);
+            raster.scale(maskScale, maskScale);
+            paint.setMaskFilter(new BlurMaskFilter(1.65f * density, BlurMaskFilter.Blur.NORMAL));
+            layout.draw(raster);
+            paint.setMaskFilter(null);
         }
 
-        void draw(Canvas canvas, float distance, float opacity) {
-            if (opacity < 0.004f) return;
-            float[] y = lineMode ? LINE_Y : WORD_Y;
-            float scale, center;
-            if (distance < 0) {
-                float travel = distance * distance * 0.74f - distance * 0.26f;
-                scale = 1f + travel * (lineMode ? 0.95f : 1.75f);
-                center = y[0] + 0.66f * travel;
-            } else {
-                int near = Math.min(2, (int) distance);
-                float fraction = distance - near;
-                scale = mix(SCALE[near], SCALE[near + 1], fraction);
-                center = mix(y[near], y[near + 1], fraction);
+        private float visibilityBehind(Tile nearer, float distance) {
+            float nearScale = 1f / camera.distance(nearer.index);
+            float scale = 1f / distance;
+            float vertical = (camera.centerY(nearScale) - camera.centerY(scale)) * getHeight()
+                + nearer.top * nearScale - bottom * scale;
+            float horizontal = Math.abs((worldX - camera.x) * scale - (nearer.worldX - camera.x) * nearScale)
+                * getWidth() - halfWidth * scale - nearer.halfWidth * nearScale;
+            float clear = OrbitCamera.smooth((Math.max(vertical, horizontal) + density) / (4f * density));
+            // Two short words stay visible in depth even when their ink
+            // bounds graze. Start fading the more distant previews gradually.
+            float occlusion = lineMode ? 1f : OrbitCamera.smooth((distance - 2.65f) / 0.95f);
+            return 1f - (1f - clear) * occlusion;
+        }
+
+        void draw(Canvas canvas, Tile nearer) {
+            float distance = camera.distance(index);
+            if (distance <= 0.24f) return;
+            float far = lineMode ? 4.45f : 4.8f;
+            float opacity = OrbitCamera.smooth((far - distance) / (far - 1f))
+                * OrbitCamera.smooth((distance - 0.24f) / 0.48f);
+            if (nearer != null && camera.distance(nearer.index) >= 1f) {
+                opacity *= visibilityBehind(nearer, distance);
             }
+            if (opacity < 0.004f) return;
+            float blur = OrbitCamera.smooth((camera.travel - 0.025f) / 0.115f)
+                * OrbitCamera.smooth((1.01f - distance) / 0.29f);
+            if (blur > 0.01f) {
+                trail.setColor(textColor);
+                final int samples = 12;
+                for (int k = 0; k < samples; k++) {
+                    float shutter = (k + 0.5f) / samples - 0.5f;
+                    float z = distance - shutter * camera.travel;
+                    float x = camera.x + shutter * camera.lateralTravel;
+                    float weight = 1.5f - 4f * shutter * shutter;
+                    trail.setAlpha(Math.round(255f * opacity * blur * weight / samples));
+                    project(canvas, x, z, 1f / maskScale);
+                    canvas.drawBitmap(mask, -mask.getWidth() * 0.5f, -mask.getHeight() * 0.5f, trail);
+                    canvas.restore();
+                }
+            }
+            if (blur >= 0.999f) return;
             paint.setColor(textColor);
-            paint.setAlpha(Math.round(opacity * 255f));
-            canvas.save();
-            canvas.translate(getWidth() * 0.5f + shift * scale, getHeight() * center);
-            canvas.scale(scale * fit, scale * fit);
+            paint.setAlpha(Math.round(opacity * (1f - blur) * 255f));
+            project(canvas, camera.x, distance, 1f);
             canvas.translate(-layout.getWidth() * 0.5f, -layout.getHeight() * 0.5f);
             layout.draw(canvas);
             canvas.restore();
+        }
+
+        private void project(Canvas canvas, float eyeX, float distance, float resolution) {
+            float scale = 1f / distance;
+            canvas.save();
+            canvas.translate(getWidth() * (0.5f + (worldX - eyeX) * scale),
+                getHeight() * camera.centerY(scale));
+            float zoom = fit * scale * resolution;
+            canvas.scale(zoom, zoom);
         }
     }
 }

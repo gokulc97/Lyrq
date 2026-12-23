@@ -49,24 +49,26 @@ public final class OrbitTimeline {
         return lo - 1;
     }
 
-    // Limit the flight on both sides of a boundary. Fast passages still have
-    // time to settle, without queuing animations that could fall behind playback.
-    private float radius(int i, boolean line) {
-        long start = cues.get(i).start;
-        long before = i > 0 ? start - cues.get(i - 1).start : start;
-        long after = i + 1 < cues.size() ? cues.get(i + 1).start - start : Long.MAX_VALUE;
-        return Math.min(line ? 185f : 117f, Math.min(before, after) * 0.32f);
+    private float approach(int i, boolean line) {
+        long previous = i > 0 ? cues.get(i - 1).start : 0;
+        return Math.min(line ? 310f : 224f, (cues.get(i).start - previous) * 0.60f);
     }
 
+    private float settle(int i, boolean line) {
+        float tail = approach(i, line) * 0.64f;
+        if (i + 1 == cues.size()) return tail;
+        return Math.min(tail, (cues.get(i + 1).start - cues.get(i).start) * 0.37f);
+    }
+
+    // The camera is already past the departing word at the new vocal onset.
+    // Approach + settle occupy at most 97% of any interval, even on fast runs.
     float depth(long position, int index, boolean line) {
-        int boundary = index + 1;
-        if (index >= 0 && position - cues.get(index).start < radius(index, line)) {
-            boundary = index;
-        }
+        int boundary = index >= 0 && position - cues.get(index).start < settle(index, line)
+            ? index : index + 1;
         if (boundary >= cues.size()) return index;
-        float r = radius(boundary, line);
-        if (r <= 0) return index;
-        float t = 0.5f + (position - cues.get(boundary).start) / (2f * r);
+        float lead = approach(boundary, line);
+        if (lead <= 0) return index;
+        float t = (position - cues.get(boundary).start + lead) / (lead + settle(boundary, line));
         if (t <= 0 || t >= 1) return index;
         return boundary - 1 + t * t * (3f - 2f * t);
     }
