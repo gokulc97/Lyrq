@@ -317,6 +317,16 @@ export const PlaylistIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}
   );
 };
 
+export const LyricsStyleIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={3} y={4} width={18} height={11} stroke={color} strokeWidth={2} />
+      <Path d="M7 8H17M7 11.5H13" stroke={color} strokeWidth={2} strokeLinecap="square" />
+      <Rect x={5} y={18} width={14} height={2.5} fill={color} />
+    </Svg>
+  );
+};
+
 export const ChevronRightIcon: React.FC<IconProps> = ({size = 14, color = '#FFFFFF'}) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

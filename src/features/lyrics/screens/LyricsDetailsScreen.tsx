@@ -694,11 +694,11 @@ const styles = StyleSheet.create({
   },
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 10},
   songHero: {flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4},
-  artwork: {width: 56, height: 56, borderRadius: 10},
+  artwork: {width: 56, height: 56, borderRadius: 0},
   artworkFallback: {
     width: 56,
     height: 56,
-    borderRadius: 10,
+    borderRadius: 0,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -708,7 +708,7 @@ const styles = StyleSheet.create({
   providerBadge: {
     width: 34,
     height: 34,
-    borderRadius: 8,
+    borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },

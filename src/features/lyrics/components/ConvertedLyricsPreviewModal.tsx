@@ -423,7 +423,7 @@ const styles = StyleSheet.create({
   trackHeader: {borderWidth: 1, borderRadius: radii.md, padding: spacing.sm, gap: 4},
   nodeCard: {borderWidth: 1, borderRadius: radii.md, padding: spacing.sm, gap: 6},
   nodeHeader: {flexDirection: 'row', alignItems: 'center', gap: 6},
-  badge: {borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2},
+  badge: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 6, paddingVertical: 2},
   childGroup: {borderLeftWidth: 2, paddingLeft: 10, marginTop: 6, gap: 6},
   wordBlock: {gap: 4},
   sylBlock: {gap: 4},

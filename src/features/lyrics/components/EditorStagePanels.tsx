@@ -513,12 +513,12 @@ const styles = StyleSheet.create({
   pagerBtn: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 6,
+    borderRadius: 0,
   },
   nudgeRow: {flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap'},
   numInput: {
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 0,
     paddingHorizontal: 8,
     paddingVertical: 4,
     fontSize: 12,
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   nudgeBtns: {flexDirection: 'row', gap: 4},
-  nudgeBtn: {paddingHorizontal: 7, paddingVertical: 5, borderRadius: 6},
+  nudgeBtn: {paddingHorizontal: 7, paddingVertical: 5, borderRadius: 0},
   structGroup: {gap: 8, marginTop: 2},
   editInputRow: {flexDirection: 'row', gap: 8, alignItems: 'center'},
   editInput: {

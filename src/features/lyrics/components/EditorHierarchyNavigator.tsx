@@ -228,5 +228,5 @@ const styles = StyleSheet.create({
   nodeLabelBtn: {flex: 1, paddingVertical: 2},
   indent: {borderLeftWidth: 1, paddingLeft: 10, marginLeft: 6, gap: 4},
   phnWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2},
-  phnChip: {borderWidth: 1, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3},
+  phnChip: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 7, paddingVertical: 3},
 });

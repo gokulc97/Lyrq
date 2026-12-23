@@ -81,16 +81,11 @@ export const FullScreenMusicPlayerScreen: React.FC<Props> = ({navigation}) => {
       {/* Fixed top navigation header */}
       <View style={styles.topBar}>
         <Pressable
+          testID="fullscreen-player-back-btn"
           onPress={() => navigation.goBack()}
           hitSlop={12}
           style={styles.navButton}>
           <Text style={[styles.navText, {color: theme.textSecondary}]}>← Back</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => navigation.navigate('FullScreenLyrics')}
-          hitSlop={12}
-          style={styles.navButton}>
-          <Text style={[styles.navText, {color: theme.accent}]}>Lyrics →</Text>
         </Pressable>
       </View>
 
@@ -208,7 +203,7 @@ const styles = StyleSheet.create({
   },
   track: {
     height: 5,
-    borderRadius: 99,
+    borderRadius: 0,
     overflow: 'hidden',
   },
   fill: {

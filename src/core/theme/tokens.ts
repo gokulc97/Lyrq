@@ -8,11 +8,11 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  sm: 4,
-  md: 8,
-  lg: 12,
-  xl: 16,
-  pill: 999,
+  sm: 0,
+  md: 0,
+  lg: 0,
+  xl: 0,
+  pill: 0,
 } as const;
 
 export const typography = {

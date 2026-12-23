@@ -202,7 +202,7 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
                     height: Math.max(4, Math.round(peak * 36)),
                     backgroundColor:
                       waveformPeaks.length > 0 ? theme.textMuted : theme.surfaceElevated,
-                    borderRadius: 2,
+                    borderRadius: 0,
                     opacity: 0.55,
                   }}
                 />
@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
   miniBtn: {
     paddingHorizontal: 8,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 0,
   },
   timelineScroll: {
     maxHeight: 138,
@@ -358,7 +358,7 @@ const styles = StyleSheet.create({
     height: 16,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderRadius: 4,
+    borderRadius: 0,
     paddingHorizontal: 5,
     justifyContent: 'center',
   },
@@ -385,7 +385,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     height: 28,
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 0,
     paddingHorizontal: 8,
     justifyContent: 'center',
   },
@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
     top: 2,
     bottom: 2,
     width: 4,
-    borderRadius: 2,
+    borderRadius: 0,
   },
   dragHandleRight: {
     position: 'absolute',
@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
     top: 2,
     bottom: 2,
     width: 4,
-    borderRadius: 2,
+    borderRadius: 0,
   },
   playhead: {
     position: 'absolute',

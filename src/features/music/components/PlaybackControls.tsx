@@ -48,7 +48,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
             opacity: session ? 1 : 0.4,
           },
         ]}>
-        <Text style={styles.primaryIcon}>{isPlaying ? '⏸' : '▶'}</Text>
+        <Text style={[styles.primaryIcon, {color: theme.onAccent}]}>{isPlaying ? '⏸' : '▶'}</Text>
       </Pressable>
 
       <Pressable

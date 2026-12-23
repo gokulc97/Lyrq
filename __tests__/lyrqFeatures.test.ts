@@ -479,18 +479,33 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       );
       expect(homeTree!.root.findByProps({testID: 'home-player-time-elapsed'})).toBeTruthy();
 
+      const flatStyle = (node: any) =>
+        StyleSheet.flatten(
+          typeof node.props.style === 'function' ? node.props.style({pressed: false}) : node.props.style,
+        );
       const overlay = lyricsArea.findByProps({testID: 'home-lyrics-controls-overlay'});
       expect(StyleSheet.flatten(overlay.props.style).position).toBe('absolute');
       expect(overlay.findAllByProps({testID: 'home-lyrics-details-icon'})).toHaveLength(0);
-      expect(overlay.findByProps({testID: 'home-lyrics-fullscreen-btn'})).toBeTruthy();
-      const selector = overlay.findByProps({testID: 'home-lyrics-style-btn'});
+      expect(overlay.findAllByProps({testID: 'home-lyrics-style-btn'})).toHaveLength(0);
+      const expandBtn = overlay.findByProps({testID: 'home-lyrics-fullscreen-btn'});
+      expect(expandBtn).toBeTruthy();
+      expect(flatStyle(expandBtn).borderRadius).toBe(0);
       expect(lyricsArea.findAllByProps({testID: 'home-sync-level-pill'})).toHaveLength(0);
       expect(lyricsArea.findAllByProps({testID: 'home-lyrics-studio-btn'})).toHaveLength(0);
 
-      // Tapping A| icon opens the Lyrics Background + Text Size popup instead of navigating away
+      // Style picker icon moved onto Player Card next to Next button with 0px corners
+      const styleBgBox = playerCard.findByProps({testID: 'home-style-bg-box'});
+      const selector = styleBgBox.findByProps({testID: 'home-lyrics-style-btn'});
+      const bgBtn = styleBgBox.findByProps({testID: 'home-lyrics-studio-btn'});
+      expect(flatStyle(selector).borderRadius).toBe(0);
+      expect(flatStyle(bgBtn).borderRadius).toBe(0);
+      expect(flatStyle(syncDetailsBox.findByProps({testID: 'home-lyrics-details-icon'})).borderRadius).toBe(0);
+      expect(flatStyle(syncDetailsBox.findByProps({testID: 'home-sync-status-dot'})).borderRadius).toBe(0);
+
+      // Tapping BG & Size icon opens the Lyrics Background + Text Size popup instead of navigating away
       const startSize = useSettingsStore.getState().lyricsStyle.fontSize;
       act(() => {
-        playerCard.findByProps({testID: 'home-lyrics-studio-btn'}).props.onPress();
+        bgBtn.props.onPress();
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('LyricsAnimationStudio');
       const bgPopup = homeTree!.root.findByProps({testID: 'home-bg-studio-popup'});
@@ -524,20 +539,20 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
 
-      // Opening the picker renews the same timeout and leaves the lyrics viewport in place.
+      // Opening the Style picker from the Player Card renews the auto-hide timeout
       act(() => {
         jest.advanceTimersByTime(2000);
         rootScreen.props.onStartShouldSetResponderCapture();
         selector.props.onPress();
       });
       act(() => { jest.advanceTimersByTime(2999); });
-      expect(overlay.findByProps({testID: 'home-lyrics-style-picker'})).toBeTruthy();
-      expect(overlay.findByProps({testID: 'home-style-orbit'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-style-orbit'})).toBeTruthy();
       expect(overlay.props.pointerEvents).toBe('auto');
       act(() => {
         jest.advanceTimersByTime(1);
       });
-      expect(overlay.findAllByProps({testID: 'home-lyrics-style-picker'})).toHaveLength(0);
+      expect(homeTree!.root.findAllByProps({testID: 'home-lyrics-style-picker'})).toHaveLength(0);
       expect(
         homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
@@ -545,14 +560,18 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Clicking Song Name expands Player Details smoothly in-place with Up collapse arrow back to default split
+      // Clicking Song Name expands Player Details in-place without top Lyrics button, keeping 4-box controls & Up collapse arrow
       act(() => {
         homeTree!.root.findByProps({testID: 'home-player-song-title-btn'}).props.onPress();
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenMusicPlayer');
-      expect(homeTree!.root.findByProps({testID: 'home-expanded-player-details'})).toBeTruthy();
+      const expandedDetails = homeTree!.root.findByProps({testID: 'home-expanded-player-details'});
+      expect(expandedDetails).toBeTruthy();
+      expect(expandedDetails.findAllByProps({testID: 'home-player-to-lyrics-btn'})).toHaveLength(0);
+      expect(expandedDetails.findByProps({testID: 'home-sync-details-box'})).toBeTruthy();
+      expect(expandedDetails.findByProps({testID: 'home-style-bg-box'})).toBeTruthy();
       act(() => {
-        homeTree!.root.findByProps({testID: 'home-player-collapse-btn'}).props.onPress();
+        expandedDetails.findByProps({testID: 'home-player-collapse-btn'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
 
@@ -565,10 +584,17 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-title'}).props.children).toBe('Toxic');
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
       expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-menu-btn'})).toBeTruthy();
+
+      // Rotating to Landscape in expanded Lyrics and tapping Down arrow collapses cleanly to Landscape split view
       act(() => {
-        expandedOverlay.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress();
+        rootScreen.props.onLayout({nativeEvent: {layout: {width: 896, height: 411}}});
+      });
+      expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-screen-root'}).props.style).flexDirection).toBe('row');
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-lyrics-overlay'})).toHaveLength(0);
+      expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-player-card'}).props.style).borderRightWidth).toBe(1);
 
       // Default Sync Level settings removes Phoneme presentation choice while keeping Auto-Convert to Phoneme JSON
       let syncSettingsTree: renderer.ReactTestRenderer | null = null;
