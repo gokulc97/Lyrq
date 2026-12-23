@@ -1,18 +1,18 @@
 import React, {useMemo} from 'react';
-import {Image, Platform, requireNativeComponent, StyleSheet, UIManager, View, ViewProps} from 'react-native';
+import {Platform, requireNativeComponent, StyleSheet, UIManager, View, ViewProps} from 'react-native';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import type {LyricsStyleSettings} from '@/core/types';
 import type {OrbitCue} from '../synchronization/orbitCues';
-import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 
 interface OrbitNativeProps extends ViewProps {
   cues: OrbitCue[];
   lineMode: boolean;
   fontSize: number;
   fontFamily?: string;
+  darkText: boolean;
   playbackSnapshot: number[];
 }
 
@@ -31,10 +31,8 @@ interface Props {
 export function OrbitLyricsView({cues, lineMode, styleSettings}: Props) {
   const session = useMusicStore(s => s.session);
   const offset = useSettingsStore(s => s.lyricsSyncOffsetMs);
-  const fonts = useSettingsStore(s => s.customFonts);
-  const albumBackdrop = useSettingsStore(s => s.visualEffects.enabled &&
-    s.visualEffects.effectType === 'album_art_generated');
-  const light = useTheme().mode === 'light';
+  const theme = useTheme();
+  const solid = useSettingsStore(s => s.visualEffects.enabled && s.visualEffects.effectType === 'solid_color');
   const position = useLyricsStore(s => session ? 0 : s.lastPositionMs);
   // A single clock anchor drives both the text and the stars on Android.
   // Keep a negative offset intact until after elapsed playback is added.
@@ -44,11 +42,7 @@ export function OrbitLyricsView({cues, lineMode, styleSettings}: Props) {
 
   if (!NativeOrbit) return null;
   return (
-    <View pointerEvents="none" style={[styles.canvas, light && styles.dim]}>
-      {albumBackdrop && session?.artworkUri ? (
-        <Image accessible={false} source={{uri: session.artworkUri}} resizeMode="cover"
-          style={[StyleSheet.absoluteFill, styles.art]} />
-      ) : null}
+    <View pointerEvents="none" style={styles.canvas}>
       <NativeOrbit
         testID="orbit-lyrics"
         style={styles.canvas}
@@ -56,7 +50,8 @@ export function OrbitLyricsView({cues, lineMode, styleSettings}: Props) {
         cues={cues}
         lineMode={lineMode}
         fontSize={styleSettings.fontSize}
-        fontFamily={resolveLyricsFontFamily(styleSettings.fontFamily, undefined, undefined, fonts)}
+        fontFamily={theme.appFontFamily}
+        darkText={solid && theme.isLight}
         playbackSnapshot={snapshot}
       />
     </View>
@@ -65,6 +60,4 @@ export function OrbitLyricsView({cues, lineMode, styleSettings}: Props) {
 
 const styles = StyleSheet.create({
   canvas: {flex: 1, overflow: 'hidden'},
-  dim: {backgroundColor: 'rgba(3,5,12,0.65)'},
-  art: {opacity: 0.36},
 });

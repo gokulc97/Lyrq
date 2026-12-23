@@ -85,6 +85,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
+  const appFamily = useSettingsStore(s => s.appFont.fontFamily);
   const customFonts = useSettingsStore(s => s.customFonts);
   const visualEffects = useSettingsStore(s => s.visualEffects);
   const syncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
@@ -100,7 +101,8 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
   const activeEffectOption =
     VISUAL_EFFECT_OPTIONS.find(o => o.id === activeEffectType) ?? VISUAL_EFFECT_OPTIONS[0]!;
   const allFontOptions = getAllFontOptions(customFonts);
-  const activeFontId = normalizeLyricsFontFamily(lyricsStyle.fontFamily, customFonts);
+  const orbit = effectivePresentation === 'orbit';
+  const activeFontId = normalizeLyricsFontFamily(orbit ? appFamily : lyricsStyle.fontFamily, customFonts);
   const activeFontOption =
     allFontOptions.find(o => o.id === activeFontId) ?? allFontOptions[0]!;
   const previewFont = resolveLyricsFontFamily(
@@ -251,19 +253,19 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
         </View>
       </View>
 
-      {/* Lyrics-Only Font Selector (applies wherever lyrics are displayed) */}
-      <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS FONT (LYRICS ONLY)</Text>
+      <Text style={[styles.section, {color: theme.textMuted}]}>{orbit ? 'ORBIT TYPOGRAPHY' : 'LYRICS FONT (LYRICS ONLY)'}</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <View style={styles.modeColorHeader}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>LYRICS FONT SELECTOR</Text>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>{orbit ? 'APP FONT' : 'LYRICS FONT SELECTOR'}</Text>
           <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
             {activeFontOption.shortLabel}
           </Text>
         </View>
         <Text style={{color: theme.textSecondary, fontSize: 11}}>
-          Applies exclusively to lyrics in App, Lockscreen, Home Widget, Notification, and Floating Overlay.
+          {orbit ? 'Orbit uses the typeface selected in Font Settings.' :
+            'Applies to lyrics in the app, lock screen, widget, notification and floating overlay.'}
         </Text>
-        <View style={styles.row}>
+        {!orbit && <View style={styles.row}>
           {allFontOptions.map(opt => {
             const selected = activeFontId === opt.id;
             return (
@@ -292,7 +294,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
               </Pressable>
             );
           })}
-        </View>
+        </View>}
 
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>

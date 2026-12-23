@@ -217,6 +217,8 @@ function pushNativeSurfaceConfig(state: PersistedSettings): void {
   const customLyricsFont = state.customFonts.find(
     f => f.id === state.lyricsStyle.fontFamily || f.nativeFontName === state.lyricsStyle.fontFamily,
   );
+  const appFamily = state.appFont.fontFamily;
+  const customAppFont = state.customFonts.find(f => f.id === appFamily || f.nativeFontName === appFamily);
 
   const payload = {
     primaryColor: effectivePrimary,
@@ -227,7 +229,11 @@ function pushNativeSurfaceConfig(state: PersistedSettings): void {
     displayMode: state.lyricsDisplayMode,
     presentation: state.lyricsPresentation,
     widget: state.surfaces.widget,
-    lockscreen: state.surfaces.lockscreen,
+    lockscreen: {
+      ...state.surfaces.lockscreen,
+      orbitFontFamily: customAppFont?.nativeFontName ?? appFamily,
+      orbitFontPath: customAppFont?.filePath,
+    },
     notification: state.surfaces.notification,
     floatingOverlay: state.surfaces.floatingOverlay,
   };
@@ -327,6 +333,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       const appFont = {...state.appFont, ...patch};
       const next = extractPersisted({...state, appFont});
       persist(next);
+      if (patch.fontFamily !== undefined && next.surfaces.lockscreen.presentation === 'orbit') {
+        pushNativeSurfaceConfig(next);
+      }
       return {appFont};
     });
   },

@@ -192,7 +192,9 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const syncStatusColor = hasNativeSelectedSync ? SYNC_NATIVE_DOT_COLOR : SYNC_ESTIMATED_DOT_COLOR;
 
   const fontOptions = getAllFontOptions(customFonts);
-  const activeLyricsFontId = normalizeLyricsFontFamily(lyricsStyle.fontFamily, customFonts);
+  const activeLyricsFontId = normalizeLyricsFontFamily(
+    effectivePresentation === 'orbit' ? appFont.fontFamily : lyricsStyle.fontFamily, customFonts,
+  );
   const activeLyricsFontOption =
     fontOptions.find((f) => f.id === activeLyricsFontId) ?? fontOptions[0]!;
   const previewSampleFont = resolveLyricsFontFamily(

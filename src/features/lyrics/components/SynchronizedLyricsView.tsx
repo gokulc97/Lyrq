@@ -334,7 +334,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (pr
       return <OrbitLyricsView cues={cues} lineMode={mode === 'line'} styleSettings={props.styleSettings} />;
     }
     // Untimed lyrics remain readable and manually scrollable.
-    return <SynchronizedLyricsBody {...props} presentation="minimal_centered" displayMode="line" />;
+    return <OrbitFallback {...props} />;
   }
   if (props.presentation === 'chat_messages') {
     return (
@@ -351,6 +351,12 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (pr
   }
   return <SynchronizedLyricsBody {...props} />;
 };
+
+function OrbitFallback(props: SynchronizedLyricsViewProps) {
+  const family = useSettingsStore(s => s.appFont.fontFamily);
+  const styleSettings = useMemo(() => ({...props.styleSettings, fontFamily: family}), [props.styleSettings, family]);
+  return <SynchronizedLyricsBody {...props} presentation="minimal_centered" displayMode="line" styleSettings={styleSettings} />;
+}
 
 const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
   document,

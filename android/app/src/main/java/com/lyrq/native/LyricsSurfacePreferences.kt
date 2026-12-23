@@ -26,6 +26,7 @@ data class SurfacePrefsSnapshot(
     val lockscreenBackgroundOpacity: Float = 0.88f,
     val lockscreenFontSize: Float = 24f,
     val lockscreenPresentation: String = "apple_music",
+    val orbitFontFamily: String = "poppins",
     val lockscreenAutoShowOnLock: Boolean = true,
     val lockscreenShowTrackHeader: Boolean = true,
     val lockscreenVisualEffect: String = "reference_gradient",
@@ -81,6 +82,9 @@ object LyricsSurfacePreferences {
             if (fontPath != null) {
                 KaraokeTextLayoutHelper.registerCustomFontFile(fontFamily, fontPath)
             }
+            val orbitFamily = l?.optString("orbitFontFamily", "poppins") ?: "poppins"
+            val orbitPath = l?.optString("orbitFontPath")?.takeIf { it.isNotBlank() }
+            if (orbitPath != null) KaraokeTextLayoutHelper.registerCustomFontFile(orbitFamily, orbitPath)
 
             SurfacePrefsSnapshot(
                 primaryColor = root.optString("primaryColor", "#09090E"),
@@ -105,6 +109,7 @@ object LyricsSurfacePreferences {
                 lockscreenBackgroundOpacity = (l?.optDouble("backgroundOpacity", 0.88) ?: 0.88).toFloat(),
                 lockscreenFontSize = (l?.optDouble("fontSize", 24.0) ?: 24.0).toFloat(),
                 lockscreenPresentation = l?.optString("presentation", "apple_music") ?: "apple_music",
+                orbitFontFamily = orbitFamily,
                 lockscreenAutoShowOnLock = l?.optBoolean("autoShowOnLock", true) ?: true,
                 lockscreenShowTrackHeader = l?.optBoolean("showTrackHeader", true) ?: true,
                 lockscreenVisualEffect = l?.optString("visualEffect", "reference_gradient") ?: "reference_gradient",

@@ -31,6 +31,9 @@ class OrbitViewManager : SimpleViewManager<OrbitView>() {
     @ReactProp(name = "lineMode")
     fun setLineMode(view: OrbitView, lineMode: Boolean) = view.setLineMode(lineMode)
 
+    @ReactProp(name = "darkText")
+    fun setDarkText(view: OrbitView, dark: Boolean) = view.setDarkText(dark)
+
     @ReactProp(name = "fontSize", defaultFloat = 28f)
     fun setFontSize(view: OrbitView, sp: Float) = view.setFontSize(sp)
 

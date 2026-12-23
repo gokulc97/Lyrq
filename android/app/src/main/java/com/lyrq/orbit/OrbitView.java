@@ -5,8 +5,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.SystemClock;
@@ -22,12 +20,12 @@ import java.util.List;
 /** A single display-synced canvas shared by the player and the lock screen. */
 public final class OrbitView extends View {
     // Each stop is a distance from the camera, from the current lyric to the vanishing point.
-    private static final float[] WORD_Y = {0.56f, 0.375f, 0.265f, 0.19f};
-    private static final float[] LINE_Y = {0.575f, 0.325f, 0.18f, 0.08f};
+    private static final float[] WORD_Y = {0.56f, 0.35f, 0.16f, 0.015f};
+    private static final float[] LINE_Y = {0.575f, 0.32f, 0.145f, 0.015f};
     private static final float[] SCALE = {1f, 0.54f, 0.31f, 0.16f};
-    private static final float[] ALPHA = {1f, 0.67f, 0.31f, 0f};
+    private static final float[] ALPHA = {1f, 0.71f, 0.42f, 0f};
 
-    private final Paint shade = new Paint();
+    private int textColor = Color.WHITE;
     private final OrbitStars stars = new OrbitStars();
     private final Tile[] cache = new Tile[6];
     private final float density;
@@ -43,7 +41,13 @@ public final class OrbitView extends View {
     public OrbitView(Context context, AttributeSet attrs) {
         super(context, attrs);
         density = getResources().getDisplayMetrics().density;
+        // Android masks only this view's content, leaving the shared player
+        // background untouched, just as it does for Chat's scrolling lyrics.
+        setVerticalFadingEdgeEnabled(true);
     }
+
+    @Override protected float getTopFadingEdgeStrength() { return 1f; }
+    @Override protected float getBottomFadingEdgeStrength() { return 1f; }
 
     public void setCues(List<OrbitTimeline.Cue> cues) {
         track = new OrbitTimeline(cues);
@@ -69,6 +73,13 @@ public final class OrbitView extends View {
         resetLayout();
     }
 
+    public void setDarkText(boolean dark) {
+        int color = dark ? 0xFF101114 : Color.WHITE;
+        if (color == textColor) return;
+        textColor = color;
+        invalidate();
+    }
+
     public void setPlayback(double position, long updatedAt, boolean running, double rate) {
         playing = running;
         speed = rate > 0 ? rate : 1;
@@ -84,11 +95,9 @@ public final class OrbitView extends View {
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        setFadingEdgeLength(Math.round(Math.min(88f * density, h * 0.22f)));
         resetLayout();
-        if (w > 0 && h > 0) {
-            shade.setShader(new RadialGradient(w * 0.5f, h * 0.43f, (float) Math.hypot(w, h) * 0.58f,
-                0x56040812, 0xAD03050B, Shader.TileMode.CLAMP));
-        }
     }
 
     @Override public void onVisibilityAggregated(boolean visible) {
@@ -113,7 +122,6 @@ public final class OrbitView extends View {
         float progress = depth - front;
         float flight = 4f * progress * (1f - progress);
         float time = motion ? now * 0.00017f + (depth + 1f) * (lineMode ? 0.16f : 0.086f) : 0;
-        canvas.drawRect(0, 0, w, h, shade);
         stars.draw(canvas, w, h, density, time, flight);
 
         // Draw back to front. Only the exiting lyric has a short radial motion trail.
@@ -162,14 +170,12 @@ public final class OrbitView extends View {
         Tile(int index, String text, int w, int h) {
             this.index = index;
             paint.setTypeface(typeface);
-            paint.setColor(Color.WHITE);
             boolean tamil = false;
             for (int j = 0; j < text.length(); j++) {
                 char c = text.charAt(j);
                 if (c >= 0x0B80 && c <= 0x0BFF) tamil = true;
             }
             paint.setFakeBoldText(tamil);
-            paint.setTextSkewX(tamil ? 0f : -0.115f);
             float preferred = fontSize * getResources().getDisplayMetrics().scaledDensity;
             float size = Math.min(preferred * (lineMode ? 1.4f : 2.85f), h * (lineMode ? 0.112f : 0.208f));
             paint.setTextSize(Math.max(1f, size));
@@ -204,6 +210,7 @@ public final class OrbitView extends View {
                 scale = mix(SCALE[near], SCALE[near + 1], fraction);
                 center = mix(y[near], y[near + 1], fraction);
             }
+            paint.setColor(textColor);
             paint.setAlpha(Math.round(opacity * 255f));
             canvas.save();
             canvas.translate(getWidth() * 0.5f + shift * scale, getHeight() * center);

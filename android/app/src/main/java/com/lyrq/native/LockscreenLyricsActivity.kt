@@ -171,7 +171,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
                 } else snapshot.orbitWords
                 orbit.setCues(cues)
                 orbit.setFontSize(prefs.lockscreenFontSize.coerceIn(16f, 40f))
-                orbit.setTypeface(KaraokeTextLayoutHelper.buildTypeface(prefs.lyricsFontFamily))
+                orbit.setTypeface(KaraokeTextLayoutHelper.buildTypeface(prefs.orbitFontFamily))
             }
             orbit.setPlayback(((session?.positionMs ?: 0L) + prefs.lyricsSyncOffsetMs).toDouble(),
                 session?.updatedAt ?: 0L, snapshot.isPlaying, session?.playbackSpeed?.toDouble() ?: 1.0)
@@ -187,8 +187,8 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val primaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.parseColor("#09090E"))
         val secondaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.parseColor("#FF5E7E"))
         if (showOrbit) {
-            val dim = prefs.lockscreenBackgroundMode == "solid_color" && ColorUtils.calculateLuminance(primaryColor) > 0.3
-            orbit.setBackgroundColor(if (dim) Color.argb(165, 3, 5, 12) else Color.TRANSPARENT)
+            orbit.setDarkText(prefs.lockscreenBackgroundMode == "solid_color" &&
+                ColorUtils.calculateLuminance(primaryColor) > 0.42)
         }
         val artAccent = KaraokeTextLayoutHelper.parseColorCompat(
             session?.artworkAccentColor ?: session?.artworkSecondaryColor,
