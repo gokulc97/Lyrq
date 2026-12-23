@@ -38,6 +38,7 @@ const CONTROLS_HIDE_DELAY_MS = 3000;
 const STYLE_DISPLAY_NAMES: Record<FullScreenPresentationStyle, string> = {
   poster: 'Poster',
   apple_music: 'Apple',
+  orbit: 'Orbit',
   minimal_centered: 'Minimal',
   fullscreen_immersive: 'Immersive',
   active_word: 'Focus',

@@ -40,6 +40,7 @@ const BG_MODES: Array<{id: SurfaceBackgroundMode; label: string; desc: string}> 
 const LOCKSCREEN_STYLES: Array<{id: LyricsPresentationStyle; label: string}> = [
   {id: 'poster', label: 'Poster'},
   {id: 'apple_music', label: 'Apple Scroll'},
+  {id: 'orbit', label: 'Orbit'},
   {id: 'minimal_centered', label: 'Minimal'},
   {id: 'active_word', label: 'Focus Line'},
   {id: 'fullscreen_immersive', label: 'Immersive'},

@@ -2,6 +2,7 @@ export type LyricsPresentationStyle =
   | 'classic_karaoke'
   | 'poster'
   | 'apple_music'
+  | 'orbit'
   | 'minimal_centered'
   | 'floating'
   | 'fullscreen_immersive'

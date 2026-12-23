@@ -553,6 +553,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 return (
                   <Pressable
                     key={id}
+                    testID={`home-style-${id}`}
                     accessibilityRole="button"
                     accessibilityState={{selected: active}}
                     onPress={() => {
@@ -632,7 +633,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     elevation: 10,
   },
-  option: {width: '31%', flexGrow: 1, height: 44, justifyContent: 'center', alignItems: 'center'},
+  option: {width: '23%', minWidth: 69, flexGrow: 1, height: 44, justifyContent: 'center', alignItems: 'center'},
   empty: {flex: 1, justifyContent: 'center'},
   intro: {paddingHorizontal: 24, paddingVertical: 22, marginBottom: 8},
   introTitle: {fontSize: 36, lineHeight: 45, letterSpacing: -1.6, marginBottom: 5},

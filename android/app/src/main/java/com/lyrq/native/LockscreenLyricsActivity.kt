@@ -23,6 +23,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.lyrq.MainActivity
 import com.lyrq.R
+import com.lyrq.orbit.OrbitTimeline.Cue
+import com.lyrq.orbit.OrbitView
 
 /**
  * Lockscreen Lyrics display surface supporting:
@@ -44,6 +46,8 @@ class LockscreenLyricsActivity : AppCompatActivity() {
     private lateinit var activeLineView: TextView
     private lateinit var nextLineView: TextView
     private lateinit var nextLine2View: TextView
+    private lateinit var orbit: OrbitView
+    private lateinit var linesContainer: View
     private lateinit var playPauseBtn: ImageButton
     private lateinit var prevBtn: ImageButton
     private lateinit var nextBtn: ImageButton
@@ -88,6 +92,8 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         activeLineView = findViewById(R.id.lockscreen_active_line)
         nextLineView = findViewById(R.id.lockscreen_next_line)
         nextLine2View = findViewById(R.id.lockscreen_next_line_2)
+        orbit = findViewById(R.id.lockscreen_orbit)
+        linesContainer = findViewById(R.id.lockscreen_lines)
         playPauseBtn = findViewById(R.id.lockscreen_play_btn)
         prevBtn = findViewById(R.id.lockscreen_prev_btn)
         nextBtn = findViewById(R.id.lockscreen_next_btn)
@@ -154,14 +160,36 @@ class LockscreenLyricsActivity : AppCompatActivity() {
 
         val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
         val previous = lastSnapshot
+        val showOrbit = prefs.lockscreenPresentation == "orbit" && snapshot.orbitWords.isNotEmpty()
+        if (showOrbit) {
+            // A seek within one line must also update the word animation.
+            if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs) {
+                val lineMode = prefs.displayMode == "line"
+                orbit.setLineMode(lineMode)
+                val cues = if (lineMode) {
+                    snapshot.allLines.sortedBy { it.startMs }.map { Cue(it.text, it.startMs, it.endMs) }
+                } else snapshot.orbitWords
+                orbit.setCues(cues)
+                orbit.setFontSize(prefs.lockscreenFontSize.coerceIn(16f, 40f))
+                orbit.setTypeface(KaraokeTextLayoutHelper.buildTypeface(prefs.lyricsFontFamily))
+            }
+            orbit.setPlayback(((session?.positionMs ?: 0L) + prefs.lyricsSyncOffsetMs).toDouble(),
+                session?.updatedAt ?: 0L, snapshot.isPlaying, session?.playbackSpeed?.toDouble() ?: 1.0)
+        }
         if (previous != null && lastPrefs == prefs && previous.allLines === snapshot.allLines &&
             previous.activeLineIndex == snapshot.activeLineIndex && previous.isPlaying == snapshot.isPlaying &&
             previous.title == snapshot.title && previous.artist == snapshot.artist) return
         lastPrefs = prefs
         lastSnapshot = snapshot
+        orbit.visibility = if (showOrbit) View.VISIBLE else View.GONE
+        linesContainer.visibility = if (showOrbit) View.GONE else View.VISIBLE
 
         val primaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.parseColor("#09090E"))
         val secondaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.parseColor("#FF5E7E"))
+        if (showOrbit) {
+            val dim = prefs.lockscreenBackgroundMode == "solid_color" && ColorUtils.calculateLuminance(primaryColor) > 0.3
+            orbit.setBackgroundColor(if (dim) Color.argb(165, 3, 5, 12) else Color.TRANSPARENT)
+        }
         val artAccent = KaraokeTextLayoutHelper.parseColorCompat(
             session?.artworkAccentColor ?: session?.artworkSecondaryColor,
             secondaryColor

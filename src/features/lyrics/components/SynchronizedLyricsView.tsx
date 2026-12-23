@@ -24,6 +24,8 @@ import {ChatLyricsView} from './ChatLyricsView';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
 import {appleLyricAnchor, appleLyricSides} from './appleLyricsLayout';
+import {hasOrbitRenderer, OrbitLyricsView} from './OrbitLyricsView';
+import {orbitCues} from '../synchronization/orbitCues';
 
 interface SynchronizedLyricsViewProps {
   document: LyricsDocument | null;
@@ -325,6 +327,15 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
 });
 
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (props) => {
+  if (props.presentation === 'orbit' && props.document && !props.isLoading) {
+    const mode = props.displayMode ?? 'word';
+    const cues = orbitCues(props.document, mode);
+    if (hasOrbitRenderer && cues.length) {
+      return <OrbitLyricsView cues={cues} lineMode={mode === 'line'} styleSettings={props.styleSettings} />;
+    }
+    // Untimed lyrics remain readable and manually scrollable.
+    return <SynchronizedLyricsBody {...props} presentation="minimal_centered" displayMode="line" />;
+  }
   if (props.presentation === 'chat_messages') {
     return (
       <ChatLyricsView

@@ -14,6 +14,7 @@ export const SYNC_MODE_CYCLE: readonly LyricsDisplayMode[] = [
 export type FullScreenPresentationStyle =
   | 'poster'
   | 'apple_music'
+  | 'orbit'
   | 'minimal_centered'
   | 'fullscreen_immersive'
   | 'active_word'
@@ -21,6 +22,7 @@ export type FullScreenPresentationStyle =
 
 export const FULLSCREEN_STYLE_CYCLE: readonly FullScreenPresentationStyle[] = [
   'apple_music',
+  'orbit',
   'minimal_centered',
   'fullscreen_immersive',
   'active_word',
@@ -31,6 +33,7 @@ export const FULLSCREEN_STYLE_CYCLE: readonly FullScreenPresentationStyle[] = [
 const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
   poster: 'POSTER',
   apple_music: 'APPLE',
+  orbit: 'ORBIT',
   minimal_centered: 'MINIMAL',
   fullscreen_immersive: 'IMMERSIVE',
   active_word: 'FOCUS',
@@ -43,6 +46,7 @@ export function normalizeFullScreenStyle(
   if (
     current === 'poster' ||
     current === 'apple_music' ||
+    current === 'orbit' ||
     current === 'minimal_centered' ||
     current === 'fullscreen_immersive' ||
     current === 'active_word' ||

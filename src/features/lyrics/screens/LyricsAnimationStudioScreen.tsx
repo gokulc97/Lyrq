@@ -43,6 +43,11 @@ const PRESENTATION_MODES: Array<{
     desc: 'Follow each voice on its own side as the highlight flows through the words.',
   },
   {
+    id: 'orbit',
+    label: 'Orbit',
+    desc: 'Lyrics fly through a field of stars. Choose Line for full lines or any finer timing for whole words.',
+  },
+  {
     id: 'minimal_centered',
     label: 'Minimal Lyrics',
     desc: 'A quiet, centered view without glow.',

@@ -1,0 +1,47 @@
+package com.lyrq.native
+
+import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+import com.lyrq.orbit.OrbitTimeline.Cue
+import com.lyrq.orbit.OrbitView
+
+class OrbitViewManager : SimpleViewManager<OrbitView>() {
+    override fun getName() = "LyrqOrbitView"
+
+    override fun createViewInstance(context: ThemedReactContext) = OrbitView(context, null)
+
+    @ReactProp(name = "cues")
+    fun setCues(view: OrbitView, values: ReadableArray?) {
+        val cues = ArrayList<Cue>(values?.size() ?: 0)
+        if (values != null) {
+            for (i in 0 until values.size()) {
+                val cue = values.getMap(i) ?: continue
+                cues.add(Cue(
+                    cue.getString("text") ?: continue,
+                    cue.getDouble("startMs").toLong(),
+                    cue.getDouble("endMs").toLong()
+                ))
+            }
+        }
+        view.setCues(cues)
+    }
+
+    @ReactProp(name = "lineMode")
+    fun setLineMode(view: OrbitView, lineMode: Boolean) = view.setLineMode(lineMode)
+
+    @ReactProp(name = "fontSize", defaultFloat = 28f)
+    fun setFontSize(view: OrbitView, sp: Float) = view.setFontSize(sp)
+
+    @ReactProp(name = "fontFamily")
+    fun setFontFamily(view: OrbitView, family: String?) =
+        view.setTypeface(KaraokeTextLayoutHelper.buildTypeface(family))
+
+    @ReactProp(name = "playbackSnapshot")
+    fun setPlaybackSnapshot(view: OrbitView, clock: ReadableArray?) {
+        if (clock == null || clock.size() < 4) return
+        view.setPlayback(clock.getDouble(0), clock.getDouble(1).toLong(),
+            clock.getDouble(2) > 0.5, clock.getDouble(3))
+    }
+}

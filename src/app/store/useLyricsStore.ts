@@ -12,6 +12,7 @@ import {
 import {ActiveSyncState, LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
+import {orbitCues} from '@/features/lyrics/synchronization/orbitCues';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {create} from 'zustand';
 import {useSettingsStore} from './useSettingsStore';
@@ -76,6 +77,7 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
     provider: doc.provider,
     syncLevel: doc.syncLevel,
     language: doc.language,
+    orbitWords: orbitCues(doc, 'word'),
     lines: doc.lines.map((l, i) => ({
       outgoing: bubbles[i]?.side === 'right',
       text: l.text,

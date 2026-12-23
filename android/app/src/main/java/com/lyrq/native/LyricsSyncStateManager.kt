@@ -1,6 +1,7 @@
 package com.lyrq.native
 
 import com.lyrq.native.models.MusicSessionPayload
+import com.lyrq.orbit.OrbitTimeline.Cue
 import org.json.JSONObject
 
 data class NativeLyricLine(
@@ -23,7 +24,8 @@ data class ActiveLyricSnapshot(
     val activeLine: String,
     val nextLine: String?,
     val nextLine2: String?,
-    val allLines: List<NativeLyricLine>
+    val allLines: List<NativeLyricLine>,
+    val orbitWords: List<Cue> = emptyList()
 )
 
 object LyricsSyncStateManager {
@@ -34,9 +36,11 @@ object LyricsSyncStateManager {
     private var docProvider: String = ""
     private var docSyncLevel: String = "plain"
     private var lines: List<NativeLyricLine> = emptyList()
+    private var orbitWords: List<Cue> = emptyList()
 
     fun setPayloadJson(json: String?) {
         synchronized(lock) {
+            orbitWords = emptyList()
             if (json.isNullOrBlank()) {
                 docTitle = ""
                 docArtist = ""
@@ -70,6 +74,14 @@ object LyricsSyncStateManager {
                     }
                 }
                 lines = parsed
+                root.optJSONArray("orbitWords")?.let { words ->
+                    val cues = ArrayList<Cue>(words.length())
+                    for (i in 0 until words.length()) {
+                        val word = words.optJSONObject(i) ?: continue
+                        cues.add(Cue(word.optString("text"), word.optLong("startMs"), word.optLong("endMs")))
+                    }
+                    orbitWords = cues
+                }
             } catch (_: Exception) {
                 lines = emptyList()
             }
@@ -156,7 +168,8 @@ object LyricsSyncStateManager {
                 activeLine = activeText,
                 nextLine = lines.getOrNull(if (idx >= 0) idx + 1 else 1)?.text,
                 nextLine2 = lines.getOrNull(if (idx >= 0) idx + 2 else 2)?.text,
-                allLines = lines
+                allLines = lines,
+                orbitWords = orbitWords
             )
         }
     }

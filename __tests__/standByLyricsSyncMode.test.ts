@@ -52,6 +52,7 @@ import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronizatio
 import {lyricsPlaybackSynchronizer} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {allocateProportionalTimings} from '@/features/lyrics/synchronization/timingAllocator';
+import {orbitCues} from '@/features/lyrics/synchronization/orbitCues';
 
 describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
   const sampleLineDoc: LyricsDocument = {
@@ -84,6 +85,59 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
 
   it('defaults StandBy lyrics display mode to WORD', () => {
     expect(useSettingsStore.getState().lyricsDisplayMode).toBe('word');
+  });
+
+  it('uses whole lines or one shared word timeline for all finer Orbit modes', () => {
+    expect(orbitCues(sampleLineDoc, 'line')).toEqual(sampleLineDoc.lines.map(line => ({
+      text: line.text, startMs: line.startTimeMs, endMs: line.endTimeMs,
+    })));
+    const words = orbitCues(sampleLineDoc, 'word');
+    expect(words.slice(0, 3)).toEqual([
+      {text: 'Under', startMs: 1000, endMs: 2029},
+      {text: 'the', startMs: 2029, endMs: 2647},
+      {text: 'moonlight', startMs: 2647, endMs: 4500},
+    ]);
+    expect(orbitCues(sampleLineDoc, 'syllable')).toBe(words);
+    expect(orbitCues(sampleLineDoc, 'phoneme')).toBe(words);
+    expect(sampleLineDoc.lines[0]?.words).toBeUndefined();
+  });
+
+  it('keeps Tamil words intact, orders overlapping cues, and preserves instrumental lines', () => {
+    const doc: LyricsDocument = {...sampleLineDoc, language: 'ta', syncLevel: 'syllable', lines: [
+      {index: 0, text: 'மழை வரும்', startTimeMs: 0, endTimeMs: 3000, words: [
+        {text: 'மழை', startTimeMs: 0, endTimeMs: 1430, syllables: [
+          {text: 'ம', startTimeMs: 0, endTimeMs: 470, source: 'native', confidence: 1},
+          {text: 'ழை', startTimeMs: 470, endTimeMs: 1430, source: 'native', confidence: 1},
+        ]},
+        {text: 'வரும்', startTimeMs: 1570, endTimeMs: 3000},
+      ]},
+      {index: 1, text: 'Oh!', startTimeMs: 870, endTimeMs: 1500},
+      {index: 2, text: '♪ ♪', startTimeMs: 3100, endTimeMs: 6500, isInstrumental: true},
+      {index: 3, text: 'Empty', startTimeMs: 6600, endTimeMs: 6600},
+    ]};
+    expect(orbitCues(doc, 'phoneme')).toEqual([
+      {text: 'மழை', startMs: 0, endMs: 1430},
+      {text: 'Oh!', startMs: 870, endMs: 1500},
+      {text: 'வரும்', startMs: 1570, endMs: 3000},
+      {text: '♪ ♪', startMs: 3100, endMs: 6500},
+    ]);
+  });
+
+  it('keeps untimed Orbit lyrics available for manual scrolling', () => {
+    const document = {...sampleLineDoc, syncLevel: 'plain' as const};
+    expect(orbitCues(document, 'word')).toEqual([]);
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(React.createElement(SynchronizedLyricsView, {
+        document, presentation: 'orbit', displayMode: 'word', styleSettings: DEFAULT_LYRICS_STYLE,
+      }));
+    });
+    try {
+      const fields = tree.root.findAllByType('Text' as any).map(field => field.props.children);
+      expect(fields).toEqual(expect.arrayContaining(document.lines.map(line => line.text)));
+    } finally {
+      act(() => tree.unmount());
+    }
   });
 
   it('allocates exact integer millisecond durations matching parent sum and bounds', () => {
@@ -867,6 +921,9 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(findView('fullscreen-menu-lyrics-mode-content')).toHaveLength(1);
       act(() => findBtn('menu-style-chat_messages')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
+      act(() => findBtn('menu-style-orbit')!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('orbit');
+      expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe('orbit');
       act(() => findBtn('menu-style-apple_music')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
 
@@ -1434,6 +1491,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         .findAllByType(Pressable)
         .find(n => n.props.testID === 'studio-mode-chat_messages');
       expect(chatModeBtn).toBeTruthy();
+      expect(studioTree!.root.findByProps({testID: 'studio-mode-orbit'})).toBeTruthy();
       act(() => chatModeBtn!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
     } finally {
