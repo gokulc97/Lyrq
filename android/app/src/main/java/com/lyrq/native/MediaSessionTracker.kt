@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -284,6 +285,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
             sessionId = controller.sessionToken.toString(),
             packageName = controller.packageName,
             appName = resolveAppName(controller.packageName),
+            appIconUri = resolveAppIconUri(controller.packageName),
             title = title,
             artist = artist,
             album = album,
@@ -306,6 +308,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
     }
 
     private val appLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val appIcons = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private fun resolveAppName(packageName: String): String {
         appLabels[packageName]?.let { return it }
@@ -315,6 +318,45 @@ class MediaSessionTracker private constructor(private val context: Context) {
             pm.getApplicationLabel(appInfo).toString().also { appLabels[packageName] = it }
         } catch (_: PackageManager.NameNotFoundException) {
             packageName
+        }
+    }
+
+    private fun resolveAppIconUri(packageName: String): String? {
+        if (packageName.isBlank()) return null
+        appIcons[packageName]?.let { return it.ifEmpty { null } }
+        return try {
+            val safePkg = packageName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val dir = File(context.cacheDir, "app_icons").apply { mkdirs() }
+            val file = File(dir, "icon_$safePkg.png")
+            if (file.exists() && file.length() > 0L) {
+                val uri = "file://${file.absolutePath}"
+                appIcons[packageName] = uri
+                return uri
+            }
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val iconSize = 72
+            val bitmap = Bitmap.createBitmap(iconSize, iconSize, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, iconSize, iconSize)
+                drawable.draw(canvas)
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            if (file.exists() && file.length() > 0L) {
+                val uri = "file://${file.absolutePath}"
+                appIcons[packageName] = uri
+                uri
+            } else {
+                appIcons[packageName] = ""
+                null
+            }
+        } catch (_: Exception) {
+            appIcons[packageName] = ""
+            null
         }
     }
 

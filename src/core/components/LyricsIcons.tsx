@@ -494,3 +494,160 @@ export const SourcesIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'})
     </Svg>
   );
 };
+
+export const BluetoothIcon: React.FC<IconProps> = ({size = 14, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M6.5 7.5L17.5 16.5L12 21V3L17.5 7.5L6.5 16.5"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};
+
+export const HeadphonesIcon: React.FC<IconProps> = ({size = 14, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4.5 15V12A7.5 7.5 0 0 1 19.5 12V15"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+      <Rect x={3} y={13.5} width={4} height={6.5} stroke={color} strokeWidth={2} />
+      <Rect x={17} y={13.5} width={4} height={6.5} stroke={color} strokeWidth={2} />
+    </Svg>
+  );
+};
+
+export const UsbIcon: React.FC<IconProps> = ({size = 14, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={7.5} y={7} width={9} height={9} stroke={color} strokeWidth={2} />
+      <Path
+        d="M10 3.5V7M14 3.5V7M12 16V21"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+};
+
+export const SpeakerIcon: React.FC<IconProps> = ({size = 14, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4.5 9.5H8.5L13.5 5.5V18.5L8.5 14.5H4.5V9.5Z"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M17 9C18.8 10.7 18.8 13.3 17 15"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+};
+
+export const AudioOutputCategoryIcon: React.FC<{
+  category?: string;
+  connectionType?: string;
+  size?: number;
+  color?: string;
+}> = ({category, connectionType, size = 14, color = '#FFFFFF'}) => {
+  const conn = (connectionType || '').toLowerCase();
+  if (
+    category === 'bluetooth_headphones' ||
+    category === 'bluetooth_speaker' ||
+    conn.includes('bluetooth')
+  ) {
+    return <BluetoothIcon size={size} color={color} />;
+  }
+  if (category === 'wired_headphones' || conn.includes('wired')) {
+    return <HeadphonesIcon size={size} color={color} />;
+  }
+  if (category === 'usb_dac' || conn.includes('usb')) {
+    return <UsbIcon size={size} color={color} />;
+  }
+  return <SpeakerIcon size={size} color={color} />;
+};
+
+export const SpotifyLogoIcon: React.FC<IconProps> = ({size = 14}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={12} r={10} fill="#1DB954" />
+      <Path
+        d="M7.2 9.4C10.5 8.4 14.4 8.6 17.3 10.2"
+        stroke="#08100A"
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+      <Path
+        d="M8.1 12.7C10.9 11.9 14.0 12.1 16.4 13.5"
+        stroke="#08100A"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+      <Path
+        d="M9.0 15.8C11.2 15.2 13.6 15.4 15.5 16.5"
+        stroke="#08100A"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+};
+
+export const AppleMusicLogoIcon: React.FC<IconProps> = ({size = 14}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={2} y={2} width={20} height={20} rx={0} fill="#FA243C" />
+      <Path
+        d="M15.8 6.8L9.8 8.3V15.4M15.8 6.8V14.1M15.8 9.2L9.8 10.7"
+        stroke="#FFFFFF"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx={8.3} cy={15.6} r={1.8} fill="#FFFFFF" />
+      <Circle cx={14.3} cy={14.3} r={1.8} fill="#FFFFFF" />
+    </Svg>
+  );
+};
+
+export const YouTubeMusicLogoIcon: React.FC<IconProps> = ({size = 14}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={12} r={10} fill="#FF0000" />
+      <Circle cx={12} cy={12} r={6.2} stroke="#FFFFFF" strokeWidth={1.4} />
+      <Path d="M10.4 9.2L15.4 12L10.4 14.8V9.2Z" fill="#FFFFFF" />
+    </Svg>
+  );
+};
+
+export const SourceAppBadgeIcon: React.FC<{
+  packageName?: string;
+  appName?: string;
+  size?: number;
+  color?: string;
+}> = ({packageName = '', appName = '', size = 14, color = '#FFFFFF'}) => {
+  const normalized = `${packageName} ${appName}`.toLowerCase();
+  if (normalized.includes('spotify')) {
+    return <SpotifyLogoIcon size={size} />;
+  }
+  if (normalized.includes('apple')) {
+    return <AppleMusicLogoIcon size={size} />;
+  }
+  if (normalized.includes('youtube')) {
+    return <YouTubeMusicLogoIcon size={size} />;
+  }
+  return <MusicNoteIcon size={size} color={color} />;
+};

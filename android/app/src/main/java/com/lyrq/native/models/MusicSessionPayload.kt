@@ -7,6 +7,7 @@ data class MusicSessionPayload(
     val sessionId: String,
     val packageName: String,
     val appName: String,
+    val appIconUri: String? = null,
     val title: String,
     val artist: String,
     val album: String,
@@ -30,6 +31,7 @@ data class MusicSessionPayload(
         putString("sessionId", sessionId)
         putString("packageName", packageName)
         putString("appName", appName)
+        putString("appIconUri", appIconUri)
         putString("title", title)
         putString("artist", artist)
         putString("album", album)

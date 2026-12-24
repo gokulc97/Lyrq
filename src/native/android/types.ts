@@ -6,6 +6,7 @@ export interface NativeMusicSession {
   sessionId: string;
   packageName: string;
   appName: string;
+  appIconUri?: string | null;
   title: string;
   artist: string;
   album: string;

@@ -115,6 +115,9 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     set({
       session: {
         ...raw,
+        appIconUri:
+          raw.appIconUri ??
+          (prev && prev.packageName === raw.packageName ? prev.appIconUri ?? null : null),
         artworkUri: effectiveUri,
         artworkPrimaryColor: raw.artworkPrimaryColor ?? cachedColors?.primary ?? null,
         artworkSecondaryColor: raw.artworkSecondaryColor ?? cachedColors?.secondary ?? null,

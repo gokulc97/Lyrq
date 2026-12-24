@@ -20,12 +20,13 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Dimensions, Pressable, StyleSheet} from 'react-native';
+import {Dimensions, Pressable, StyleSheet, View} from 'react-native';
 import {SafeAreaInsetsContext} from 'react-native-safe-area-context';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useSystemStore} from '@/app/store/useSystemStore';
 import {DEFAULT_COLOR_PAIRS} from '@/core/constants/colorPairs';
 import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
 import {createThemeFromColorPair} from '@/core/theme/themes';
@@ -466,12 +467,34 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       act(() => sync.props.onPress());
       expect(syncDetailsBox.findByProps({testID: 'home-sync-letter'}).props.children).toBe('W');
 
-      // Music source + Audio device details live inside Player Card
+      const flatStyle = (node: any) =>
+        StyleSheet.flatten(
+          typeof node.props.style === 'function' ? node.props.style({pressed: false}) : node.props.style,
+        );
+
+      // Music source + Audio device boxes live inside Player Card without sample-rate kHz details
+      act(() => {
+        useSystemStore.getState().setAudioOutput({
+          category: 'bluetooth_headphones',
+          deviceName: 'MUSTANG',
+          isExternal: true,
+          connectionType: 'Bluetooth',
+          bluetoothCodec: 'LDAC',
+          sampleRateHz: 96000,
+        });
+      });
+      const sourceBox = playerCard.findByProps({testID: 'home-player-source-box'});
+      const outputBox = playerCard.findByProps({testID: 'home-player-output-box'});
+      expect(flatStyle(sourceBox).borderRadius).toBe(0);
+      expect(flatStyle(outputBox).borderRadius).toBe(0);
+      expect(sourceBox.findByProps({testID: 'home-player-source-name'}).props.children).toBe('Spotify');
+      expect(outputBox.findByProps({testID: 'home-player-output-name'}).props.children).toBe('MUSTANG');
       const playerTexts = playerCard
         .findAllByType('Text' as any)
         .map(n => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
       expect(playerTexts).toContain('Spotify');
-      expect(playerTexts.some(t => t.includes('Phone Speaker') || t.includes('Sony WH-1000XM5'))).toBe(true);
+      expect(playerTexts).toContain('MUSTANG');
+      expect(playerTexts.some(t => t.includes('kHz'))).toBe(false);
       expect(playerTexts).not.toContain('WORD · Poppins');
       expect(homeTree!.root.findByProps({testID: 'home-player-title'}).props.children).toBe('Toxic');
       expect(homeTree!.root.findByProps({testID: 'home-player-artist-album'}).props.children).toBe(
@@ -479,10 +502,6 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       );
       expect(homeTree!.root.findByProps({testID: 'home-player-time-elapsed'})).toBeTruthy();
 
-      const flatStyle = (node: any) =>
-        StyleSheet.flatten(
-          typeof node.props.style === 'function' ? node.props.style({pressed: false}) : node.props.style,
-        );
       const overlay = lyricsArea.findByProps({testID: 'home-lyrics-controls-overlay'});
       expect(StyleSheet.flatten(overlay.props.style).position).toBe('absolute');
       expect(overlay.findAllByProps({testID: 'home-lyrics-details-icon'})).toHaveLength(0);
@@ -575,42 +594,99 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
 
-      // Clicking Expand icon expands Lyrics smoothly in-place with immediate top bar, hiding cleanly after delay and re-revealing immediately
+      // Clicking Expand icon opens Full Lyrics with top bar hidden until screen tap,
+      // exposing Sync/Style/BG/Search/Info/Pause-Play-Next-Prev and Down back arrow (no hamburger menu or title)
+      const {
+        ArrowDownIcon,
+        ArrowLeftIcon,
+      } = require('@/core/components/LyricsIcons');
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress();
       });
       expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
       expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
-      const expandedOverlay = homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'});
-      expect(expandedOverlay.props.pointerEvents).toBe('auto');
-      expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-title'}).props.children).toBe('Toxic');
-      expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
-      expect(expandedOverlay.findByProps({testID: 'home-expanded-lyrics-menu-btn'})).toBeTruthy();
-
-      act(() => {
-        jest.advanceTimersByTime(3000);
+      const initialExpandedOverlay = homeTree!.root.findByProps({
+        testID: 'home-expanded-lyrics-overlay',
       });
-      expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents).toBe('none');
+      expect(initialExpandedOverlay.props.pointerEvents).toBe('none');
+      expect(initialExpandedOverlay.findAllByProps({testID: 'home-expanded-lyrics-title'})).toHaveLength(0);
+      expect(initialExpandedOverlay.findAllByProps({testID: 'home-expanded-lyrics-menu-btn'})).toHaveLength(0);
+      expect(initialExpandedOverlay.findByProps({testID: 'home-sync-level-pill'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-lyrics-style-btn'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-lyrics-studio-btn'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-prev-btn'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-playpause-btn'})).toBeTruthy();
+      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-next-btn'})).toBeTruthy();
+      expect(
+        initialExpandedOverlay
+          .findByProps({testID: 'home-lyrics-collapse-btn'})
+          .findAllByType(ArrowDownIcon).length,
+      ).toBe(1);
+
+      // Tapping screen reveals Full Lyrics top bar, then auto-hides after delay
       act(() => {
         rootScreen.props.onStartShouldSetResponderCapture();
       });
-      expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents).toBe('auto');
+      expect(
+        homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents,
+      ).toBe('auto');
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(
+        homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents,
+      ).toBe('none');
+      act(() => {
+        rootScreen.props.onStartShouldSetResponderCapture();
+      });
+      expect(
+        homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents,
+      ).toBe('auto');
 
-      // Rotating to Landscape in expanded Lyrics maintains Full Lyrics (no split player card)
+      // Rotating to Landscape in expanded Lyrics maintains Full Lyrics with Left back arrow
       act(() => {
         rootScreen.props.onLayout({nativeEvent: {layout: {width: 896, height: 411}}});
       });
       expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-screen-root'}).props.style).flexDirection).toBe('row');
       expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
-      expect(homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'})).toBeTruthy();
+      expect(
+        homeTree!.root
+          .findByProps({testID: 'home-expanded-lyrics-overlay'})
+          .findByProps({testID: 'home-lyrics-collapse-btn'})
+          .findAllByType(ArrowLeftIcon).length,
+      ).toBe(1);
 
-      // Collapsing in Landscape immediately reveals the Expand control box on Default Landscape split view
+      // Collapsing in Landscape returns to Default Landscape split view with Left expand arrow on the left side
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-lyrics-overlay'})).toHaveLength(0);
-      expect(homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents).toBe('auto');
+      const landscapeOverlay = homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'});
+      expect(landscapeOverlay.props.pointerEvents).toBe('auto');
+      const landscapeControlBar = landscapeOverlay.findByProps({
+        testID: 'home-lyrics-control-bar',
+      });
+      const firstBarChild = (landscapeControlBar.props.children as any[])[0];
+      expect(firstBarChild.props.testID).toBe('home-lyrics-fullscreen-btn');
+      expect(
+        landscapeOverlay.findByProps({testID: 'home-lyrics-fullscreen-btn'}).findAllByType(ArrowLeftIcon).length,
+      ).toBe(1);
       expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-player-card'}).props.style).borderRightWidth).toBe(1);
+
+      // Native source app icon URI renders image inside Source App box when provided
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          appIconUri: 'file:///cache/app_icons/icon_com.spotify.music.png',
+        });
+      });
+      expect(
+        homeTree!.root
+          .findByProps({testID: 'home-player-source-box'})
+          .findByProps({testID: 'home-player-source-app-icon-img'}).props.source.uri,
+      ).toBe('file:///cache/app_icons/icon_com.spotify.music.png');
 
       // Switching songs maintains & restores album art colors across transient updates and track switches
       act(() => {
@@ -709,6 +785,12 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       useSettingsStore.getState().updateSettings({
         homeControlsAutoHide: true,
         homeControlsAutoHideMs: 3000,
+      });
+      useSystemStore.getState().setAudioOutput({
+        category: 'phone_speaker',
+        deviceName: 'Phone Speaker',
+        isExternal: false,
+        connectionType: 'Built-in Speaker',
       });
       jest.useRealTimers();
     }

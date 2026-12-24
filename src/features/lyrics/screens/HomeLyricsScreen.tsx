@@ -30,8 +30,8 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowUpIcon,
+  AudioOutputCategoryIcon,
   FontIcon,
-  HamburgerMenuIcon,
   InfoIcon,
   LyricsStyleIcon,
   NextTrackIcon,
@@ -42,6 +42,7 @@ import {
   PlaylistIcon,
   SearchIcon,
   SettingsIcon,
+  SourceAppBadgeIcon,
 } from '@/core/components/LyricsIcons';
 import {LyrqMark, SignalSleeve} from '@/core/components/LyrqMark';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
@@ -49,7 +50,6 @@ import {computeContrastRatio, hexWithAlpha, normalizeHexColor} from '@/core/them
 import {useTheme} from '@/core/theme/ThemeContext';
 import {formatDurationMs} from '@/core/utils/formatTime';
 import {LyricsBackgroundPopup} from '@/features/lyrics/components/LyricsBackgroundPopup';
-import {LyricsMenuDrawer} from '@/features/lyrics/components/LyricsMenuDrawer';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
 import {
   getAllFontOptions,
@@ -227,17 +227,15 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const audioOutput = useSystemStore(s => s.audioOutput);
 
   const [artLoadFailed, setArtLoadFailed] = useState(false);
+  const [appIconFailed, setAppIconFailed] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(!homeControlsAutoHide);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [bgStudioOpen, setBgStudioOpen] = useState(false);
-  const [expandedMenuOpen, setExpandedMenuOpen] = useState(false);
   const [expandedPane, setExpandedPane] = useState<ExpandedPane>('split');
   const [shadowHeight, setShadowHeight] = useState(96);
 
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const expandedMenuOpenRef = useRef(false);
   const bgStudioOpenRef = useRef(false);
-  expandedMenuOpenRef.current = expandedMenuOpen;
   bgStudioOpenRef.current = bgStudioOpen;
 
   // Pure GPU transform + opacity transition shared across mode switches (never resizes containers).
@@ -249,6 +247,10 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     setArtLoadFailed(false);
   }, [session?.artworkUri]);
 
+  useEffect(() => {
+    setAppIconFailed(false);
+  }, [session?.packageName, session?.appIconUri]);
+
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
       clearTimeout(hideTimerRef.current);
@@ -258,9 +260,9 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const scheduleHide = useCallback(() => {
     clearHideTimer();
-    if (!homeControlsAutoHide || expandedMenuOpenRef.current || bgStudioOpenRef.current) return;
+    if (!homeControlsAutoHide || bgStudioOpenRef.current) return;
     hideTimerRef.current = setTimeout(() => {
-      if (!expandedMenuOpenRef.current && !bgStudioOpenRef.current) {
+      if (!bgStudioOpenRef.current) {
         setStylesOpen(false);
         setControlsVisible(false);
       }
@@ -281,15 +283,12 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   }, [homeControlsAutoHide, homeControlsAutoHideMs, clearHideTimer]);
 
   useEffect(() => {
-    if (expandedMenuOpen) {
+    if (bgStudioOpen) {
       clearHideTimer();
-      setControlsVisible(true);
-    } else if (bgStudioOpen) {
-      clearHideTimer();
-    } else {
+    } else if (controlsVisible) {
       scheduleHide();
     }
-  }, [expandedMenuOpen, bgStudioOpen, expandedPane, clearHideTimer, scheduleHide]);
+  }, [bgStudioOpen, controlsVisible, expandedPane, clearHideTimer, scheduleHide]);
 
   useEffect(() => {
     return () => {
@@ -314,18 +313,17 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   );
 
   const expandLyricsPane = useCallback(() => {
+    clearHideTimer();
     setStylesOpen(false);
     setBgStudioOpen(false);
-    setExpandedMenuOpen(false);
+    setControlsVisible(false);
     setExpandedPane('lyrics');
     runGpuTransition(isLandscape ? 16 : 0, isLandscape ? 0 : 16);
-    revealControls();
-  }, [isLandscape, revealControls, runGpuTransition]);
+  }, [clearHideTimer, isLandscape, runGpuTransition]);
 
   const expandPlayerPane = useCallback(() => {
     setStylesOpen(false);
     setBgStudioOpen(false);
-    setExpandedMenuOpen(false);
     setExpandedPane('player');
     runGpuTransition(isLandscape ? -16 : 0, isLandscape ? 0 : -16);
   }, [isLandscape, runGpuTransition]);
@@ -335,7 +333,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     if (prev === 'split') return;
     setStylesOpen(false);
     setBgStudioOpen(false);
-    setExpandedMenuOpen(false);
     setExpandedPane('split');
     revealControls();
     if (prev === 'lyrics') {
@@ -355,10 +352,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
         setStylesOpen(false);
         return true;
       }
-      if (expandedMenuOpen) {
-        setExpandedMenuOpen(false);
-        return true;
-      }
       if (expandedPane !== 'split') {
         collapseToSplit();
         return true;
@@ -366,7 +359,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       return false;
     });
     return () => sub.remove();
-  }, [bgStudioOpen, stylesOpen, expandedMenuOpen, expandedPane, collapseToSplit]);
+  }, [bgStudioOpen, stylesOpen, expandedPane, collapseToSplit]);
 
   const stageTransitionStyle = useAnimatedStyle(() => ({
     opacity: paneOpacity.value,
@@ -432,14 +425,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const playerWidth = Math.min(usableWidth * 0.52, Math.max(286, usableWidth * 0.385));
 
   const type = {fontFamily: theme.appFontFamily, color: fg};
-  const output = [
-    audioOutput.deviceName,
-    audioOutput.bluetoothCodec || audioOutput.connectionType,
-    audioOutput.bitsPerSample && audioOutput.bitsPerSample + '-bit',
-    audioOutput.sampleRateHz && audioOutput.sampleRateHz / 1000 + ' kHz',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const outputDeviceLabel =
+    audioOutput.deviceName || audioOutput.connectionType || 'Speaker';
 
   const openSearch = () => navigation.navigate('LyricsSearch');
 
@@ -571,6 +558,69 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       </Pressable>
     </View>
   );
+
+  const renderTransportCenter = (
+    prefix: 'home-player' | 'home-expanded',
+    opts?: {
+      actionWidth?: number;
+      playSize?: number;
+      gapPx?: number;
+      iconSize?: number;
+      playIconSize?: number;
+      onActionPress?: () => void;
+    },
+  ) => {
+    const actionWidth = opts?.actionWidth ?? transportActionWidth;
+    const playSize = opts?.playSize ?? transportPlaySize;
+    const gapPx = opts?.gapPx ?? transportCenterGap;
+    const iconSize = opts?.iconSize ?? (compactTransport ? 19 : 21);
+    const playIconSize = opts?.playIconSize ?? (compactTransport ? 20 : 23);
+    const dispatch = (action: 'previous' | 'play' | 'pause' | 'next') => {
+      opts?.onActionPress?.();
+      sendAction(action);
+    };
+    return (
+      <View style={[styles.transportCenter, {gap: gapPx}]}>
+        {button(
+          'Previous track',
+          () => dispatch('previous'),
+          <PreviousTrackIcon size={iconSize} color={fg} />,
+          `${prefix}-prev-btn`,
+          !session?.canSkipPrevious,
+          {width: actionWidth},
+        )}
+        <Pressable
+          testID={`${prefix}-playpause-btn`}
+          accessibilityRole="button"
+          accessibilityLabel={session?.isPlaying ? 'Pause' : 'Play'}
+          disabled={!session}
+          onPress={() => dispatch(session?.isPlaying ? 'pause' : 'play')}
+          style={({pressed}) => [
+            styles.play,
+            {
+              width: playSize,
+              height: playSize,
+              backgroundColor: accent,
+              opacity: !session ? 0.4 : pressed ? 0.8 : 1,
+            },
+          ]}>
+          {session?.isPlaying ? (
+            <PauseBarsIcon size={playIconSize + 1} color={ink} />
+          ) : (
+            <PlayTriangleIcon size={playIconSize} color={ink} />
+          )}
+        </Pressable>
+        {button(
+          'Next track',
+          () => dispatch('next'),
+          <NextTrackIcon size={iconSize} color={fg} />,
+          `${prefix}-next-btn`,
+          !session?.canSkipNext,
+          {width: actionWidth},
+        )}
+      </View>
+    );
+  };
 
   const idle = !session && !document && !isLoading;
 
@@ -822,91 +872,79 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 </Svg>
               </View>
 
-              <View style={styles.expandedLyricsHeader}>
+              <View
+                style={[
+                  styles.expandedLyricsHeader,
+                  {justifyContent: 'space-between'},
+                ]}>
                 <Pressable
                   testID="home-lyrics-collapse-btn"
                   accessibilityRole="button"
                   accessibilityLabel="Back to split view"
                   hitSlop={10}
                   onPress={collapseToSplit}
-                  style={[styles.expandedIconBtn, {borderColor: rule, backgroundColor: controlBackground}]}>
+                  style={[
+                    styles.expandedIconBtn,
+                    {
+                      width: isLandscape ? 32 : 34,
+                      height: isLandscape ? 32 : 34,
+                      borderColor: rule,
+                      backgroundColor: controlBackground,
+                    },
+                  ]}>
                   {isLandscape ? (
-                    <ArrowLeftIcon size={19} color={fg} />
+                    <ArrowLeftIcon size={18} color={fg} />
                   ) : (
-                    <ArrowUpIcon size={19} color={fg} />
+                    <ArrowDownIcon size={18} color={fg} />
                   )}
                 </Pressable>
 
-                <View style={styles.expandedTrackInfo}>
-                  <View style={styles.miniArtFrame}>
-                    {session?.artworkUri && !artLoadFailed ? (
-                      <Image
-                        source={{uri: session.artworkUri}}
-                        style={styles.miniArtImg}
-                        onError={() => setArtLoadFailed(true)}
-                      />
-                    ) : (
-                      <SignalSleeve size={34} paper={accent} ink={ink} />
-                    )}
+                {isLandscape ? (
+                  <View style={styles.expandedLandscapeTransport}>
+                    {renderTransportCenter('home-expanded', {
+                      actionWidth: 30,
+                      playSize: 36,
+                      gapPx: 12,
+                      iconSize: 17,
+                      playIconSize: 18,
+                      onActionPress: revealControls,
+                    })}
                   </View>
-                  <View style={styles.space}>
-                    <Text
-                      testID="home-expanded-lyrics-title"
-                      numberOfLines={1}
-                      style={[styles.expandedSongTitle, {color: fg}]}>
-                      {session?.title || document?.title || 'Lyrics'}
-                    </Text>
-                    <Text numberOfLines={1} style={[styles.expandedSongArtist, {color: muted}]}>
-                      {session?.artist || document?.artist || ''}
-                    </Text>
-                  </View>
-                </View>
+                ) : null}
 
-                <View style={styles.expandedActions}>
-                  <Pressable
-                    testID="home-expanded-lyrics-details-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel="Current Song Lyrics Details"
-                    hitSlop={10}
-                    onPress={() => {
-                      setExpandedMenuOpen(false);
-                      revealControls();
-                      navigation.navigate('LyricsDetails');
-                    }}
-                    style={[styles.expandedIconBtn, {borderColor: rule}]}>
-                    <InfoIcon size={18} color={fg} />
-                  </Pressable>
+                <View style={[styles.expandedActions, {gap: 5}]}>
+                  {renderLeftBoxes(isLandscape ? 32 : 34, 5)}
                   <Pressable
                     testID="home-expanded-lyrics-search-btn"
                     accessibilityRole="button"
                     accessibilityLabel="Search lyrics"
-                    hitSlop={10}
+                    hitSlop={6}
                     onPress={() => {
-                      setExpandedMenuOpen(false);
                       revealControls();
                       navigation.navigate('LyricsSearch');
                     }}
-                    style={[styles.expandedIconBtn, {borderColor: rule}]}>
-                    <SearchIcon size={18} color={accent} />
-                  </Pressable>
-                  <Pressable
-                    testID="home-expanded-lyrics-menu-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel="Lyrics menu"
-                    hitSlop={10}
-                    onPress={() => {
-                      revealControls();
-                      setExpandedMenuOpen(prev => !prev);
-                    }}
-                    style={[
-                      styles.expandedIconBtn,
-                      {borderColor: expandedMenuOpen ? accent : rule},
-                      expandedMenuOpen && {backgroundColor: hexWithAlpha(accent, 0.16)},
+                    style={({pressed}) => [
+                      squareIconBoxStyle(false, isLandscape ? 32 : 34),
+                      {opacity: pressed ? 0.65 : 1},
                     ]}>
-                    <HamburgerMenuIcon size={19} color={fg} />
+                    <SearchIcon size={isLandscape ? 17 : 18} color={accent} />
                   </Pressable>
+                  {renderRightBoxes(isLandscape ? 32 : 34, 5)}
                 </View>
               </View>
+
+              {!isLandscape ? (
+                <View style={styles.expandedPortraitTransportRow}>
+                  {renderTransportCenter('home-expanded', {
+                    actionWidth: 36,
+                    playSize: 42,
+                    gapPx: 18,
+                    iconSize: 19,
+                    playIconSize: 20,
+                    onActionPress: revealControls,
+                  })}
+                </View>
+              ) : null}
             </FadeControlsOverlay>
           </View>
         ) : (
@@ -996,17 +1034,65 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                       : document?.artist || 'Play a song in your music app'}
                   </Text>
                   {session && !preview && (
-                    <View style={[styles.row, {marginTop: 6}]}>
-                      <Text numberOfLines={1} style={[styles.detail, {color: muted}]}>
-                        {session.displayAppName}
-                      </Text>
-                      {showOutput && (
+                    <View
+                      testID="home-player-meta-boxes"
+                      style={[styles.metaBoxRow, {gap: compactTransport ? 5 : 6}]}>
+                      <View
+                        testID="home-player-source-box"
+                        style={[
+                          styles.metaBox,
+                          {
+                            borderColor: rule,
+                            backgroundColor: hexWithAlpha(fg, 0.06),
+                          },
+                        ]}>
+                        {session.appIconUri && !appIconFailed ? (
+                          <Image
+                            testID="home-player-source-app-icon-img"
+                            source={{uri: session.appIconUri}}
+                            style={styles.metaBoxAppImage}
+                            resizeMode="contain"
+                            onError={() => setAppIconFailed(true)}
+                          />
+                        ) : (
+                          <SourceAppBadgeIcon
+                            packageName={session.packageName}
+                            appName={session.displayAppName}
+                            size={13}
+                            color={session.brandColor || accent}
+                          />
+                        )}
                         <Text
+                          testID="home-player-source-name"
                           numberOfLines={1}
-                          style={[styles.detail, {color: muted, flexShrink: 1}]}>
-                          {' '}
-                          / {output}
+                          style={[styles.metaBoxLabel, {color: fg}]}>
+                          {session.displayAppName}
                         </Text>
+                      </View>
+
+                      {showOutput && (
+                        <View
+                          testID="home-player-output-box"
+                          style={[
+                            styles.metaBox,
+                            {
+                              borderColor: rule,
+                              backgroundColor: hexWithAlpha(fg, 0.06),
+                            },
+                          ]}>
+                          <AudioOutputCategoryIcon
+                            category={audioOutput.category}
+                            connectionType={audioOutput.connectionType}
+                            size={13}
+                            color={audioOutput.isExternal ? accent : muted}
+                          />
+                          <Text
+                            testID="home-player-output-name"
+                            numberOfLines={1}
+                            style={[styles.metaBoxLabel, {color: fg}]}>
+                            {outputDeviceLabel}
+                          </Text>
+                        </View>
                       )}
                     </View>
                   )}
@@ -1044,45 +1130,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                     {marginLeft: isLandscape ? landscapeLeftAlignShift : edges.controlsMargin},
                   ]}>
                   {renderLeftBoxes()}
-                  <View style={[styles.transportCenter, {gap: transportCenterGap}]}>
-                    {button(
-                      'Previous track',
-                      () => sendAction('previous'),
-                      <PreviousTrackIcon size={compactTransport ? 19 : 21} color={fg} />,
-                      'home-player-prev-btn',
-                      !session?.canSkipPrevious,
-                      {width: transportActionWidth},
-                    )}
-                    <Pressable
-                      testID="home-player-playpause-btn"
-                      accessibilityRole="button"
-                      accessibilityLabel={session?.isPlaying ? 'Pause' : 'Play'}
-                      disabled={!session}
-                      onPress={() => sendAction(session?.isPlaying ? 'pause' : 'play')}
-                      style={({pressed}) => [
-                        styles.play,
-                        {
-                          width: transportPlaySize,
-                          height: transportPlaySize,
-                          backgroundColor: accent,
-                          opacity: !session ? 0.4 : pressed ? 0.8 : 1,
-                        },
-                      ]}>
-                      {session?.isPlaying ? (
-                        <PauseBarsIcon size={compactTransport ? 21 : 24} color={ink} />
-                      ) : (
-                        <PlayTriangleIcon size={compactTransport ? 20 : 23} color={ink} />
-                      )}
-                    </Pressable>
-                    {button(
-                      'Next track',
-                      () => sendAction('next'),
-                      <NextTrackIcon size={compactTransport ? 19 : 21} color={fg} />,
-                      'home-player-next-btn',
-                      !session?.canSkipNext,
-                      {width: transportActionWidth},
-                    )}
-                  </View>
+                  {renderTransportCenter('home-player')}
                   {renderRightBoxes()}
                 </View>
               )}
@@ -1115,58 +1163,54 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 overlayTestID="home-lyrics-controls-overlay"
                 visible={controlsVisible}
                 style={styles.controlsOverlay}>
-                <View style={[styles.row, styles.controlBar]}>
-                  <View>
-                    {preview ? (
-                      <Pressable
-                        onPress={stopPreview}
-                        style={[
-                          styles.controlBox,
-                          styles.previewEndBox,
-                          {backgroundColor: controlBackground, borderColor: rule},
-                        ]}>
-                        <Text style={[styles.mode, {color: fg}]}>END PREVIEW</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  <Pressable
-                    testID="home-lyrics-fullscreen-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel="Full screen lyrics"
-                    onPress={expandLyricsPane}
-                    style={({pressed}) => [
-                      styles.controlBox,
-                      styles.expandIconBox,
-                      {
-                        backgroundColor: controlBackground,
-                        borderColor: rule,
-                        opacity: pressed ? 0.65 : 1,
-                      },
-                    ]}>
-                    {isLandscape ? (
-                      <ArrowRightIcon size={18} color={fg} />
-                    ) : (
-                      <ArrowUpIcon size={18} color={fg} />
-                    )}
-                  </Pressable>
-                </View>
+                {(() => {
+                  const previewEndBtn = preview ? (
+                    <Pressable
+                      onPress={stopPreview}
+                      style={[
+                        styles.controlBox,
+                        styles.previewEndBox,
+                        {backgroundColor: controlBackground, borderColor: rule},
+                      ]}>
+                      <Text style={[styles.mode, {color: fg}]}>END PREVIEW</Text>
+                    </Pressable>
+                  ) : (
+                    <View />
+                  );
+                  const fullscreenExpandBtn = (
+                    <Pressable
+                      testID="home-lyrics-fullscreen-btn"
+                      accessibilityRole="button"
+                      accessibilityLabel="Full screen lyrics"
+                      onPress={expandLyricsPane}
+                      style={({pressed}) => [
+                        styles.controlBox,
+                        styles.expandIconBox,
+                        {
+                          backgroundColor: controlBackground,
+                          borderColor: rule,
+                          opacity: pressed ? 0.65 : 1,
+                        },
+                      ]}>
+                      {isLandscape ? (
+                        <ArrowLeftIcon size={18} color={fg} />
+                      ) : (
+                        <ArrowUpIcon size={18} color={fg} />
+                      )}
+                    </Pressable>
+                  );
+                  return (
+                    <View testID="home-lyrics-control-bar" style={[styles.row, styles.controlBar]}>
+                      {isLandscape ? fullscreenExpandBtn : previewEndBtn}
+                      {isLandscape ? previewEndBtn : fullscreenExpandBtn}
+                    </View>
+                  );
+                })()}
               </FadeControlsOverlay>
             </View>
           </View>
         )}
       </Animated.View>
-
-      {expandedPane === 'lyrics' ? (
-        <LyricsMenuDrawer
-          visible={expandedMenuOpen}
-          onClose={() => setExpandedMenuOpen(false)}
-          topOffset={Math.max(58, insets.top + 46)}
-          rightOffset={Math.max(14, insets.right + 12)}
-          onNavigateStudio={() => navigation.navigate('LyricsAnimationStudio')}
-          onNavigateDetails={() => navigation.navigate('LyricsDetails')}
-          onNavigateSettings={() => navigation.navigate('SettingsHub')}
-        />
-      ) : null}
 
       {stylesOpen ? (
         <View style={styles.popupOverlay} pointerEvents="box-none">
@@ -1281,7 +1325,35 @@ const styles = StyleSheet.create({
   meta: {flex: 1, paddingLeft: 17},
   songTitle: {letterSpacing: -0.8, includeFontPadding: false},
   artist: {fontWeight: '800', fontSize: 12, marginTop: 3},
-  detail: {fontSize: 11},
+  metaBoxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'nowrap',
+    marginTop: 7,
+  },
+  metaBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderRadius: 0,
+    flexShrink: 1,
+    maxWidth: '58%',
+    minWidth: 0,
+  },
+  metaBoxAppImage: {
+    width: 14,
+    height: 14,
+    borderRadius: 0,
+  },
+  metaBoxLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    flexShrink: 1,
+    includeFontPadding: false,
+  },
   times: {flexDirection: 'row', justifyContent: 'space-between', marginTop: 5},
   timeline: {paddingTop: 12, paddingBottom: 6},
   clock: {opacity: 0.68, fontSize: 10, fontVariant: ['tabular-nums']},
@@ -1478,44 +1550,29 @@ const styles = StyleSheet.create({
   expandedLyricsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+  },
+  expandedLandscapeTransport: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedPortraitTransportRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
   },
   expandedIconBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderWidth: 1,
     borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  expandedTrackInfo: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  miniArtFrame: {
-    width: 34,
-    height: 34,
-    overflow: 'hidden',
-    borderRadius: 0,
-  },
-  miniArtImg: {
-    width: 34,
-    height: 34,
-  },
-  expandedSongTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  expandedSongArtist: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
   expandedActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
   },
   popupOverlay: {
     ...StyleSheet.absoluteFillObject,
