@@ -49,6 +49,7 @@ import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {computeContrastRatio, hexWithAlpha, normalizeHexColor} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {formatDurationMs} from '@/core/utils/formatTime';
+import {isCanvasPresentation} from '@/core/types';
 import {LyricsBackgroundPopup} from '@/features/lyrics/components/LyricsBackgroundPopup';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
 import {
@@ -390,7 +391,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const fontOptions = getAllFontOptions(customFonts);
   const activeLyricsFontId = normalizeLyricsFontFamily(
-    effectivePresentation === 'orbit' ? appFont.fontFamily : lyricsStyle.fontFamily,
+    isCanvasPresentation(effectivePresentation) ? appFont.fontFamily : lyricsStyle.fontFamily,
     customFonts,
   );
   const activeLyricsFontOption =
@@ -1297,7 +1298,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                         },
                       ]}>
                       <Text
-                        style={[styles.mode, {color: active ? theme.onAccent : theme.textPrimary}]}>
+                        numberOfLines={2}
+                        style={[styles.mode, {textAlign: 'center', color: active ? theme.onAccent : theme.textPrimary}]}>
                         {getFullScreenStyleLabel(id)}
                       </Text>
                     </Pressable>
@@ -1477,7 +1479,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   option: {
-    width: '23%',
+    width: '31%',
     minWidth: 69,
     flexGrow: 1,
     height: 42,

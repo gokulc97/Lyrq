@@ -1,7 +1,7 @@
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
-import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
+import {CanvasPresentation, isCanvasPresentation, LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
 import {lyricsPlaybackSynchronizer} from './lyricsPlaybackSynchronizer';
 
 export const SYNC_MODE_CYCLE: readonly LyricsDisplayMode[] = [
@@ -31,7 +31,7 @@ export function normalizePresentationDisplayMode(
 export type FullScreenPresentationStyle =
   | 'poster'
   | 'apple_music'
-  | 'orbit'
+  | CanvasPresentation
   | 'minimal_centered'
   | 'fullscreen_immersive'
   | 'active_word'
@@ -40,6 +40,8 @@ export type FullScreenPresentationStyle =
 export const FULLSCREEN_STYLE_CYCLE: readonly FullScreenPresentationStyle[] = [
   'apple_music',
   'orbit',
+  'fisheye',
+  'fisheye_visual',
   'minimal_centered',
   'fullscreen_immersive',
   'active_word',
@@ -51,6 +53,8 @@ const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
   poster: 'POSTER',
   apple_music: 'APPLE',
   orbit: 'ORBIT',
+  fisheye: 'FISHEYE',
+  fisheye_visual: 'FISHEYE VISUAL',
   minimal_centered: 'MINIMAL',
   fullscreen_immersive: 'IMMERSIVE',
   active_word: 'FOCUS',
@@ -63,7 +67,7 @@ export function normalizeFullScreenStyle(
   if (
     current === 'poster' ||
     current === 'apple_music' ||
-    current === 'orbit' ||
+    isCanvasPresentation(current) ||
     current === 'minimal_centered' ||
     current === 'fullscreen_immersive' ||
     current === 'active_word' ||

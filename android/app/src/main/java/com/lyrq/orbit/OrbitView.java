@@ -32,6 +32,9 @@ public final class OrbitView extends View {
     private Typeface typeface = Typeface.DEFAULT_BOLD;
     private float fontSize = 28f;
     private boolean lineMode;
+    private boolean syllableMode;
+    private boolean visual;
+    private FisheyeRenderer fisheye;
     private boolean playing;
     private double anchorMs, speed;
     private long anchorTime;
@@ -52,6 +55,21 @@ public final class OrbitView extends View {
         track = new OrbitTimeline(cues);
         described = Integer.MIN_VALUE;
         resetLayout();
+    }
+
+    public void setPresentation(String style) {
+        boolean withIcons = "fisheye_visual".equals(style);
+        boolean lens = withIcons || "fisheye".equals(style);
+        if (lens == (fisheye != null) && visual == withIcons) return;
+        visual = withIcons;
+        fisheye = lens ? new FisheyeRenderer() : null;
+        setVerticalFadingEdgeEnabled(!lens);
+        resetLayout();
+    }
+
+    public void setSyllableMode(boolean value) {
+        syllableMode = value;
+        invalidate();
     }
 
     public void setLineMode(boolean value) {
@@ -90,6 +108,7 @@ public final class OrbitView extends View {
 
     private void resetLayout() {
         Arrays.fill(cache, null);
+        if (fisheye != null) fisheye.clear();
         invalidate();
     }
 
@@ -116,6 +135,23 @@ public final class OrbitView extends View {
         }
 
         boolean motion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        if (fisheye != null) {
+            fisheye.draw(canvas, track, active, now, w, h, typeface,
+                fontSize * getResources().getDisplayMetrics().scaledDensity,
+                textColor, lineMode, syllableMode, visual, playing && motion);
+        } else {
+            drawOrbit(canvas, w, h, active, now, motion);
+        }
+        if (!playing || !isShown() || getWindowVisibility() != VISIBLE) return;
+        if (motion && (fisheye == null || fisheye.animating)) postInvalidateOnAnimation();
+        else if (active + 1 < track.cues.size()) {
+            long next = track.cues.get(active + 1).start;
+            if (motion && fisheye != null) next = Math.min(next, fisheye.wakeAt);
+            postInvalidateDelayed(Math.max(1, (long) Math.ceil((next - now) / speed)));
+        }
+    }
+
+    private void drawOrbit(Canvas canvas, int w, int h, int active, long now, boolean motion) {
         camera.position(track, now, active, lineMode, motion);
         stars.draw(canvas, w, h, density, camera, motion ? now : 0);
 
@@ -126,12 +162,6 @@ public final class OrbitView extends View {
         for (int i = last; i >= first; i--) {
             Tile tile = tileAt(i);
             if (tile != null) tile.draw(canvas, i > first ? tileAt(i - 1) : null);
-        }
-        if (!playing || !isShown() || getWindowVisibility() != VISIBLE) return;
-        if (motion) postInvalidateOnAnimation();
-        else if (active + 1 < track.cues.size()) {
-            long untilNext = track.cues.get(active + 1).start - now;
-            postInvalidateDelayed(Math.max(1, (long) Math.ceil(untilNext / speed)));
         }
     }
 

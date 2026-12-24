@@ -582,6 +582,8 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       act(() => { jest.advanceTimersByTime(2999); });
       expect(homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'})).toBeTruthy();
       expect(homeTree!.root.findByProps({testID: 'home-style-orbit'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-style-fisheye'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-style-fisheye_visual'})).toBeTruthy();
       expect(overlay.props.pointerEvents).toBe('auto');
       act(() => {
         jest.advanceTimersByTime(1);

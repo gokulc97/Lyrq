@@ -93,7 +93,9 @@ object LyricsSurfacePreferences {
                 lyricsFontPath = fontPath,
                 lyricsSyncOffsetMs = root.optLong("lyricsSyncOffsetMs", 0L),
                 presentation = root.optString("presentation", "poster"),
-                displayMode = root.optString("displayMode", "word"),
+                displayMode = l?.optString("displayMode")?.takeIf {
+                    it == "line" || it == "word" || it == "syllable"
+                } ?: root.optString("displayMode", "word"),
 
                 widgetEnabled = w?.optBoolean("enabled", true) ?: true,
                 widgetOnlyWhilePlaying = w?.optBoolean("onlyWhilePlaying", true) ?: true,

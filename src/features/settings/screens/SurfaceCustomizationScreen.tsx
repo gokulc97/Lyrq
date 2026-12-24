@@ -49,6 +49,8 @@ const LOCKSCREEN_STYLES: Array<{id: LyricsPresentationStyle; label: string}> = [
   {id: 'poster', label: 'Poster'},
   {id: 'apple_music', label: 'Apple Scroll'},
   {id: 'orbit', label: 'Orbit'},
+  {id: 'fisheye', label: 'Fisheye'},
+  {id: 'fisheye_visual', label: 'Fisheye Visual'},
   {id: 'minimal_centered', label: 'Minimal'},
   {id: 'active_word', label: 'Focus Line'},
   {id: 'fullscreen_immersive', label: 'Immersive'},

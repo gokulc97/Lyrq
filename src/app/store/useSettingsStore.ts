@@ -10,6 +10,7 @@ import {
   ColorPair,
   CustomFontEntry,
   FloatingOverlaySurfaceConfig,
+  isCanvasPresentation,
   LockscreenSurfaceConfig,
   LyricsDisplayMode,
   LyricsPresentationStyle,
@@ -348,7 +349,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       const appFont = {...state.appFont, ...patch};
       const next = extractPersisted({...state, appFont});
       persist(next);
-      if (patch.fontFamily !== undefined && next.surfaces.lockscreen.presentation === 'orbit') {
+      if (patch.fontFamily !== undefined && isCanvasPresentation(next.surfaces.lockscreen.presentation)) {
         pushNativeSurfaceConfig(next);
       }
       return {appFont};

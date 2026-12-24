@@ -8,6 +8,7 @@ import {blendHexColors, computeRelativeLuminance, hexWithAlpha} from '@/core/the
 import {useTheme} from '@/core/theme/ThemeContext';
 import {
   CustomFontEntry,
+  isCanvasPresentation,
   LyricsDisplayMode,
   LyricsPresentationStyle,
   LyricsStyleSettings,
@@ -25,7 +26,7 @@ import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
 import {appleLyricAnchor, appleLyricSides} from './appleLyricsLayout';
 import {hasOrbitRenderer, OrbitLyricsView} from './OrbitLyricsView';
-import {orbitCues} from '../synchronization/orbitCues';
+import {fisheyeCues, orbitCues} from '../synchronization/orbitCues';
 
 interface SynchronizedLyricsViewProps {
   document: LyricsDocument | null;
@@ -327,11 +328,13 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
 });
 
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (props) => {
-  if (props.presentation === 'orbit' && props.document && !props.isLoading) {
+  if (isCanvasPresentation(props.presentation) && props.document && !props.isLoading) {
     const mode = props.displayMode ?? 'word';
-    const cues = orbitCues(props.document, mode);
+    const track = props.presentation === 'orbit' ? orbitCues : fisheyeCues;
+    const cues = track(props.document, mode);
     if (hasOrbitRenderer && cues.length) {
-      return <OrbitLyricsView cues={cues} lineMode={mode === 'line'} styleSettings={props.styleSettings} />;
+      return <OrbitLyricsView cues={cues} presentation={props.presentation}
+        lineMode={mode === 'line'} syllableMode={mode === 'syllable'} styleSettings={props.styleSettings} />;
     }
     // Untimed lyrics remain readable and manually scrollable.
     return <OrbitFallback {...props} />;

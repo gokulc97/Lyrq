@@ -42,6 +42,26 @@ it('keeps Orbit transparent over the shared album palette and follows the app fo
     const payload = JSON.parse(sync.mock.calls[sync.mock.calls.length - 1]![0]);
     expect(payload.lockscreen.orbitFontFamily).toBe('mono');
     expect(payload.lyricsFontFamily).toBe('serif');
+    for (const presentation of ['fisheye', 'fisheye_visual'] as const) {
+      act(() => {
+        settings.updateSettings({lyricsPresentation: presentation});
+        tree!.update(
+          <ThemeProvider>
+            <OrbitLyricsView cues={[{text: 'River', startMs: 0, endMs: 800}]}
+              presentation={presentation} lineMode={false} syllableMode
+              styleSettings={useSettingsStore.getState().lyricsStyle} />
+          </ThemeProvider>,
+        );
+      });
+      const canvas = tree!.root.findByProps({testID: `${presentation}-lyrics`});
+      expect(canvas.props.presentation).toBe(presentation);
+      expect(canvas.props.syllableMode).toBe(true);
+      expect(canvas.props.fontFamily).toBe('monospace');
+      expect(tree!.root.findAllByType(Image)).toHaveLength(0);
+      const config = JSON.parse(sync.mock.calls[sync.mock.calls.length - 1]![0]);
+      expect(config.lockscreen.presentation).toBe(presentation);
+      expect(config.presentation).toBe(presentation);
+    }
   } finally {
     act(() => tree?.unmount());
     stopPreview();

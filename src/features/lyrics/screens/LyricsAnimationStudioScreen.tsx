@@ -7,7 +7,7 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
-import {LyricsDisplayMode} from '@/core/types';
+import {isCanvasPresentation, LyricsDisplayMode} from '@/core/types';
 import {
   BOXY_MONO_FONT,
   BoxyCard,
@@ -56,6 +56,16 @@ const PRESENTATION_MODES: Array<{
     id: 'orbit',
     label: 'Orbit',
     desc: 'Lyrics fly through a field of stars. Choose Line for full lines or any finer timing for whole words.',
+  },
+  {
+    id: 'fisheye',
+    label: 'Fisheye',
+    desc: 'Watch words or lines roll upward and magnify through the center. Text only.',
+  },
+  {
+    id: 'fisheye_visual',
+    label: 'Fisheye Visual',
+    desc: 'The same lens motion with small icons beside matching words. Works offline.',
   },
   {
     id: 'minimal_centered',
@@ -113,8 +123,8 @@ export const LyricsAnimationStudioScreen: React.FC<
   const activeEffectOption =
     VISUAL_EFFECT_OPTIONS.find(o => o.id === activeEffectType) ?? VISUAL_EFFECT_OPTIONS[0]!;
   const allFontOptions = getAllFontOptions(customFonts);
-  const orbit = effectivePresentation === 'orbit';
-  const activeFontId = normalizeLyricsFontFamily(orbit ? appFamily : lyricsStyle.fontFamily, customFonts);
+  const usesAppFont = isCanvasPresentation(effectivePresentation);
+  const activeFontId = normalizeLyricsFontFamily(usesAppFont ? appFamily : lyricsStyle.fontFamily, customFonts);
   const activeFontOption =
     allFontOptions.find(o => o.id === activeFontId) ?? allFontOptions[0]!;
   const previewFont = resolveLyricsFontFamily(
@@ -291,13 +301,13 @@ export const LyricsAnimationStudioScreen: React.FC<
 
       <BoxySectionHeader
         theme={theme}
-        label={orbit ? 'ORBIT TYPOGRAPHY' : 'LYRICS FONT (LYRICS ONLY)'}
+        label={usesAppFont ? 'PLAYER TYPOGRAPHY' : 'LYRICS FONT (LYRICS ONLY)'}
         withDivider
       />
       <BoxyCard theme={theme}>
         <View style={styles.modeColorHeader}>
           <Text style={[styles.swatchLabel, {color: theme.textPrimary, fontFamily: theme.appFontFamily}]}>
-            {orbit ? 'APP FONT' : 'LYRICS FONT SELECTOR'}
+            {usesAppFont ? 'APP FONT' : 'LYRICS FONT SELECTOR'}
           </Text>
           <View style={[styles.activeTag, {borderColor: theme.accent}]}>
             <Text style={[styles.activeTagText, {color: theme.accent}]}>
@@ -306,10 +316,10 @@ export const LyricsAnimationStudioScreen: React.FC<
           </View>
         </View>
         <Text style={[styles.monoHint, {color: theme.textSecondary}]}>
-          {orbit ? 'Orbit uses the typeface selected in Font Settings.' :
+          {usesAppFont ? 'This style uses the typeface selected in Font Settings.' :
             'Applies to lyrics in the app, lock screen, widget, notification and floating overlay.'}
         </Text>
-        {!orbit && <View style={styles.row}>
+        {!usesAppFont && <View style={styles.row}>
           {allFontOptions.map(opt => {
             const selected = activeFontId === opt.id;
             return (

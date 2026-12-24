@@ -21,6 +21,8 @@ const STYLE_DISPLAY_NAMES: Record<FullScreenPresentationStyle, string> = {
   poster: 'Poster',
   apple_music: 'Apple',
   orbit: 'Orbit',
+  fisheye: 'Fisheye',
+  fisheye_visual: 'Fisheye Visual',
   minimal_centered: 'Minimal',
   fullscreen_immersive: 'Immersive',
   active_word: 'Focus',
@@ -161,7 +163,7 @@ export const LyricsMenuDrawer: React.FC<LyricsMenuDrawerProps> = ({
               </Text>
             </View>
             <View style={styles.expanderRight}>
-              <Text style={[styles.expanderBadge, {color: theme.accent}]}>
+              <Text numberOfLines={2} style={[styles.expanderBadge, {color: theme.accent}]}>
                 {displayMode.toUpperCase()} · {styleLabel}
               </Text>
               <Text style={[styles.menuChevron, {color: theme.textSecondary}]}>
@@ -331,8 +333,8 @@ const styles = StyleSheet.create({
   menuItemText: {fontSize: 14, fontWeight: '700'},
   menuChevron: {fontSize: 16, fontWeight: '700'},
   menuDivider: {height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 6},
-  expanderRight: {flexDirection: 'row', alignItems: 'center', gap: 6},
-  expanderBadge: {fontSize: 11, fontWeight: '800', letterSpacing: 0.4},
+  expanderRight: {flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, marginLeft: 6},
+  expanderBadge: {fontSize: 11, fontWeight: '800', letterSpacing: 0.4, textAlign: 'right', flexShrink: 1},
   expanderBody: {borderRadius: 0, padding: 10, marginHorizontal: 4, marginBottom: 4},
   subGroupLabel: {fontSize: 10, fontWeight: '800', letterSpacing: 0.8, marginBottom: 6},
   chipWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},

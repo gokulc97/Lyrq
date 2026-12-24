@@ -3,6 +3,8 @@ export type LyricsPresentationStyle =
   | 'poster'
   | 'apple_music'
   | 'orbit'
+  | 'fisheye'
+  | 'fisheye_visual'
   | 'minimal_centered'
   | 'floating'
   | 'fullscreen_immersive'
@@ -10,6 +12,12 @@ export type LyricsPresentationStyle =
   | 'chat_messages';
 
 export type LyricsDisplayMode = 'line' | 'word' | 'syllable' | 'phoneme';
+
+export type CanvasPresentation = 'orbit' | 'fisheye' | 'fisheye_visual';
+
+export function isCanvasPresentation(style: LyricsPresentationStyle): style is CanvasPresentation {
+  return style === 'orbit' || style === 'fisheye' || style === 'fisheye_visual';
+}
 
 export type SyncPreferenceMode = 'auto_best' | LyricsDisplayMode;
 

@@ -52,7 +52,7 @@ import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronizatio
 import {lyricsPlaybackSynchronizer} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {allocateProportionalTimings} from '@/features/lyrics/synchronization/timingAllocator';
-import {orbitCues} from '@/features/lyrics/synchronization/orbitCues';
+import {fisheyeCues, orbitCues} from '@/features/lyrics/synchronization/orbitCues';
 
 describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
   const sampleLineDoc: LyricsDocument = {
@@ -123,13 +123,37 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     ]);
   });
 
-  it('keeps untimed Orbit lyrics available for manual scrolling', () => {
+  it('starts a fresh Fisheye phrase per line and retains the original word boundaries', () => {
+    const words = fisheyeCues(sampleLineDoc, 'word');
+    expect(words.filter(c => c.phraseStart).map(c => c.text)).toEqual(['Under', 'One', 'Beautiful']);
+    expect(words.map(({text, startMs, endMs}) => ({text, startMs, endMs})))
+      .toEqual(orbitCues(sampleLineDoc, 'word'));
+    expect(fisheyeCues(sampleLineDoc, 'line')).toEqual(orbitCues(sampleLineDoc, 'line'));
+    expect(fisheyeCues(sampleLineDoc, 'syllable')).toBe(words);
+    expect(sampleLineDoc.lines[0]?.words).toBeUndefined();
+  });
+
+  it('keeps Tamil shaping intact and uses provider syllable times for Fisheye emphasis', () => {
+    const doc: LyricsDocument = {...sampleLineDoc, language: 'ta', syncLevel: 'syllable', lines: [
+      {index: 0, text: 'மழை', startTimeMs: 0, endTimeMs: 950, words: [
+        {text: 'மழை', startTimeMs: 0, endTimeMs: 950, syllables: [
+          {text: 'ம', startTimeMs: 0, endTimeMs: 310, source: 'native', confidence: 1},
+          {text: 'ழை', startTimeMs: 310, endTimeMs: 950, source: 'native', confidence: 1},
+        ]},
+      ]},
+    ]};
+    expect(fisheyeCues(doc, 'syllable')).toEqual([
+      {text: 'மழை', phraseStart: true, startMs: 0, endMs: 950, beatsMs: [310]},
+    ]);
+  });
+
+  it.each(['orbit', 'fisheye', 'fisheye_visual'] as const)('keeps untimed %s lyrics available for manual scrolling', presentation => {
     const document = {...sampleLineDoc, syncLevel: 'plain' as const};
     expect(orbitCues(document, 'word')).toEqual([]);
     let tree!: renderer.ReactTestRenderer;
     act(() => {
       tree = renderer.create(React.createElement(SynchronizedLyricsView, {
-        document, presentation: 'orbit', displayMode: 'word', styleSettings: DEFAULT_LYRICS_STYLE,
+        document, presentation, displayMode: 'word', styleSettings: DEFAULT_LYRICS_STYLE,
       }));
     });
     try {
@@ -922,6 +946,11 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       act(() => findBtn('menu-style-orbit')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('orbit');
       expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe('orbit');
+      for (const name of ['fisheye', 'fisheye_visual']) {
+        act(() => findBtn(`menu-style-${name}`)!.props.onPress());
+        expect(useSettingsStore.getState().lyricsPresentation).toBe(name);
+        expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe(name);
+      }
       act(() => findBtn('menu-style-apple_music')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
 

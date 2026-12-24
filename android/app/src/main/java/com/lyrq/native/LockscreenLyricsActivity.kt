@@ -160,11 +160,15 @@ class LockscreenLyricsActivity : AppCompatActivity() {
 
         val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
         val previous = lastSnapshot
-        val showOrbit = prefs.lockscreenPresentation == "orbit" && snapshot.orbitWords.isNotEmpty()
-        if (showOrbit) {
+        val style = prefs.lockscreenPresentation
+        val showCanvas = (style == "orbit" || style == "fisheye" || style == "fisheye_visual") &&
+            snapshot.orbitWords.isNotEmpty()
+        if (showCanvas) {
             // A seek within one line must also update the word animation.
             if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs) {
                 val lineMode = prefs.displayMode == "line"
+                orbit.setPresentation(style)
+                orbit.setSyllableMode(prefs.displayMode == "syllable")
                 orbit.setLineMode(lineMode)
                 val cues = if (lineMode) {
                     snapshot.allLines.sortedBy { it.startMs }.map { Cue(it.text, it.startMs, it.endMs) }
@@ -181,12 +185,12 @@ class LockscreenLyricsActivity : AppCompatActivity() {
             previous.title == snapshot.title && previous.artist == snapshot.artist) return
         lastPrefs = prefs
         lastSnapshot = snapshot
-        orbit.visibility = if (showOrbit) View.VISIBLE else View.GONE
-        linesContainer.visibility = if (showOrbit) View.GONE else View.VISIBLE
+        orbit.visibility = if (showCanvas) View.VISIBLE else View.GONE
+        linesContainer.visibility = if (showCanvas) View.GONE else View.VISIBLE
 
         val primaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.parseColor("#09090E"))
         val secondaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.parseColor("#FF5E7E"))
-        if (showOrbit) {
+        if (showCanvas) {
             orbit.setDarkText(prefs.lockscreenBackgroundMode == "solid_color" &&
                 ColorUtils.calculateLuminance(primaryColor) > 0.42)
         }

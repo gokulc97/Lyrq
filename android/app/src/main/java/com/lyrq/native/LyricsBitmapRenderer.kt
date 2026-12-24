@@ -13,6 +13,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.graphics.ColorUtils
+import com.lyrq.orbit.LyricSymbol
+import com.lyrq.orbit.SymbolArt
 import kotlin.math.ceil
 
 internal object LyricStyle {
@@ -49,7 +51,12 @@ object LyricsBitmapRenderer {
         val primary = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.BLACK)
         val accent = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.GREEN)
         val artwork = KaraokeTextLayoutHelper.parseColorCompat(accentHex, accent)
-        val textColor = if (background == "solid_color") accent else Color.WHITE
+        val fisheye = prefs.presentation == "fisheye" || prefs.presentation == "fisheye_visual"
+        val textColor = when {
+            background != "solid_color" -> Color.WHITE
+            fisheye -> LyricStyle.ink(primary)
+            else -> accent
+        }
         val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat())
         when (background) {
             "transparent" -> paint.color = Color.argb((opacity * 105).toInt(), 8, 9, 10)
@@ -69,6 +76,7 @@ object LyricsBitmapRenderer {
         val start = snapshot.activeLineIndex.coerceAtLeast(0)
         val chat = prefs.presentation == "chat_messages"
         val poster = prefs.presentation == "poster"
+        val symbols = if (prefs.presentation == "fisheye_visual") SymbolArt() else null
         val size = if (widget) prefs.widgetFontSize * 2.35f else prefs.notificationFontSize * 2f
         val lines = buildList {
             add(snapshot.activeLine)
@@ -78,7 +86,8 @@ object LyricsBitmapRenderer {
             if (widget && prefs.widgetLinesCount >= 3) snapshot.nextLine2?.let { add(it) }
         }
 
-        fun layout(value: String, color: Int, sizePx: Float, maxWidth: Int, maxLines: Int): StaticLayout {
+        fun layout(value: String, color: Int, sizePx: Float, maxWidth: Int, maxLines: Int,
+                   centered: Boolean = false): StaticLayout {
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = face
                 textSize = sizePx
@@ -87,7 +96,7 @@ object LyricsBitmapRenderer {
             }
             return StaticLayout.Builder.obtain(value, 0, value.length, textPaint, maxWidth)
                 .setIncludePad(false).setEllipsize(TextUtils.TruncateAt.END).setMaxLines(maxLines)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+                .setAlignment(if (centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).build()
         }
 
         fun drawText(block: StaticLayout, x: Float, centerY: Float) {
@@ -108,24 +117,45 @@ object LyricsBitmapRenderer {
         var y = top.toFloat()
         lines.forEachIndexed { i, value ->
             val active = i == 0
+            val symbol = if (symbols != null && active) LyricSymbol.match(value) else null
             val outgoing = snapshot.allLines.getOrNull(start + i)?.outgoing ?: (i % 2 == 1)
             val slot = if (active) rowHeight * 2 else rowHeight
             val color = when {
                 chat -> Color.WHITE
+                fisheye && active -> LyricStyle.ink(textColor)
                 poster && active -> LyricStyle.ink(accent)
                 active -> textColor
                 else -> ColorUtils.setAlphaComponent(textColor, 180)
             }
-            val maxWidth = if (chat) (contentWidth * 0.87f).toInt() - 36 else contentWidth - 26
+            val iconSize = if (symbol == null) 0f else minOf(size, slot * 0.5f)
+            val iconSpace = iconSize * 1.35f
+            val maxWidth = if (chat) (contentWidth * 0.87f).toInt() - 36 else contentWidth - 26 - iconSpace.toInt()
             val limit = if (active) 2 else 1
             val target = (if (active) size else size * 0.82f).coerceAtMost(slot * 0.64f)
-            var text = layout(value, color, target, maxWidth, limit)
+            var text = layout(value, color, target, maxWidth, limit, fisheye)
             // Fit both wrapped lyrics and fonts with large ascent/descent metrics.
             if (text.height > slot - 17) {
-                text = layout(value, color, target * (slot - 17) / text.height, maxWidth, limit)
+                text = layout(value, color, target * (slot - 17) / text.height, maxWidth, limit, fisheye)
             }
             var x = pad.toFloat() + 13
-            if (chat) {
+            if (fisheye) {
+                // RemoteViews update on line changes. Keep the strip and the matched
+                // symbol together without an animation loop in the background service.
+                val used = (0 until text.lineCount).maxOfOrNull { text.getLineWidth(it) } ?: 0f
+                val left = pad + (contentWidth - used - iconSpace) / 2f
+                val textLeft = left + if (symbol?.left == true) iconSpace else 0f
+                val center = y + slot / 2
+                if (active) {
+                    paint.color = textColor
+                    val half = text.height / 2f + 3f
+                    canvas.drawRect(textLeft - 5, center - half, textLeft + used + 5, center + half, paint)
+                    if (symbol != null && symbols != null) {
+                        val iconX = if (symbol.left) left + iconSize / 2 else left + used + iconSpace - iconSize / 2
+                        symbols.draw(canvas, symbol, iconX, center, iconSize, textColor, 255)
+                    }
+                }
+                x = textLeft - (0 until text.lineCount).minOf { text.getLineLeft(it) }
+            } else if (chat) {
                 val used = (0 until text.lineCount).maxOfOrNull { text.getLineWidth(it) } ?: 0f
                 val fitted = ceil(used).toInt().coerceIn(1, maxWidth)
                 val left = if (outgoing) pad + contentWidth - fitted - 36f else pad.toFloat()

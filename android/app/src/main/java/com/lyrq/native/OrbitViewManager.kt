@@ -18,15 +18,24 @@ class OrbitViewManager : SimpleViewManager<OrbitView>() {
         if (values != null) {
             for (i in 0 until values.size()) {
                 val cue = values.getMap(i) ?: continue
+                val beats = if (cue.hasKey("beatsMs")) cue.getArray("beatsMs") else null
                 cues.add(Cue(
                     cue.getString("text") ?: continue,
                     cue.getDouble("startMs").toLong(),
-                    cue.getDouble("endMs").toLong()
+                    cue.getDouble("endMs").toLong(),
+                    cue.hasKey("phraseStart") && cue.getBoolean("phraseStart"),
+                    beats?.let { array -> LongArray(array.size()) { array.getDouble(it).toLong() } }
                 ))
             }
         }
         view.setCues(cues)
     }
+
+    @ReactProp(name = "presentation")
+    fun setPresentation(view: OrbitView, style: String?) = view.setPresentation(style)
+
+    @ReactProp(name = "syllableMode")
+    fun setSyllableMode(view: OrbitView, enabled: Boolean) = view.setSyllableMode(enabled)
 
     @ReactProp(name = "lineMode")
     fun setLineMode(view: OrbitView, lineMode: Boolean) = view.setLineMode(lineMode)

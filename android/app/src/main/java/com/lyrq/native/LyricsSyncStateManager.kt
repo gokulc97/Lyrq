@@ -78,7 +78,12 @@ object LyricsSyncStateManager {
                     val cues = ArrayList<Cue>(words.length())
                     for (i in 0 until words.length()) {
                         val word = words.optJSONObject(i) ?: continue
-                        cues.add(Cue(word.optString("text"), word.optLong("startMs"), word.optLong("endMs")))
+                        val beats = word.optJSONArray("beatsMs")
+                        cues.add(Cue(
+                            word.optString("text"), word.optLong("startMs"), word.optLong("endMs"),
+                            word.optBoolean("phraseStart"),
+                            beats?.let { array -> LongArray(array.length()) { array.optLong(it) } }
+                        ))
                     }
                     orbitWords = cues
                 }

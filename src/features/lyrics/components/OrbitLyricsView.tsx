@@ -4,10 +4,12 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
-import type {LyricsStyleSettings} from '@/core/types';
+import type {CanvasPresentation, LyricsStyleSettings} from '@/core/types';
 import type {OrbitCue} from '../synchronization/orbitCues';
 
 interface OrbitNativeProps extends ViewProps {
+  presentation: CanvasPresentation;
+  syllableMode: boolean;
   cues: OrbitCue[];
   lineMode: boolean;
   fontSize: number;
@@ -23,18 +25,20 @@ const NativeOrbit = Platform.OS === 'android' && UIManager.getViewManagerConfig?
 export const hasOrbitRenderer = Boolean(NativeOrbit);
 
 interface Props {
+  presentation?: CanvasPresentation;
+  syllableMode?: boolean;
   cues: OrbitCue[];
   lineMode: boolean;
   styleSettings: LyricsStyleSettings;
 }
 
-export function OrbitLyricsView({cues, lineMode, styleSettings}: Props) {
+export function OrbitLyricsView({cues, lineMode, styleSettings, presentation = 'orbit', syllableMode = false}: Props) {
   const session = useMusicStore(s => s.session);
   const offset = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const theme = useTheme();
   const solid = useSettingsStore(s => s.visualEffects.enabled && s.visualEffects.effectType === 'solid_color');
   const position = useLyricsStore(s => session ? 0 : s.lastPositionMs);
-  // A single clock anchor drives both the text and the stars on Android.
+  // A single clock anchor drives the native animation on Android.
   // Keep a negative offset intact until after elapsed playback is added.
   const snapshot = useMemo(() => session
     ? [session.positionMs + offset, session.updatedAt, session.isPlaying ? 1 : 0, session.playbackSpeed || 1]
@@ -44,7 +48,9 @@ export function OrbitLyricsView({cues, lineMode, styleSettings}: Props) {
   return (
     <View pointerEvents="none" style={styles.canvas}>
       <NativeOrbit
-        testID="orbit-lyrics"
+        testID={`${presentation}-lyrics`}
+        presentation={presentation}
+        syllableMode={syllableMode}
         style={styles.canvas}
         accessible
         cues={cues}

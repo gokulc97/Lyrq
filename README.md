@@ -36,7 +36,7 @@ Lyrq connects to Android's system `MediaSession` API to detect what is currently
 - **Non-Mutating Hierarchy Resolver (`resolveLyricsHierarchyForDisplay`)**: WeakMap-cached on-demand expansion that leaves source provider timestamps untouched while synthetically estimating missing child segments via Largest-Remainder integer-millisecond allocation (`allocateProportionalTimings`), visually flagging whether the active sync level is **source-native/verified** or **estimated**.
 - **Native 60fps Android Sweep (`KaraokeLineView` + `FixedLyricsSweep`)**: Hardware-synchronized `Choreographer` rendering with shaped `StaticLayout` text, fixed-baseline gradient wipes (`phonemeTimes` support so ligatures and Indic scripts like Tamil stay intact with zero reflow), luminous active glow, and smooth quadratic release fades.
 
-### 7 Presentation Modes
+### 9 Presentation Modes
 Switchable inside the app (and mirrored across lock screen / surface styles):
 1. **Poster (`poster`)** — Default editorial mode highlighting active verses inside a bold accent band with verse ordinals, beat bars, and tap-to-seek verses.
 2. **Apple Music Inspired (`apple_music`)** — Alternating left/right singer & background-vocal alignment (`appleLyricSides`), pre-scroll lookahead, and smooth gradient word sweeps.
@@ -45,6 +45,11 @@ Switchable inside the app (and mirrored across lock screen / surface styles):
 5. **Immersive Visual (`fullscreen_immersive`)** — Full-bleed shader backgrounds paired with high-contrast luminous highlights.
 6. **Word Focus (`active_word`)** — Displays only the currently active word with syllable-level fill and smooth enter/exit scaling.
 7. **Chat (`chat_messages`)** — Inverted virtualized messaging feed featuring iMessage-style incoming/outgoing bubbles with curved SVG tails, animated vocal-gap typing indicators (`• • •`), vector Apple Maps lyric cards, radial-gradient music share cards with jump-to-line playback buttons, and live word pop-in animations.
+
+8. **Fisheye (`fisheye`)** — A tilted strip marks the sung word or line. It magnifies as it rolls through the center and shrinks as it leaves. Syllable mode pulses the whole word at each syllable onset.
+9. **Fisheye Visual (`fisheye_visual`)** — The same motion with an icon beside matching words. In Line mode one icon represents the line. Matching runs offline using the vocabulary in `LyricSymbol.java`. Unmatched words stay text-only.
+
+Both Fisheye styles use the app font and the existing player background. The player and lock screen animate timed lyrics. Widgets and notifications show a still highlight at each line change. Untimed lyrics remain scrollable in the player.
 
 ### Source Downloads, Master JSON, Phoneme Enrichment & Sync Editor
 - **Raw Original Source Preview & Download (`extractSourceRawFile`)**: Inspect and save raw `.ttml`, `.yrc`, `.yaml`, `.lrc` / Enhanced `.lrc`, `.json`, or `.txt` files directly via Android Storage Access Framework (`SAF`), reconstructing Enhanced LRC cleanly when cached raw source strings are absent.

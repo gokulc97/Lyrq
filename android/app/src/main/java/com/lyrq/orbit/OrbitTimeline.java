@@ -8,11 +8,19 @@ public final class OrbitTimeline {
     public static final class Cue {
         public final String text;
         final long start, end;
+        final boolean phraseStart;
+        final long[] beats;
 
         public Cue(String text, long startMs, long endMs) {
+            this(text, startMs, endMs, false, null);
+        }
+
+        public Cue(String text, long startMs, long endMs, boolean phraseStart, long[] beats) {
             this.text = text;
             this.start = startMs;
             this.end = endMs;
+            this.phraseStart = phraseStart;
+            this.beats = beats;
         }
     }
 
@@ -30,7 +38,8 @@ public final class OrbitTimeline {
                 // Simultaneous voices share one stop rather than a zero-duration flash.
                 cues.remove(cues.size() - 1);
                 String text = last.text.equals(cue.text) ? cue.text : last.text + "\n" + cue.text;
-                last = new Cue(text, cue.start, Math.max(last.end, cue.end));
+                last = new Cue(text, cue.start, Math.max(last.end, cue.end),
+                    last.phraseStart || cue.phraseStart, last.beats);
             } else {
                 last = cue;
             }

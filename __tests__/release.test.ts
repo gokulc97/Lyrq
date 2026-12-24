@@ -146,7 +146,8 @@ it('shares the selected presentation and deterministic chat sides with Android',
   const lines = JSON.parse(payload.mock.calls[0]![0]!).lines;
   const orbit = JSON.parse(payload.mock.calls[0]![0]!).orbitWords;
   expect(orbit.slice(0, 4).map((word: {text: string}) => word.text)).toEqual(['Down', 'by', 'the', 'water']);
-  expect(orbit[3]).toEqual({text: 'water', startMs: 1750, endMs: 3800});
+  expect(orbit[0].phraseStart).toBe(true);
+  expect(orbit[3]).toEqual({text: 'water', startMs: 1750, endMs: 3800, beatsMs: [2400]});
   expect(lines.map((l: {outgoing: boolean}) => l.outgoing)).toEqual(
     buildChatConversation(preview).map((b) => b.side === 'right'),
   );
