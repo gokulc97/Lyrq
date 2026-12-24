@@ -1,10 +1,14 @@
-import {extractPrimaryArtist, normalizeForMatching} from '@/core/utils/textNormalize';
+import {extractAllArtists, normalizeForMatching} from '@/core/utils/textNormalize';
 import {LyricsProviderCandidate, LyricsSearchQuery} from '../models/lyrics';
 
 export interface MatchScoreResult {
   score: number; // 0..1
   accepted: boolean;
   reason: string;
+}
+
+export interface MatchScoreOptions {
+  strictDuration?: boolean;
 }
 
 function tokenSimilarity(a: string, b: string): number {
@@ -22,6 +26,52 @@ function tokenSimilarity(a: string, b: string): number {
   return intersection / union;
 }
 
+function computeTitleSimilarity(qTitle: string, cTitle: string): number {
+  const baseSim = tokenSimilarity(qTitle, cTitle);
+  if (!qTitle || !cTitle || baseSim >= 0.85) return baseSim;
+
+  const qTokens = qTitle.split(' ').filter(Boolean);
+  const cTokens = cTitle.split(' ').filter(Boolean);
+  if (qTokens.length === 0 || cTokens.length === 0) return baseSim;
+
+  const [shorter, longer] =
+    qTokens.length <= cTokens.length ? [qTitle, cTitle] : [cTitle, qTitle];
+  const [shorterTokens, longerTokens] =
+    qTokens.length <= cTokens.length ? [qTokens, cTokens] : [cTokens, qTokens];
+
+  // Prefix / subtitle tolerance (e.g. "Appadipodu" vs "Appadipodu Gilli" or "Song" vs "Song (Version)")
+  if (longer === shorter || longer.startsWith(`${shorter} `)) {
+    const ratio = shorterTokens.length / Math.max(1, longerTokens.length);
+    return Math.max(baseSim, Number(Math.min(0.88, 0.72 + ratio * 0.16).toFixed(3)));
+  }
+
+  if (shorterTokens.length >= 2) {
+    const longerSet = new Set(longerTokens);
+    if (shorterTokens.every(t => longerSet.has(t))) {
+      const ratio = shorterTokens.length / Math.max(1, longerTokens.length);
+      return Math.max(baseSim, Number(Math.min(0.84, 0.68 + ratio * 0.16).toFixed(3)));
+    }
+  }
+
+  return baseSim;
+}
+
+function computeBestArtistSimilarity(queryArtist: string, candidateArtist: string): number {
+  const qList = extractAllArtists(queryArtist).map(normalizeForMatching).filter(Boolean);
+  const cList = extractAllArtists(candidateArtist).map(normalizeForMatching).filter(Boolean);
+  if (qList.length === 0 || cList.length === 0) return 0;
+
+  let best = 0;
+  for (const qa of qList) {
+    for (const ca of cList) {
+      const sim = tokenSimilarity(qa, ca);
+      if (sim > best) best = sim;
+      if (best === 1) return 1;
+    }
+  }
+  return best;
+}
+
 /**
  * Scores a lyrics candidate against the active song metadata.
  * Rejects false matches (wrong artist, large duration mismatch, low title overlap).
@@ -29,14 +79,13 @@ function tokenSimilarity(a: string, b: string): number {
 export function scoreLyricsCandidate(
   query: LyricsSearchQuery,
   candidate: LyricsProviderCandidate,
+  options: MatchScoreOptions = {},
 ): MatchScoreResult {
   const qTitle = normalizeForMatching(query.title);
   const cTitle = normalizeForMatching(candidate.title);
-  const qArtist = normalizeForMatching(extractPrimaryArtist(query.artist));
-  const cArtist = normalizeForMatching(extractPrimaryArtist(candidate.artist));
 
-  const titleSim = tokenSimilarity(qTitle, cTitle);
-  const artistSim = tokenSimilarity(qArtist, cArtist);
+  const titleSim = computeTitleSimilarity(qTitle, cTitle);
+  const artistSim = computeBestArtistSimilarity(query.artist, candidate.artist);
 
   if (artistSim < 0.5) {
     return {score: 0, accepted: false, reason: 'Artist mismatch'};
@@ -45,13 +94,18 @@ export function scoreLyricsCandidate(
     return {score: 0, accepted: false, reason: 'Title mismatch'};
   }
 
+  const strictDuration = options.strictDuration !== false;
   let durationScore = 1;
   if (query.durationMs && query.durationMs > 0 && candidate.durationMs > 0) {
     const diffSec = Math.abs(query.durationMs - candidate.durationMs) / 1000;
-    if (diffSec > 18) {
-      return {score: 0.2, accepted: false, reason: `Duration delta too large (${Math.round(diffSec)}s)`};
+    if (strictDuration) {
+      if (diffSec > 35) {
+        return {score: 0.2, accepted: false, reason: `Duration delta too large (${Math.round(diffSec)}s)`};
+      }
+      durationScore = Math.max(0, 1 - diffSec / 35);
+    } else {
+      durationScore = Math.max(0, 1 - Math.min(diffSec, 90) / 90) * 0.85;
     }
-    durationScore = Math.max(0, 1 - diffSec / 18);
   }
 
   let albumBonus = 0;

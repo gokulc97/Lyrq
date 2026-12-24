@@ -1,5 +1,14 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {Alert, Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -8,13 +17,22 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {EyeIcon} from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {radii, spacing} from '@/core/theme/tokens';
+import {hexWithAlpha} from '@/core/theme/themes';
+import {spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
+import {formatLyricsLanguageLabel} from '@/core/utils/syllabifier';
+import {
+  BOXY_MONO_FONT,
+  BoxyScreenHeader,
+  BoxySectionHeader,
+} from '@/features/settings/components/BoxySettingsPrimitives';
 import {CanonicalLyricsDocument} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
 import {ConvertedLyricsPreviewModal} from '../components/ConvertedLyricsPreviewModal';
 import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
 import {lyricsDownloadService} from '../services/lyricsDownloadService';
+import {lyricsExportService} from '../services/lyricsExportService';
+import {lyricsHistoryService} from '../services/lyricsHistoryService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
 import {
   buildLyrqPhonemeDownloadDocument,
@@ -27,6 +45,7 @@ import {
   getProviderCapabilitiesCatalog,
   LevelProvenanceStatus,
 } from '../services/lyricsProvenanceService';
+import {doesLyricsMatchActiveSession} from '../services/trackSessionMatcher';
 import {useLyricsEditorStore} from '../store/useLyricsEditorStore';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsDetails'>;
@@ -39,21 +58,25 @@ function formatTimestampIso(iso: string): string {
 }
 
 /**
- * Enhanced Lyrics Information Page:
- * Displays Sections A-F (Song Metadata, Actual Source Provider, Verified Provider
- * Capabilities Comparison, Original Supply Level, Lyrq Conversion Hierarchy & Status,
- * and Converted Lyrics with Read-Only Eye Preview + Edit in LyricsSyncEditor).
+ * Revamped Boxy Lyrics Information Screen (Sections A-F + Unified Document Actions):
+ * Retains complete provenance, provider capability matrix, conversion hierarchy,
+ * and inspection modals while consolidating Edit Sync, Use Now, Lyrq JSON,
+ * Source File, Export Both, Rename, and Delete into one non-duplicated boxy layout.
  */
 export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
   const storeDoc = useLyricsStore(s => s.document);
   const storeCanonical = useLyricsStore(s => s.canonicalDocument);
+  const storeLibraryFilePath = useLyricsStore(s => s.libraryFilePath);
+  const setDocument = useLyricsStore(s => s.setDocument);
   const fromCache = useLyricsStore(s => s.fromCache);
   const session = useMusicStore(s => s.session);
   const activeDisplayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const loadIntoEditor = useLyricsEditorStore(s => s.loadDocument);
 
+  const initialFilePath = route?.params?.filePath ?? storeLibraryFilePath ?? null;
+  const [managedFilePath, setManagedFilePath] = useState<string | null>(initialFilePath);
   const [routeCanonical, setRouteCanonical] = useState<CanonicalLyricsDocument | null>(
     route?.params?.canonicalDocument ?? null,
   );
@@ -61,19 +84,35 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const [sourceCodeOpen, setSourceCodeOpen] = useState(false);
   const [downloadingSource, setDownloadingSource] = useState(false);
   const [downloadingPhonemeJson, setDownloadingPhonemeJson] = useState(false);
+  const [exportingBoth, setExportingBoth] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameText, setRenameText] = useState('');
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [capabilitiesExpanded, setCapabilitiesExpanded] = useState(true);
   const [conversionExpanded, setConversionExpanded] = useState(true);
 
   useEffect(() => {
-    const filePath = route?.params?.filePath;
-    if (!filePath || routeCanonical) return;
+    const nextPath = route?.params?.filePath ?? storeLibraryFilePath ?? null;
+    setManagedFilePath(nextPath);
+  }, [route?.params?.filePath, storeLibraryFilePath]);
+
+  const reloadManagedDocument = useCallback(() => {
+    if (!managedFilePath) return;
     lyricsLocalStorageService
-      .loadDocument(filePath)
+      .loadDocument(managedFilePath)
       .then(loaded => {
         if (loaded) setRouteCanonical(loaded);
       })
       .catch(() => {});
-  }, [route?.params?.filePath, routeCanonical]);
+  }, [managedFilePath]);
+
+  useEffect(() => {
+    reloadManagedDocument();
+    const unsub = navigation.addListener?.('focus', reloadManagedDocument);
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [navigation, reloadManagedDocument]);
 
   const effectiveCanonical = routeCanonical ?? storeCanonical;
   const effectiveLyricsDoc = useMemo(() => {
@@ -114,9 +153,13 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   }, [effectiveLyricsDoc, provenance?.convertedCanonical]);
 
   const sessionMatchesTrack = Boolean(
-    session &&
-      effectiveLyricsDoc &&
-      session.title.trim().toLowerCase() === effectiveLyricsDoc.title.trim().toLowerCase(),
+    effectiveLyricsDoc &&
+      doesLyricsMatchActiveSession(
+        session,
+        effectiveLyricsDoc.title,
+        effectiveLyricsDoc.artist,
+        effectiveLyricsDoc.album,
+      ),
   );
   const artworkUri = sessionMatchesTrack ? session?.artworkUri : undefined;
 
@@ -155,11 +198,17 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     if (!provenance) return;
     loadIntoEditor(
       provenance.convertedCanonical,
-      route?.params?.filePath ?? null,
+      managedFilePath ?? null,
     );
     navigation.navigate('LyricsSyncEditor', {
-      filePath: route?.params?.filePath,
+      filePath: managedFilePath ?? undefined,
     });
+  };
+
+  const handleUseNow = () => {
+    if (!effectiveLyricsDoc) return;
+    setDocument(effectiveLyricsDoc);
+    navigation.navigate('HomeLyrics');
   };
 
   const handleDownloadPhonemeJson = async () => {
@@ -174,6 +223,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
       const confLine = sum
         ? `\nConfidence — LINE ${Math.round(sum.lineConfidence * 100)}% · WORD ${Math.round(sum.wordConfidence * 100)}% · SYL ${Math.round(sum.syllableConfidence * 100)}% · PHN ${Math.round(sum.phonemeConfidence * 100)}%`
         : '';
+      setActionFeedback(`Saved Lyrq JSON: ${res.filename}`);
       Alert.alert(
         'Lyrq JSON Downloaded',
         `${res.safUri ? 'Exported via Downloads & saved offline' : 'Saved offline'}: ${res.filename}${confLine}`,
@@ -193,6 +243,9 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         effectiveLyricsDoc,
         provenance.convertedCanonical,
       );
+      if (res.safUri) {
+        setActionFeedback(`Downloaded Source: ${res.descriptor.suggestedFilename}`);
+      }
       Alert.alert(
         'Source File Downloaded',
         res.safUri
@@ -206,62 +259,355 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
+  const handleExportBoth = async () => {
+    if (!provenance || !effectiveLyricsDoc) return;
+    setExportingBoth(true);
+    try {
+      if (sourceRawFile && sourceRawFile.content.trim()) {
+        await lyricsExportService.exportRawContentToUserFolder(
+          sourceRawFile.suggestedFilename,
+          sourceRawFile.content,
+          sourceRawFile.mimeType,
+        );
+      }
+      const lyrqCanonical = buildLyrqPhonemeDownloadDocument(
+        effectiveLyricsDoc,
+        provenance.convertedCanonical,
+      );
+      const res = await lyricsExportService.exportToUserFolder(lyrqCanonical);
+      if (res.uri) {
+        setActionFeedback('Exported Source File and Lyrq JSON.');
+        Alert.alert('Exported Both', 'Saved Source File and Lyrq JSON to your selected folder.');
+      }
+    } catch (e) {
+      Alert.alert('Export Error', (e as Error).message);
+    } finally {
+      setExportingBoth(false);
+    }
+  };
+
+  const handleStartRename = () => {
+    if (!managedFilePath) return;
+    const baseName = (managedFilePath.split('/').pop() ?? effectiveLyricsDoc?.title ?? 'Lyrics').replace(
+      /\.json$/i,
+      '',
+    );
+    setRenameText(baseName);
+    setRenameOpen(true);
+  };
+
+  const handleConfirmRename = async () => {
+    if (!managedFilePath || !renameText.trim()) return;
+    try {
+      const renamed = await lyricsLocalStorageService.renameDocument(
+        managedFilePath,
+        renameText.trim(),
+      );
+      if (!renamed) {
+        Alert.alert('Rename Failed', 'Could not rename the saved lyrics document.');
+        return;
+      }
+      setManagedFilePath(renamed.filePath);
+      setRenameOpen(false);
+      setActionFeedback(`Renamed to ${renamed.filename}`);
+    } catch (e) {
+      Alert.alert('Rename Failed', (e as Error).message);
+    }
+  };
+
+  const handleDelete = () => {
+    if (!managedFilePath || !effectiveLyricsDoc) return;
+    Alert.alert(
+      'Delete Lyrics',
+      `Delete "${effectiveLyricsDoc.title}" and its saved Source + Lyrq JSON files?`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            await lyricsLocalStorageService.deleteDocument(managedFilePath);
+            lyricsHistoryService.removeDownloadEntry(managedFilePath);
+            navigation.goBack();
+          },
+        },
+      ],
+    );
+  };
+
   const convLines = provenance?.convertedCanonical.tracks[0]?.lines ?? [];
+  const sourceFilenameDisplay = managedFilePath
+    ? managedFilePath.split('/').pop() ?? managedFilePath
+    : null;
+  const originTag = effectiveCanonical?.metadata.autoDownloaded
+    ? 'AUTO'
+    : managedFilePath
+    ? managedFilePath.includes('/Created/') || effectiveCanonical?.metadata.sourceType === 'created'
+      ? 'CREATED'
+      : managedFilePath.includes('/Exports/')
+      ? 'EXPORTS'
+      : 'DOWNLOADS'
+    : fromCache
+    ? 'CACHED'
+    : 'LIVE';
 
   return (
-    <View
-      style={[
-        styles.container,
+    <ScrollView
+      style={[styles.container, {backgroundColor: theme.background}]}
+      contentContainerStyle={[
+        styles.content,
         {
-          backgroundColor: theme.background,
-          paddingTop: Math.max(36, insets.top + 8),
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
+          paddingTop: Math.max(42, insets.top + 10),
+          paddingBottom: Math.max(40, insets.bottom + 18),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
         },
       ]}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={[styles.backBtn, {color: theme.textSecondary}]}>← Back</Text>
-        </Pressable>
-        <Text style={[styles.heading, {color: theme.textPrimary}]}>Lyrics Information</Text>
-        <View style={{width: 46}} />
-      </View>
+      <BoxyScreenHeader
+        theme={theme}
+        title="Lyrics Information"
+        backLabel="Back"
+        onBack={() => navigation.goBack()}
+        subtitle={
+          provenance
+            ? `${provenance.providerName} · ${provenance.originalFormat} · ${provenance.originalSyncLevel.toUpperCase()}`
+            : 'Provenance, formats, sync hierarchy & actions'
+        }
+      />
 
       {!effectiveLyricsDoc || !provenance ? (
-        <View style={styles.emptyBox}>
-          <Text style={{color: theme.textSecondary}}>
-            No lyrics currently loaded. Play a song or search lyrics first.
+        <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12}}>
+            No lyrics currently loaded. Play a song, pick a document in Library, or search lyrics first.
           </Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          {/* SECTION A – Song Information */}
-          <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
-            SECTION A · SONG INFORMATION
-          </Text>
+        <>
+          {/* SONG HERO + STATUS SUMMARY */}
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.songHero}>
               {artworkUri ? (
                 <Image source={{uri: artworkUri}} style={styles.artwork} />
               ) : (
-                <View style={[styles.artworkFallback, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-                  <Text style={{color: theme.accent, fontWeight: '900', fontSize: 18}}>♪</Text>
+                <View
+                  style={[
+                    styles.artworkFallback,
+                    {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                  ]}>
+                  <Text style={{color: theme.accent, fontWeight: '900', fontSize: 20}}>♪</Text>
                 </View>
               )}
-              <View style={{flex: 1, gap: 2}}>
+              <View style={{flex: 1, gap: 3}}>
                 <Text style={[styles.songTitle, {color: theme.textPrimary}]} numberOfLines={2}>
                   {effectiveLyricsDoc.title}
                 </Text>
-                <Text style={{color: theme.textSecondary, fontSize: 13, fontWeight: '700'}} numberOfLines={1}>
+                <Text style={[styles.monoSub, {color: theme.textSecondary}]} numberOfLines={1}>
                   {effectiveLyricsDoc.artist}
                 </Text>
                 {effectiveLyricsDoc.album ? (
-                  <Text style={{color: theme.textMuted, fontSize: 12}} numberOfLines={1}>
-                    Album: {effectiveLyricsDoc.album}
+                  <Text style={[styles.monoSub, {color: theme.textMuted}]} numberOfLines={1}>
+                    {effectiveLyricsDoc.album}
                   </Text>
                 ) : null}
               </View>
             </View>
+
+            <View style={styles.badgeRow}>
+              <View
+                style={[
+                  styles.statusTag,
+                  {borderColor: theme.accent, backgroundColor: theme.surfaceElevated},
+                ]}>
+                <Text style={[styles.statusTagText, {color: theme.accent}]}>{originTag}</Text>
+              </View>
+              <View
+                style={[
+                  styles.statusTag,
+                  {borderColor: theme.success, backgroundColor: theme.surfaceElevated},
+                ]}>
+                <Text style={[styles.statusTagText, {color: theme.success}]}>
+                  SOURCE: {provenance.originalSyncLevel.toUpperCase()}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.statusTag,
+                  {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated},
+                ]}>
+                <Text style={[styles.statusTagText, {color: theme.textPrimary}]}>
+                  {provenance.originalFormat.toUpperCase()}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.statusTag,
+                  {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated},
+                ]}>
+                <Text style={[styles.statusTagText, {color: theme.textSecondary}]}>
+                  {formatLyricsLanguageLabel(provenance.language).toUpperCase()}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* CONSOLIDATED DOCUMENT ACTIONS (NO DUPLICATES) */}
+          <BoxySectionHeader theme={theme} label="DOCUMENT ACTIONS" />
+          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+            <View style={styles.actionsGrid}>
+              <Pressable
+                testID="converted-lyrics-edit-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Edit Sync"
+                onPress={handleOpenEditor}
+                style={[styles.actionBtn, {backgroundColor: theme.accent, borderColor: theme.accent}]}>
+                <Text style={[styles.actionBtnText, {color: theme.onAccent}]}>EDIT SYNC</Text>
+              </Pressable>
+
+              {sessionMatchesTrack ? (
+                <Pressable
+                  testID="details-use-now-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Use Now"
+                  onPress={handleUseNow}
+                  style={[
+                    styles.actionBtn,
+                    {backgroundColor: theme.surfaceElevated, borderColor: theme.accent},
+                  ]}>
+                  <Text style={[styles.actionBtnText, {color: theme.accent}]}>USE NOW</Text>
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                testID="converted-phoneme-download-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Export Lyrq JSON"
+                disabled={downloadingPhonemeJson}
+                onPress={handleDownloadPhonemeJson}
+                style={[
+                  styles.actionBtn,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.accent,
+                    opacity: downloadingPhonemeJson ? 0.6 : 1,
+                  },
+                ]}>
+                <Text style={[styles.actionBtnText, {color: theme.accent}]}>
+                  {downloadingPhonemeJson ? 'SAVING JSON…' : 'LYRQ JSON'}
+                </Text>
+              </Pressable>
+
+              {sourceRawFile ? (
+                <Pressable
+                  testID="source-code-preview-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Source File"
+                  onPress={() => setSourceCodeOpen(true)}
+                  style={[
+                    styles.actionBtn,
+                    {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                  ]}>
+                  <EyeIcon size={14} color={theme.textPrimary} />
+                  <Text style={[styles.actionBtnText, {color: theme.textPrimary}]}>
+                    SOURCE FILE (.{sourceRawFile.extension.toUpperCase()})
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                testID="details-export-both-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Export Both"
+                disabled={exportingBoth}
+                onPress={handleExportBoth}
+                style={[
+                  styles.actionBtn,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.cardBorder,
+                    opacity: exportingBoth ? 0.6 : 1,
+                  },
+                ]}>
+                <Text style={[styles.actionBtnText, {color: theme.textPrimary}]}>
+                  {exportingBoth ? 'EXPORTING…' : 'EXPORT BOTH'}
+                </Text>
+              </Pressable>
+
+              {managedFilePath ? (
+                <>
+                  <Pressable
+                    testID="details-rename-btn"
+                    accessibilityRole="button"
+                    accessibilityLabel="Rename Document"
+                    onPress={handleStartRename}
+                    style={[
+                      styles.actionBtn,
+                      {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                    ]}>
+                    <Text style={[styles.actionBtnText, {color: theme.textSecondary}]}>RENAME</Text>
+                  </Pressable>
+                  <Pressable
+                    testID="details-delete-btn"
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete Document"
+                    onPress={handleDelete}
+                    style={[
+                      styles.actionBtn,
+                      {backgroundColor: theme.surfaceElevated, borderColor: theme.danger},
+                    ]}>
+                    <Text style={[styles.actionBtnText, {color: theme.danger}]}>DELETE</Text>
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
+
+            {actionFeedback ? (
+              <Text style={[styles.monoFeedback, {color: theme.success}]}>{actionFeedback}</Text>
+            ) : null}
+          </View>
+
+          {renameOpen && managedFilePath ? (
+            <View
+              style={[
+                styles.card,
+                {backgroundColor: theme.surfaceElevated, borderColor: theme.accent},
+              ]}>
+              <Text style={[styles.monoSub, {color: theme.textPrimary, fontWeight: '800'}]}>
+                RENAME SAVED FILE
+              </Text>
+              <TextInput
+                testID="details-rename-input"
+                value={renameText}
+                onChangeText={setRenameText}
+                placeholder="New filename"
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.surface,
+                    color: theme.textPrimary,
+                    borderColor: theme.cardBorder,
+                  },
+                ]}
+              />
+              <View style={styles.actionsGrid}>
+                <Pressable
+                  onPress={() => setRenameOpen(false)}
+                  style={[styles.actionBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
+                  <Text style={[styles.actionBtnText, {color: theme.textSecondary}]}>CANCEL</Text>
+                </Pressable>
+                <Pressable
+                  testID="details-rename-confirm-btn"
+                  onPress={handleConfirmRename}
+                  style={[styles.actionBtn, {borderColor: theme.accent, backgroundColor: theme.accent}]}>
+                  <Text style={[styles.actionBtnText, {color: theme.onAccent}]}>SAVE NAME</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {/* SECTION A – Song Information */}
+          <BoxySectionHeader theme={theme} label="SECTION A · SONG INFORMATION" withDivider />
+          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <InfoRow
               label="Duration"
               value={
@@ -273,17 +619,21 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             <InfoRow label="Document ID" value={provenance.documentId} />
             <InfoRow label="Document Version" value={`v${provenance.documentVersion}`} />
             <InfoRow label="Last Updated" value={formatTimestampIso(provenance.updatedAtIso)} />
-            <InfoRow label="Match Confidence" value={`${Math.round(effectiveLyricsDoc.confidence * 100)}%`} />
+            <InfoRow
+              label="Match Confidence"
+              value={`${Math.round(effectiveLyricsDoc.confidence * 100)}%`}
+            />
+            {sourceFilenameDisplay ? (
+              <InfoRow label="Saved File" value={sourceFilenameDisplay} />
+            ) : null}
           </View>
 
           {/* SECTION B – Lyrics Source Information */}
-          <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
-            SECTION B · LYRICS SOURCE INFORMATION
-          </Text>
+          <BoxySectionHeader theme={theme} label="SECTION B · LYRICS SOURCE INFORMATION" withDivider />
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.providerHeader}>
               <View style={[styles.providerBadge, {backgroundColor: theme.accent}]}>
-                <Text style={{color: '#FFFFFF', fontWeight: '900', fontSize: 12}}>
+                <Text style={{color: theme.onAccent, fontFamily: BOXY_MONO_FONT, fontWeight: '900', fontSize: 12}}>
                   {provenance.providerBadge}
                 </Text>
               </View>
@@ -292,7 +642,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                   {provenance.providerName}
                 </Text>
                 {sessionMatchesTrack && session?.displayAppName ? (
-                  <Text style={{color: theme.textMuted, fontSize: 11}}>
+                  <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 11}}>
                     Playing via {session.displayAppName} · Lyrics supplied by {provenance.providerName}
                   </Text>
                 ) : null}
@@ -316,41 +666,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                   : 'Live Network'
               }
             />
-            {sourceRawFile ? (
-              <View style={[styles.sourceActionsRow, {borderTopColor: theme.cardBorder}]}>
-                <Pressable
-                  testID="source-code-preview-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Preview Source Code"
-                  onPress={() => setSourceCodeOpen(true)}
-                  style={[styles.iconActionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-                  <EyeIcon size={15} color={theme.textPrimary} />
-                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
-                    Preview Code (.{sourceRawFile.extension.toUpperCase()})
-                  </Text>
-                </Pressable>
-                <Pressable
-                  testID="source-file-download-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Download Source File"
-                  disabled={downloadingSource}
-                  onPress={handleDownloadSourceFile}
-                  style={[
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: theme.surfaceElevated,
-                      borderColor: theme.accent,
-                      opacity: downloadingSource ? 0.6 : 1,
-                    },
-                  ]}>
-                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
-                    {downloadingSource
-                      ? 'Saving...'
-                      : `Download .${sourceRawFile.extension.toUpperCase()}`}
-                  </Text>
-                </Pressable>
-              </View>
-            ) : null}
           </View>
 
           {/* SECTION C – Provider Synchronization Capabilities */}
@@ -360,18 +675,22 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
               SECTION C · PROVIDER SYNCHRONIZATION CAPABILITIES
             </Text>
-            <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
-              {capabilitiesExpanded ? '▾ Hide' : '▸ Show'}
+            <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'}}>
+              {capabilitiesExpanded ? '▾ HIDE' : '▸ SHOW'}
             </Text>
           </Pressable>
           {capabilitiesExpanded && (
             <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-              <Text style={{color: theme.textSecondary, fontSize: 11}}>
+              <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 11}}>
                 Verified protocol support across integrated Lyrq adapters vs runtime data returned for a specific song.
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View>
-                  <View style={[styles.tableRow, {borderBottomColor: theme.cardBorder, borderBottomWidth: 1}]}>
+                  <View
+                    style={[
+                      styles.tableRow,
+                      {borderBottomColor: hexWithAlpha(theme.accent, 0.35), borderBottomWidth: 1},
+                    ]}>
                     <Text style={[styles.colProvider, styles.colHead, {color: theme.textMuted}]}>Provider</Text>
                     <Text style={[styles.colLyrics, styles.colHead, {color: theme.textMuted}]}>Lyrics</Text>
                     <Text style={[styles.colCap, styles.colHead, {color: theme.textMuted}]}>LINE</Text>
@@ -382,28 +701,36 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                   {capabilities.map(cap => (
                     <View
                       key={cap.id}
-                      style={[styles.tableRow, {borderBottomColor: theme.cardBorder, borderBottomWidth: StyleSheet.hairlineWidth}]}>
+                      style={[styles.tableRow, {borderBottomColor: theme.cardBorder, borderBottomWidth: 1}]}>
                       <View style={styles.colProvider}>
                         <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
                           {cap.name}
                         </Text>
-                        <Text style={{color: theme.textMuted, fontSize: 10}}>
+                        <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 10}}>
                           {cap.formats}
                         </Text>
                       </View>
-                      <Text style={[styles.colLyrics, {color: cap.configured ? theme.textSecondary : theme.warning, fontSize: 11}]}>
+                      <Text
+                        style={[
+                          styles.colLyrics,
+                          {
+                            color: cap.configured ? theme.textSecondary : theme.warning,
+                            fontFamily: BOXY_MONO_FONT,
+                            fontSize: 11,
+                          },
+                        ]}>
                         {cap.lyricsSupport}
                       </Text>
-                      <Text style={[styles.colCap, {color: capabilityColor(cap.line), fontSize: 11, fontWeight: '700'}]}>
+                      <Text style={[styles.colCap, {color: capabilityColor(cap.line), fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}]}>
                         {formatCapabilityLabel(cap.line)}
                       </Text>
-                      <Text style={[styles.colCap, {color: capabilityColor(cap.word), fontSize: 11, fontWeight: '700'}]}>
+                      <Text style={[styles.colCap, {color: capabilityColor(cap.word), fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}]}>
                         {formatCapabilityLabel(cap.word)}
                       </Text>
-                      <Text style={[styles.colCap, {color: capabilityColor(cap.syllable), fontSize: 11, fontWeight: '700'}]}>
+                      <Text style={[styles.colCap, {color: capabilityColor(cap.syllable), fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}]}>
                         {formatCapabilityLabel(cap.syllable)}
                       </Text>
-                      <Text style={[styles.colCap, {color: capabilityColor(cap.phoneme), fontSize: 11, fontWeight: '700'}]}>
+                      <Text style={[styles.colCap, {color: capabilityColor(cap.phoneme), fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}]}>
                         {formatCapabilityLabel(cap.phoneme)}
                       </Text>
                     </View>
@@ -414,9 +741,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
           )}
 
           {/* SECTION D – Original Lyrics Synchronization Level */}
-          <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
-            SECTION D · ORIGINAL LYRICS SYNCHRONIZATION LEVEL
-          </Text>
+          <BoxySectionHeader theme={theme} label="SECTION D · ORIGINAL LYRICS SYNCHRONIZATION LEVEL" withDivider />
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <InfoRow label="Original Source" value={provenance.providerName} />
             <InfoRow
@@ -449,14 +774,14 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
               SECTION E · LYRQ CONVERSION INFORMATION
             </Text>
-            <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
-              {conversionExpanded ? '▾ Hide' : '▸ Show'}
+            <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'}}>
+              {conversionExpanded ? '▾ HIDE' : '▸ SHOW'}
             </Text>
           </Pressable>
           {conversionExpanded && (
             <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-              <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700'}}>
-                Conversion Hierarchy
+              <Text style={[styles.monoSub, {color: theme.textSecondary, fontWeight: '800'}]}>
+                CONVERSION HIERARCHY
               </Text>
               <View style={styles.hierarchyFlow}>
                 {provenance.conversionHierarchy.map((step, i) => (
@@ -470,7 +795,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                       <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>
                         {step.stepLabel}
                       </Text>
-                      <Text style={{color: theme.accent, fontSize: 10, fontWeight: '800'}}>
+                      <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800'}}>
                         {step.originBadge}
                       </Text>
                     </View>
@@ -478,8 +803,8 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 ))}
               </View>
 
-              <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 4}}>
-                Actual Processing Steps
+              <Text style={[styles.monoSub, {color: theme.textSecondary, fontWeight: '800', marginTop: 4}]}>
+                ACTUAL PROCESSING STEPS
               </Text>
               {provenance.processingSteps.map((step, i) => (
                 <Text key={i} style={{color: theme.textPrimary, fontSize: 12}}>
@@ -487,10 +812,10 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 </Text>
               ))}
 
-              <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 6}}>
-                Conversion Status Table
+              <Text style={[styles.monoSub, {color: theme.textSecondary, fontWeight: '800', marginTop: 6}]}>
+                CONVERSION STATUS TABLE
               </Text>
-              <View style={[styles.tableRow, {borderBottomColor: theme.cardBorder, borderBottomWidth: 1}]}>
+              <View style={[styles.tableRow, {borderBottomColor: hexWithAlpha(theme.accent, 0.35), borderBottomWidth: 1}]}>
                 <Text style={[styles.colConvLevel, styles.colHead, {color: theme.textMuted}]}>Level</Text>
                 <Text style={[styles.colConvAvail, styles.colHead, {color: theme.textMuted}]}>Availability</Text>
                 <Text style={[styles.colConvOrigin, styles.colHead, {color: theme.textMuted}]}>Origin / Status</Text>
@@ -498,82 +823,54 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
               {provenance.levelReports.map(rep => (
                 <View
                   key={rep.level}
-                  style={[styles.tableRow, {borderBottomColor: theme.cardBorder, borderBottomWidth: StyleSheet.hairlineWidth}]}>
-                  <Text style={[styles.colConvLevel, {color: theme.textPrimary, fontSize: 12, fontWeight: '800'}]}>
+                  style={[styles.tableRow, {borderBottomColor: theme.cardBorder, borderBottomWidth: 1}]}>
+                  <Text style={[styles.colConvLevel, {color: theme.textPrimary, fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '800'}]}>
                     {rep.level}
                   </Text>
-                  <Text style={[styles.colConvAvail, {color: rep.available ? theme.textPrimary : theme.textMuted, fontSize: 11}]}>
+                  <Text style={[styles.colConvAvail, {color: rep.available ? theme.textPrimary : theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 11}]}>
                     {rep.available ? `Available (${rep.segmentCount})` : 'Unavailable'}
                   </Text>
-                  <Text style={[styles.colConvOrigin, {color: levelStatusColor(rep.status), fontSize: 11, fontWeight: '800'}]}>
+                  <Text style={[styles.colConvOrigin, {color: levelStatusColor(rep.status), fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'}]}>
                     {rep.status} · {rep.originSummary}
                   </Text>
                 </View>
               ))}
-              <Text style={{color: theme.textMuted, fontSize: 10}}>
+              <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 10}}>
                 Note: Timings marked Estimated or Generated by Lyrq are proportional estimates, not acoustic timing.
               </Text>
             </View>
           )}
 
-          {/* SECTION F – Converted Lyrics Preview & Edit */}
-          <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
-            SECTION F · CONVERTED LYRICS
-          </Text>
+          {/* SECTION F – Converted Lyrics Preview */}
+          <BoxySectionHeader theme={theme} label="SECTION F · CONVERTED LYRICS" withDivider />
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.convertedHeader}>
               <Text style={[styles.convertedHeading, {color: theme.textPrimary}]}>
                 Converted Lyrics
               </Text>
-              <View style={styles.convertedActions}>
-                <Pressable
-                  testID="converted-lyrics-preview-eye"
-                  accessibilityRole="button"
-                  accessibilityLabel="Preview Converted Lyrics"
-                  onPress={() => setPreviewOpen(true)}
-                  style={[styles.iconActionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-                  <EyeIcon size={16} color={theme.textPrimary} />
-                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
-                    Preview
-                  </Text>
-                </Pressable>
-                <Pressable
-                  testID="converted-phoneme-download-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Download Lyrq JSON"
-                  disabled={downloadingPhonemeJson}
-                  onPress={handleDownloadPhonemeJson}
-                  style={[
-                    styles.iconActionBtn,
-                    {
-                      backgroundColor: theme.surfaceElevated,
-                      borderColor: theme.accent,
-                      opacity: downloadingPhonemeJson ? 0.6 : 1,
-                    },
-                  ]}>
-                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
-                    {downloadingPhonemeJson ? 'Saving...' : 'Lyrq JSON'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  testID="converted-lyrics-edit-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit Converted Lyrics"
-                  onPress={handleOpenEditor}
-                  style={[styles.editActionBtn, {backgroundColor: theme.accent}]}>
-                  <Text style={{color: '#FFFFFF', fontSize: 12, fontWeight: '900'}}>
-                    Edit
-                  </Text>
-                </Pressable>
-              </View>
+              <Pressable
+                testID="converted-lyrics-preview-eye"
+                accessibilityRole="button"
+                accessibilityLabel="Preview Converted Lyrics"
+                onPress={() => setPreviewOpen(true)}
+                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
+                <EyeIcon size={16} color={theme.textPrimary} />
+                <Text style={[styles.actionBtnText, {color: theme.textPrimary}]}>
+                  PREVIEW INSPECTOR
+                </Text>
+              </Pressable>
             </View>
 
             {phonemeConversion?.processing.conversionSummary ? (
-              <View style={[styles.confidenceStrip, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-                <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
+              <View
+                style={[
+                  styles.confidenceStrip,
+                  {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                ]}>
+                <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'}}>
                   Lyrq JSON Confidence (Source: {phonemeConversion.processing.conversionSummary.analyzedSourceLevel.toUpperCase()})
                 </Text>
-                <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
+                <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'}}>
                   LINE {Math.round(phonemeConversion.processing.conversionSummary.lineConfidence * 100)}% · WORD{' '}
                   {Math.round(phonemeConversion.processing.conversionSummary.wordConfidence * 100)}% · SYL{' '}
                   {Math.round(phonemeConversion.processing.conversionSummary.syllableConfidence * 100)}% · PHN{' '}
@@ -593,10 +890,10 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                       borderColor: rep.available ? levelStatusColor(rep.status) : theme.cardBorder,
                     },
                   ]}>
-                  <Text style={{color: theme.textPrimary, fontSize: 11, fontWeight: '800'}}>
+                  <Text style={{color: theme.textPrimary, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800'}}>
                     {rep.level}
                   </Text>
-                  <Text style={{color: levelStatusColor(rep.status), fontSize: 9, fontWeight: '700'}}>
+                  <Text style={{color: levelStatusColor(rep.status), fontFamily: BOXY_MONO_FONT, fontSize: 9, fontWeight: '700'}}>
                     {rep.status}
                   </Text>
                 </View>
@@ -605,18 +902,18 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
 
             <View style={styles.sampleLinesBox}>
               {convLines.slice(0, 3).map(l => (
-                <Text key={l.id} style={{color: theme.textSecondary, fontSize: 12}} numberOfLines={1}>
+                <Text key={l.id} style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12}} numberOfLines={1}>
                   {l.sequence}. {l.text} ({l.startMs}–{l.endMs}ms)
                 </Text>
               ))}
               {convLines.length > 3 ? (
-                <Text style={{color: theme.textMuted, fontSize: 11}}>
-                  + {convLines.length - 3} more lines (tap Preview to inspect full hierarchy)
+                <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 11}}>
+                  + {convLines.length - 3} more lines (tap Preview Inspector to inspect full hierarchy)
                 </Text>
               ) : null}
             </View>
           </View>
-        </ScrollView>
+        </>
       )}
 
       {provenance && (
@@ -639,7 +936,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         onDownload={handleDownloadSourceFile}
         downloading={downloadingSource}
       />
-    </View>
+    </ScrollView>
   );
 };
 
@@ -647,7 +944,9 @@ const InfoRow: React.FC<{label: string; value: string}> = ({label, value}) => {
   const theme = useTheme();
   return (
     <View style={styles.row}>
-      <Text style={{color: theme.textSecondary, fontSize: 13}}>{label}</Text>
+      <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12}}>
+        {label}
+      </Text>
       <Text style={[styles.rowVal, {color: theme.textPrimary}]} numberOfLines={2}>
         {value}
       </Text>
@@ -659,51 +958,74 @@ const OriginalSupplyRow: React.FC<{label: string; supplied: boolean}> = ({label,
   const theme = useTheme();
   return (
     <View style={styles.row}>
-      <Text style={{color: theme.textSecondary, fontSize: 13}}>{label}</Text>
+      <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12}}>
+        {label}
+      </Text>
       <Text
         style={{
           color: supplied ? theme.success : theme.textMuted,
-          fontSize: 12,
+          fontFamily: BOXY_MONO_FONT,
+          fontSize: 11,
           fontWeight: '800',
         }}>
-        {supplied ? 'Available (supplied)' : 'Not supplied'}
+        {supplied ? 'AVAILABLE (SUPPLIED)' : 'NOT SUPPLIED'}
       </Text>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {flex: 1, paddingTop: 36},
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingBottom: 8,
+  container: {flex: 1},
+  content: {padding: spacing.lg, gap: 10, paddingBottom: 44},
+  sectionTitle: {
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    marginTop: 6,
   },
-  backBtn: {fontSize: 14, fontWeight: '700', width: 52},
-  heading: {fontSize: 18, fontWeight: '900'},
-  emptyBox: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
-  content: {padding: spacing.md, gap: 10, paddingBottom: 44},
-  sectionTitle: {fontSize: 10, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
   collapsibleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 6,
+    marginTop: 8,
   },
-  card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 10},
-  songHero: {flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4},
-  artwork: {width: 56, height: 56, borderRadius: 0},
+  card: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 10},
+  songHero: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  artwork: {width: 58, height: 58, borderRadius: 0},
   artworkFallback: {
-    width: 56,
-    height: 56,
+    width: 58,
+    height: 58,
     borderRadius: 0,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  songTitle: {fontSize: 16, fontWeight: '900'},
+  songTitle: {fontSize: 17, fontWeight: '900'},
+  monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 12},
+  badgeRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2},
+  statusTag: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 8, paddingVertical: 3},
+  statusTagText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800', letterSpacing: 0.6},
+  actionsGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 0,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  actionBtnText: {fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '800', letterSpacing: 0.6},
+  monoFeedback: {fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'},
+  input: {
+    borderWidth: 1,
+    borderRadius: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 13,
+  },
   providerHeader: {flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2},
   providerBadge: {
     width: 34,
@@ -714,10 +1036,10 @@ const styles = StyleSheet.create({
   },
   providerName: {fontSize: 15, fontWeight: '900'},
   row: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12},
-  rowVal: {fontSize: 13, fontWeight: '700', flexShrink: 1, textAlign: 'right'},
+  rowVal: {fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right'},
   divider: {height: 1, marginVertical: 2},
   tableRow: {flexDirection: 'row', alignItems: 'center', paddingVertical: 6, gap: 8},
-  colHead: {fontSize: 10, fontWeight: '800'},
+  colHead: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800'},
   colProvider: {width: 155},
   colLyrics: {width: 105},
   colCap: {width: 78},
@@ -729,7 +1051,7 @@ const styles = StyleSheet.create({
   flowNode: {
     width: '100%',
     borderWidth: 1,
-    borderRadius: radii.sm,
+    borderRadius: 0,
     paddingHorizontal: 10,
     paddingVertical: 6,
     flexDirection: 'row',
@@ -743,41 +1065,18 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  convertedHeading: {fontSize: 16, fontWeight: '900'},
-  convertedActions: {flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8},
-  sourceActionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingTop: 10,
-    marginTop: 4,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
+  convertedHeading: {fontSize: 15, fontWeight: '900'},
   confidenceStrip: {
     borderWidth: 1,
-    borderRadius: radii.sm,
+    borderRadius: 0,
     paddingHorizontal: 10,
     paddingVertical: 8,
     gap: 3,
   },
-  iconActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: radii.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  editActionBtn: {
-    borderRadius: radii.pill,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
   hierarchyPills: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   levelPill: {
     borderWidth: 1,
-    borderRadius: radii.sm,
+    borderRadius: 0,
     paddingHorizontal: 10,
     paddingVertical: 6,
     alignItems: 'center',

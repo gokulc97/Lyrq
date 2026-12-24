@@ -172,11 +172,14 @@ describe('lrcParser', () => {
         durationMs: 200000,
       });
 
-      expect(results.length).toBe(2);
+      expect(results.length).toBe(3);
       expect(results[0]?.id).toBe('lrclib:202');
       expect(results[0]?.syncLevel).toBe('word');
       expect(results[0]?.originalFormat).toBe('Lyricsfile YAML');
       expect(results[0]?.timingSource).toBe('native');
+      expect(results.some(r => r.id === 'lrclib:202:lrc' && r.originalFormat === 'LRC')).toBe(
+        true,
+      );
 
       const doc = lyricsDiscoveryEngine.materializeAndValidate(results[0]!, 0.98, 203000);
       expect(doc?.syncLevel).toBe('word');

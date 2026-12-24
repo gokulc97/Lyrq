@@ -1,4 +1,8 @@
-import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
+import {
+  extractAllArtists,
+  extractPrimaryArtist,
+  stripFeaturingAndTags,
+} from '@/core/utils/textNormalize';
 import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
 import {parseLrc} from '../engine/lrcParser';
 import {parseLyricsfileYaml} from '../engine/lyricsfileYamlParser';
@@ -36,8 +40,8 @@ function buildQuery(params: Record<string, string>): string {
 
 /**
  * Real LRCLIB API provider (https://lrclib.net).
- * Inspects both `lyricsfile` (YAML word/syllable/line sync) and `syncedLyrics` (LRC / ELRC),
- * preferring word-level or syllable-level entries across /get and /search.
+ * Runs /get and /search concurrently, falls back to title-only and secondary-artist queries,
+ * and surfaces every distinct format present per record (Lyricsfile YAML, ELRC, LRC, Plain Text).
  */
 export class LrclibProvider implements ILyricsProvider {
   readonly id = 'lrclib';
@@ -57,116 +61,140 @@ export class LrclibProvider implements ILyricsProvider {
       Accept: 'application/json',
     };
 
-    const cleanTitle = stripFeaturingAndTags(query.title);
-    const primaryArtist = extractPrimaryArtist(query.artist);
-    const byId = new Map<number, LyricsProviderCandidate>();
+    const cleanTitle = stripFeaturingAndTags(query.title) || query.title.trim();
+    const artists = extractAllArtists(query.artist);
+    const primaryArtist = extractPrimaryArtist(query.artist) || artists[0] || query.artist.trim();
+    const byCandidateId = new Map<string, LyricsProviderCandidate>();
 
-    // 1. Try exact /api/get when duration is known
-    if (query.durationMs && query.durationMs > 0) {
-      const qs = buildQuery({
-        track_name: cleanTitle || query.title,
-        artist_name: primaryArtist || query.artist,
-        duration: String(Math.round(query.durationMs / 1000)),
-        ...(query.album ? {album_name: query.album} : {}),
-      });
+    const mergeTrack = (item: LrclibTrackResponse | null | undefined) => {
+      if (!item || !item.trackName) return;
+      for (const cand of this.mapItemCandidates(item)) {
+        const previous = byCandidateId.get(cand.id);
+        if (!previous || SYNC_RANK[cand.syncLevel] > SYNC_RANK[previous.syncLevel]) {
+          byCandidateId.set(cand.id, cand);
+        }
+      }
+    };
 
+    const fetchTrackList = async (url: string) => {
+      if (signal?.aborted) return;
       try {
-        const res = await fetch(`${this.baseUrl}/get?${qs}`, {headers, signal});
-        if (res.ok) {
-          const item = (await res.json()) as LrclibTrackResponse;
-          if (item && item.trackName) {
-            const mapped = this.mapItem(item);
-            byId.set(item.id, mapped);
-            // Keep looking for native syllables when the exact hit is word-only.
-            if (mapped.syncLevel === 'syllable' && scoreLyricsCandidate(query, mapped).accepted) {
-              return [mapped];
-            }
+        const res = await fetch(url, {headers, signal});
+        if (!res.ok) return;
+        const items = (await res.json()) as LrclibTrackResponse[];
+        if (Array.isArray(items)) {
+          for (const item of items.slice(0, 15)) {
+            mergeTrack(item);
           }
         }
       } catch {
-        // Fall through to /search
+        // Ignore individual endpoint timeout/error
       }
+    };
+
+    // Round 1: Run exact /get and structured /search (track_name + artist_name) concurrently
+    const round1Tasks: Promise<void>[] = [];
+
+    if (query.durationMs && query.durationMs > 0) {
+      const qs = buildQuery({
+        track_name: cleanTitle,
+        artist_name: primaryArtist,
+        duration: String(Math.round(query.durationMs / 1000)),
+        ...(query.album ? {album_name: query.album} : {}),
+      });
+      round1Tasks.push(
+        (async () => {
+          if (signal?.aborted) return;
+          try {
+            const res = await fetch(`${this.baseUrl}/get?${qs}`, {headers, signal});
+            if (!res.ok) return;
+            const item = (await res.json()) as LrclibTrackResponse;
+            mergeTrack(item);
+          } catch {
+            // Fall through to concurrent search hits
+          }
+        })(),
+      );
     }
 
-    if (signal?.aborted) return Array.from(byId.values());
-    // 2. Structured /api/search to discover YAML word/syllable-synced versions alongside LRC
-    try {
-      const qs = buildQuery({
-        track_name: cleanTitle || query.title,
-        artist_name: primaryArtist || query.artist,
-      });
-      const res = await fetch(`${this.baseUrl}/search?${qs}`, {headers, signal});
-      if (res.ok) {
-        const items = (await res.json()) as LrclibTrackResponse[];
-        if (Array.isArray(items)) {
-          for (const item of items.slice(0, 12)) {
-            if (item && item.trackName) {
-              const previous = byId.get(item.id);
-              const candidate = this.mapItem(item);
-              if (!previous || SYNC_RANK[candidate.syncLevel] > SYNC_RANK[previous.syncLevel]) {
-                byId.set(item.id, candidate);
-              }
-            }
-          }
-        }
-      }
-    } catch {
-      // Fall through to free-text search
-    }
+    round1Tasks.push(
+      fetchTrackList(
+        `${this.baseUrl}/search?${buildQuery({
+          track_name: cleanTitle,
+          artist_name: primaryArtist,
+        })}`,
+      ),
+    );
+
+    await Promise.allSettled(round1Tasks);
 
     const hasSyllables = () =>
-      Array.from(byId.values()).some(
+      Array.from(byCandidateId.values()).some(
         c => c.syncLevel === 'syllable' && scoreLyricsCandidate(query, c).accepted,
       );
 
     if (signal?.aborted || hasSyllables()) {
-      return this.sortBySyncGranularity(Array.from(byId.values()));
+      return this.sortBySyncGranularity(Array.from(byCandidateId.values()));
     }
 
-    // 3. Free-text /api/search?q= fallback to catch Artist - Title entries with YAML word/syllable sync
-    try {
-      const qs = buildQuery({q: `${primaryArtist} ${cleanTitle}`});
-      const res = await fetch(`${this.baseUrl}/search?${qs}`, {headers, signal});
-      if (res.ok) {
-        const items = (await res.json()) as LrclibTrackResponse[];
-        if (Array.isArray(items)) {
-          for (const item of items.slice(0, 12)) {
-            if (item && item.trackName) {
-              const previous = byId.get(item.id);
-              const candidate = this.mapItem(item);
-              if (!previous || SYNC_RANK[candidate.syncLevel] > SYNC_RANK[previous.syncLevel]) {
-                byId.set(item.id, candidate);
-              }
-            }
-          }
-        }
+    // Round 2: Concurrent free-text /search?q= plus title-only and secondary-artist fallbacks
+    // so composer-first credits or soundtrack suffixes still match across all candidates.
+    const round2Tasks: Promise<void>[] = [
+      fetchTrackList(
+        `${this.baseUrl}/search?${buildQuery({
+          q: `${primaryArtist} ${cleanTitle}`.trim(),
+        })}`,
+      ),
+    ];
+
+    const hasViableMatch = Array.from(byCandidateId.values()).some(
+      c => scoreLyricsCandidate(query, c, {strictDuration: false}).score >= 0.55,
+    );
+
+    if (!hasViableMatch) {
+      round2Tasks.push(
+        fetchTrackList(`${this.baseUrl}/search?${buildQuery({track_name: cleanTitle})}`),
+      );
+      const secondaryArtist = artists.find(
+        a => a.toLowerCase() !== primaryArtist.toLowerCase() && a.length >= 2,
+      );
+      if (secondaryArtist) {
+        round2Tasks.push(
+          fetchTrackList(
+            `${this.baseUrl}/search?${buildQuery({
+              q: `${secondaryArtist} ${cleanTitle}`.trim(),
+            })}`,
+          ),
+        );
       }
-    } catch {
-      // Return whatever we gathered from /get and structured /search
+      if (query.title.trim().toLowerCase() !== cleanTitle.toLowerCase()) {
+        round2Tasks.push(
+          fetchTrackList(`${this.baseUrl}/search?${buildQuery({q: cleanTitle})}`),
+        );
+      }
     }
 
-    return this.sortBySyncGranularity(Array.from(byId.values()));
+    await Promise.allSettled(round2Tasks);
+
+    return this.sortBySyncGranularity(Array.from(byCandidateId.values()));
   }
 
   private sortBySyncGranularity(candidates: LyricsProviderCandidate[]): LyricsProviderCandidate[] {
     return candidates.sort((a, b) => SYNC_RANK[b.syncLevel] - SYNC_RANK[a.syncLevel]);
   }
 
-  private mapItem(item: LrclibTrackResponse): LyricsProviderCandidate {
+  private mapItemCandidates(item: LrclibTrackResponse): LyricsProviderCandidate[] {
+    const out: LyricsProviderCandidate[] = [];
+    const baseId = `lrclib:${item.id}`;
     const durationMs = Math.round((item.duration ?? 0) * 1000);
     const rawLrc = item.syncedLyrics?.trim() ?? '';
     const rawYaml = item.lyricsfile?.trim() ?? '';
+    const rawPlain = item.plainLyrics?.trim() ?? '';
 
     const yamlParsed = rawYaml ? parseLyricsfileYaml(rawYaml, durationMs) : null;
-    const lrcParsed = rawLrc ? parseLrc(rawLrc, durationMs) : null;
-
-    const yamlRank = yamlParsed && yamlParsed.lines.length > 0 ? SYNC_RANK[yamlParsed.syncLevel] : 0;
-    const lrcRank = lrcParsed && lrcParsed.lines.length > 0 ? SYNC_RANK[lrcParsed.syncLevel] : 0;
-
-    // Prefer Lyricsfile YAML whenever it supplies word/syllable timing or beats/matches LRC
-    if (yamlParsed && yamlRank > 0 && yamlRank >= lrcRank && (yamlRank >= SYNC_RANK.word || lrcRank === 0)) {
-      return {
-        id: `lrclib:${item.id}`,
+    if (yamlParsed && yamlParsed.lines.length > 0) {
+      out.push({
+        id: out.length === 0 ? baseId : `${baseId}:yaml`,
         sourceTrackId: String(item.id),
         sourceUrl: `https://lrclib.net/api/get/${item.id}`,
         originalFormat: 'Lyricsfile YAML',
@@ -183,27 +211,49 @@ export class LrclibProvider implements ILyricsProvider {
         syllableLines: yamlParsed.lines,
         rawSourcePayload: item.lyricsfile,
         isInstrumental: Boolean(item.instrumental ?? yamlParsed.isInstrumental),
-      };
+      });
     }
 
-    const lrcLevel: SyncLevel = lrcParsed?.syncLevel ?? (rawLrc ? 'line' : 'plain');
-    const hasSynced = Boolean(rawLrc);
+    if (rawLrc) {
+      const lrcParsed = parseLrc(rawLrc, durationMs);
+      const lrcLevel: SyncLevel = lrcParsed.syncLevel ?? 'line';
+      const isElrc = lrcLevel === 'word' || lrcLevel === 'syllable';
+      out.push({
+        id: out.length === 0 ? baseId : `${baseId}:lrc`,
+        sourceTrackId: String(item.id),
+        sourceUrl: `https://lrclib.net/api/get/${item.id}`,
+        originalFormat: isElrc ? 'ELRC' : 'LRC',
+        title: item.trackName,
+        artist: item.artistName,
+        album: item.albumName,
+        durationMs,
+        provider: this.id,
+        syncLevel: lrcLevel,
+        timingSource: 'native',
+        plainLyrics: item.plainLyrics ?? lrcParsed.plainLyrics,
+        syncedLyrics: item.syncedLyrics,
+        isInstrumental: Boolean(item.instrumental),
+      });
+    }
 
-    return {
-      id: `lrclib:${item.id}`,
-      sourceTrackId: String(item.id),
-      sourceUrl: `https://lrclib.net/api/get/${item.id}`,
-      originalFormat: hasSynced ? 'LRC' : 'Plain Text',
-      title: item.trackName,
-      artist: item.artistName,
-      album: item.albumName,
-      durationMs,
-      provider: this.id,
-      syncLevel: lrcLevel,
-      timingSource: hasSynced ? 'native' : 'none',
-      plainLyrics: item.plainLyrics ?? '',
-      syncedLyrics: item.syncedLyrics,
-      isInstrumental: Boolean(item.instrumental),
-    };
+    if (out.length === 0 && rawPlain) {
+      out.push({
+        id: baseId,
+        sourceTrackId: String(item.id),
+        sourceUrl: `https://lrclib.net/api/get/${item.id}`,
+        originalFormat: 'Plain Text',
+        title: item.trackName,
+        artist: item.artistName,
+        album: item.albumName,
+        durationMs,
+        provider: this.id,
+        syncLevel: 'plain',
+        timingSource: 'none',
+        plainLyrics: item.plainLyrics ?? '',
+        isInstrumental: Boolean(item.instrumental),
+      });
+    }
+
+    return out;
   }
 }

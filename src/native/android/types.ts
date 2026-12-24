@@ -96,6 +96,7 @@ export interface LocalLyricsIndexNative {
   album: string;
   provider: string;
   syncStatus: string;
+  sourceSyncLevel?: string;
   language?: string;
   originalFormat?: string;
   sourceType?: string;

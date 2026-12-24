@@ -196,6 +196,13 @@ class LyricsFileStorageManager(private val context: Context) {
             val json = JSONObject(raw)
             val meta = json.optJSONObject("metadata")
             val sync = json.optJSONObject("sync")
+            val processing = json.optJSONObject("processing")
+            val convSummary = processing?.optJSONObject("conversionSummary")
+            val origSnap = processing?.optJSONObject("originalImportedSnapshot")
+            val sourceSyncLevel = convSummary?.optString("analyzedSourceLevel", "")
+                ?.takeIf { it.isNotBlank() }
+                ?: origSnap?.optString("syncLevel", "")?.takeIf { it.isNotBlank() }
+                ?: ""
             val status = sync?.optString("status", "not_synchronized") ?: "not_synchronized"
             val timingSource = sync?.optString("timingSource", "none") ?: "none"
             val companionSource = findCompanionSourceFiles(file).firstOrNull()?.absolutePath
@@ -210,6 +217,9 @@ class LyricsFileStorageManager(private val context: Context) {
                 putString("album", meta?.optString("album", "") ?: "")
                 putString("provider", meta?.optString("provider", "manual") ?: "manual")
                 putString("syncStatus", status)
+                if (sourceSyncLevel.isNotBlank()) {
+                    putString("sourceSyncLevel", sourceSyncLevel)
+                }
                 putString("language", meta?.optString("language", "und") ?: "und")
                 putString("originalFormat", meta?.optString("originalFormat", "") ?: "")
                 putString("sourceType", meta?.optString("sourceType", "downloaded") ?: "downloaded")

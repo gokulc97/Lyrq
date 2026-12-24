@@ -433,7 +433,9 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                   {item.document.album ? ` · ${item.document.album}` : ''}
                 </Text>
                 <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}}>
-                  Sync: {item.document.syncLevel.toUpperCase()} · Match {Math.round(item.confidence * 100)}% ·{' '}
+                  Sync: {item.document.syncLevel.toUpperCase()}
+                  {item.document.originalFormat ? ` · ${item.document.originalFormat}` : ''}
+                  {' · '}Match {Math.round(item.confidence * 100)}% ·{' '}
                   {item.document.lines.length} lines · Lang: {formatLyricsLanguageLabel(item.document.language)}
                 </Text>
 

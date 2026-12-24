@@ -30,9 +30,16 @@ function deduplicateCandidates(items: ProviderSearchItem[]): ProviderSearchItem[
   const seen = new Set<string>();
   const unique: ProviderSearchItem[] = [];
   for (const item of items) {
+    const formatKey = (
+      item.candidate.originalFormat ??
+      item.document.originalFormat ??
+      'unknown'
+    ).toLowerCase();
     const key = `${normalizeForMatching(item.candidate.artist)}::${normalizeForMatching(
       item.candidate.title,
-    )}::${Math.round((item.candidate.durationMs || 0) / 5000)}`;
+    )}::${Math.round((item.candidate.durationMs || 0) / 5000)}::${formatKey}::${
+      item.document.syncLevel
+    }`;
     if (!seen.has(key)) {
       seen.add(key);
       unique.push(item);
@@ -100,7 +107,7 @@ export class LyricsSearchService {
         if (!provider.isConfigured()) return;
 
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 7000);
+        const timer = setTimeout(() => controller.abort(), 10000);
         const onAbort = () => controller.abort();
         signal?.addEventListener('abort', onAbort, {once: true});
 
@@ -110,12 +117,18 @@ export class LyricsSearchService {
 
           const items: ProviderSearchItem[] = [];
           for (const candidate of candidates) {
-            const match = scoreLyricsCandidate(query, candidate);
-            // Allow manual search to show reasonable hits (>= 0.55) while labeling confidence
-            if (match.score >= 0.55) {
+            const match = scoreLyricsCandidate(query, candidate, {strictDuration: false});
+            // Allow manual search to show all reasonable matches across formats/durations (>= 0.45)
+            // plus direct single-result responses when artist/title didn't hard-mismatch.
+            if (
+              match.score >= 0.45 ||
+              (candidates.length === 1 &&
+                match.reason !== 'Artist mismatch' &&
+                match.reason !== 'Title mismatch')
+            ) {
               const doc = lyricsDiscoveryEngine.materializeAndValidate(
                 candidate,
-                Math.max(match.score, 0.55),
+                Math.max(match.score, 0.5),
                 query.durationMs ?? 0,
               );
               if (doc) {

@@ -33,7 +33,7 @@ export const SYNC_PRIORITY: Record<SyncLevel, number> = {
   plain: 1,
 };
 
-const PROVIDER_TIMEOUT_MS = 6500;
+const PROVIDER_TIMEOUT_MS = 10000;
 
 export interface DiscoveryOptions {
   bypassCache?: boolean;

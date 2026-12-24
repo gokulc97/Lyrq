@@ -205,6 +205,10 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
           album: parsed.metadata?.album ?? '',
           provider: parsed.metadata?.provider ?? 'manual',
           syncStatus: parsed.sync?.status ?? 'not_synchronized',
+          sourceSyncLevel:
+            parsed.processing?.conversionSummary?.analyzedSourceLevel ??
+            parsed.processing?.originalImportedSnapshot?.syncLevel ??
+            undefined,
           language: parsed.metadata?.language ?? 'und',
           originalFormat: parsed.metadata?.originalFormat ?? '',
           sourceType: parsed.metadata?.sourceType ?? 'downloaded',
@@ -250,9 +254,19 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
     if (!existing) return null;
     this.localFiles.delete(filePath);
     const dir = filePath.split('/').slice(0, -1).join('/');
-    const clean = newFilename.replace(/\.json$/i, '') + '.json';
+    const cleanStem = newFilename.replace(/\.json$/i, '');
+    const clean = `${cleanStem}.json`;
     const nextPath = `${dir}/${clean}`;
     this.localFiles.set(nextPath, existing);
+    const comp = this.findMockSourceForJson(filePath);
+    if (comp) {
+      const compContent = this.localSourceFiles.get(comp);
+      const ext = comp.split('.').pop();
+      this.localSourceFiles.delete(comp);
+      if (compContent !== undefined && ext) {
+        this.localSourceFiles.set(`${dir}/${cleanStem}.${ext}`, compContent);
+      }
+    }
     return {filePath: nextPath, filename: clean};
   }
 

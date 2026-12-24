@@ -163,6 +163,7 @@ export interface LocalLyricsIndexItem {
   album?: string;
   provider: string;
   syncStatus: SyncStatus;
+  sourceSyncLevel?: string;
   language?: string;
   originalFormat?: string;
   sourceType?: string;

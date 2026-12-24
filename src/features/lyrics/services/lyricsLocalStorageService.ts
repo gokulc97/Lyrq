@@ -125,6 +125,7 @@ export const lyricsLocalStorageService = {
       album: toSave.metadata.album,
       provider: toSave.metadata.provider,
       syncStatus: toSave.sync.status,
+      sourceSyncLevel: syncLevelFromCanonical(toSave),
       language: toSave.metadata.language,
       originalFormat: toSave.metadata.originalFormat,
       sourceType: toSave.metadata.sourceType,

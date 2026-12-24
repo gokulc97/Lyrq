@@ -1,4 +1,4 @@
-import {CanonicalLyricsDocument, SyncStatus} from '../canonical/canonicalSchema';
+import {CanonicalLyricsDocument, LocalLyricsIndexItem, SyncStatus} from '../canonical/canonicalSchema';
 import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
 import {LyricsDocument, SyncLevel, TimingProvenance, TimingSource} from '../models/lyrics';
 
@@ -72,6 +72,18 @@ export function getEffectiveSourceSyncLevel(doc: LyricsDocument): SyncLevel {
     return doc.originalSyncLevel;
   }
   return doc.syncLevel;
+}
+
+export function getIndexItemSourceSyncLevel(item: LocalLyricsIndexItem): SyncLevel {
+  if (item.sourceSyncLevel && SOURCE_SYNC_LEVELS.has(item.sourceSyncLevel)) {
+    return item.sourceSyncLevel as SyncLevel;
+  }
+  const status: string = item.syncStatus ?? 'not_synchronized';
+  if (status.includes('syllable')) return 'syllable';
+  if (status.includes('word')) return 'word';
+  if (status.includes('line')) return 'line';
+  if (status.includes('phoneme') || status === 'fully_verified') return 'word';
+  return 'plain';
 }
 
 export function syncLevelFromCanonical(canonical: CanonicalLyricsDocument): SyncLevel {

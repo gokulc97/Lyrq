@@ -1,4 +1,8 @@
-import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
+import {
+  extractAllArtists,
+  extractPrimaryArtist,
+  stripFeaturingAndTags,
+} from '@/core/utils/textNormalize';
 import {LyricsProviderCandidate, LyricsSearchQuery} from '../models/lyrics';
 import {ILyricsProvider} from './ILyricsProvider';
 
@@ -17,34 +21,46 @@ export class LyricsOvhProvider implements ILyricsProvider {
   }
 
   async search(query: LyricsSearchQuery, signal?: AbortSignal): Promise<LyricsProviderCandidate[]> {
-    const artist = extractPrimaryArtist(query.artist);
-    const title = stripFeaturingAndTags(query.title);
-    if (!artist || !title) return [];
+    const title = stripFeaturingAndTags(query.title) || query.title.trim();
+    const artists = extractAllArtists(query.artist);
+    const primaryArtist = extractPrimaryArtist(query.artist) || artists[0] || '';
+    if (!primaryArtist || !title) return [];
 
-    try {
-      const url = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
-      const res = await fetch(url, {headers: {Accept: 'application/json'}, signal});
-      if (!res.ok) return [];
-      const data = (await res.json()) as {lyrics?: string};
-      const text = data.lyrics?.trim();
-      if (!text) return [];
+    const candidatesToTry = [primaryArtist];
+    const secondary = artists.find(
+      a => a.toLowerCase() !== primaryArtist.toLowerCase() && a.length >= 2,
+    );
+    if (secondary) candidatesToTry.push(secondary);
 
-      return [
-        {
-          id: `lyricsovh:${artist}:${title}`,
-          sourceUrl: url,
-          originalFormat: 'Plain Text',
-          title,
-          artist,
-          durationMs: query.durationMs ?? 0,
-          provider: this.id,
-          syncLevel: 'plain',
-          timingSource: 'none',
-          plainLyrics: text,
-        },
-      ];
-    } catch {
-      return [];
+    for (const artist of candidatesToTry) {
+      if (signal?.aborted) return [];
+      try {
+        const url = `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`;
+        const res = await fetch(url, {headers: {Accept: 'application/json'}, signal});
+        if (!res.ok) continue;
+        const data = (await res.json()) as {lyrics?: string};
+        const text = data.lyrics?.trim();
+        if (!text) continue;
+
+        return [
+          {
+            id: `lyricsovh:${artist}:${title}`,
+            sourceUrl: url,
+            originalFormat: 'Plain Text',
+            title,
+            artist,
+            durationMs: query.durationMs ?? 0,
+            provider: this.id,
+            syncLevel: 'plain',
+            timingSource: 'none',
+            plainLyrics: text,
+          },
+        ];
+      } catch {
+        // Try next artist or return empty
+      }
     }
+
+    return [];
   }
 }

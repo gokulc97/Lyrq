@@ -938,6 +938,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       LyricsLibraryScreen,
     } = require('@/features/lyrics/screens/LyricsLibraryScreen');
     const {
+      LyricsDetailsScreen,
+    } = require('@/features/lyrics/screens/LyricsDetailsScreen');
+    const {
       lyricsLocalStorageService,
     } = require('@/features/lyrics/services/lyricsLocalStorageService');
     const {lyricsSearchService} = require('@/features/lyrics/services/lyricsSearchService');
@@ -1080,28 +1083,93 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(savedEntry?.sourceFilePath).toContain('Godzilla.lrc');
       expect(savedEntry?.language).toBe('en');
 
-      // Render Library -> shows item with Edit Sync + Use Now (HomeLyrics), Language, Lyrq JSON, Source File, Delete
+      // Render Library -> minimal card shows title, artist, album, DOWNLOADS, SYNC: WORD and opens LyricsDetails
       let libTree: renderer.ReactTestRenderer | null = null;
-      await act(async () => {
-        libTree = renderer.create(
-          React.createElement(
-            ThemeProvider,
-            null,
-            React.createElement(LyricsLibraryScreen, {
-              navigation: mockNav,
-              route: {key: 'LyricsLibrary', name: 'LyricsLibrary'} as any,
-            }),
-          ),
-        );
-      });
-      const libUseBtn = libTree!.root.findByProps({
-        testID: `library-use-now-${savedEntry!.documentId}`,
-      });
-      act(() => libUseBtn.props.onPress());
-      expect(mockNav.navigate).toHaveBeenLastCalledWith('HomeLyrics');
-      act(() => libTree!.unmount());
+      let detailsTree: renderer.ReactTestRenderer | null = null;
+      let renamedPath: string | null = null;
+      try {
+        await act(async () => {
+          libTree = renderer.create(
+            React.createElement(
+              ThemeProvider,
+              null,
+              React.createElement(LyricsLibraryScreen, {
+                navigation: mockNav,
+                route: {key: 'LyricsLibrary', name: 'LyricsLibrary'} as any,
+              }),
+            ),
+          );
+        });
+        const libText = extractText(libTree!.toJSON());
+        expect(libText).toContain('Godzilla');
+        expect(libText).toContain('Eminem, Juice WRLD');
+        expect(libText).toContain('DOWNLOADS');
+        expect(libText).toContain('SYNC: WORD');
+        expect(libText).not.toContain('Edit Sync');
+        expect(libText).not.toContain('Export Both');
 
-      await lyricsLocalStorageService.deleteDocument(savedEntry!.filePath);
+        const libCard = libTree!.root.findByProps({
+          testID: `library-item-${savedEntry!.documentId}`,
+        });
+        act(() => libCard.props.onPress());
+        expect(mockNav.navigate).toHaveBeenLastCalledWith('LyricsDetails', {
+          filePath: savedEntry!.filePath,
+        });
+      } finally {
+        if (libTree) act(() => libTree!.unmount());
+      }
+
+      try {
+        // Open revamped LyricsDetails with filePath -> has Boxy Back header, no duplicate actions, Use Now / Rename work
+        await act(async () => {
+          detailsTree = renderer.create(
+            React.createElement(
+              ThemeProvider,
+              null,
+              React.createElement(LyricsDetailsScreen, {
+                navigation: mockNav,
+                route: {
+                  key: 'LyricsDetails',
+                  name: 'LyricsDetails',
+                  params: {filePath: savedEntry!.filePath},
+                } as any,
+              }),
+            ),
+          );
+        });
+        await act(async () => {
+          await new Promise<void>(r => setTimeout(r, 20));
+        });
+        const allPressables = detailsTree!.root.findAllByType(Pressable);
+        expect(allPressables.filter(n => n.props.testID === 'converted-lyrics-edit-btn')).toHaveLength(1);
+        expect(allPressables.filter(n => n.props.testID === 'converted-phoneme-download-btn')).toHaveLength(1);
+        expect(allPressables.filter(n => n.props.testID === 'source-code-preview-btn')).toHaveLength(1);
+        expect(allPressables.some(n => n.props.testID === 'details-export-both-btn')).toBe(true);
+        expect(allPressables.some(n => n.props.testID === 'details-rename-btn')).toBe(true);
+        expect(allPressables.some(n => n.props.testID === 'details-delete-btn')).toBe(true);
+        expect(allPressables.some(n => n.props.accessibilityLabel === 'Back')).toBe(true);
+
+        const renameBtn = allPressables.find(n => n.props.testID === 'details-rename-btn')!;
+        act(() => renameBtn.props.onPress());
+        const renameInput = detailsTree!.root.findByProps({testID: 'details-rename-input'});
+        act(() => renameInput.props.onChangeText('Godzilla_Renamed'));
+        const confirmRenameBtn = detailsTree!.root.findByProps({testID: 'details-rename-confirm-btn'});
+        await act(async () => {
+          await confirmRenameBtn.props.onPress();
+        });
+        const afterRenameList = await lyricsLocalStorageService.listAll();
+        const renamedItem = afterRenameList.find((i: any) => i.filename === 'Godzilla_Renamed.json');
+        expect(renamedItem).toBeTruthy();
+        renamedPath = renamedItem?.filePath ?? null;
+
+        const detailsUseBtn = detailsTree!.root.findByProps({testID: 'details-use-now-btn'});
+        act(() => detailsUseBtn.props.onPress());
+        expect(mockNav.navigate).toHaveBeenLastCalledWith('HomeLyrics');
+      } finally {
+        if (detailsTree) act(() => detailsTree!.unmount());
+      }
+
+      await lyricsLocalStorageService.deleteDocument(renamedPath ?? savedEntry!.filePath);
     } finally {
       if (tree) act(() => tree!.unmount());
       useMusicStore.getState().setSession(null);
@@ -1237,5 +1305,119 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
     expect(await LyrqNative.listLocalLyrics()).not.toContainEqual(
       expect.objectContaining({title: 'Neon Nights'}),
     );
+  });
+
+  it('discovers soundtrack & composer-first tracks and surfaces multiple formats from a single provider', async () => {
+    const {LrclibProvider} = require('@/features/lyrics/providers/LrclibProvider');
+    const {NeteaseProvider} = require('@/features/lyrics/providers/NeteaseProvider');
+    const {lyricsSearchService} = require('@/features/lyrics/services/lyricsSearchService');
+    const {lyricsDiscoveryEngine} = require('@/features/lyrics/engine/lyricsDiscoveryEngine');
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      // Simulate artist-filtered calls missing because LRCLIB stores "KK, Anuradha Sriram" instead of composer first,
+      // while title-only fallback `/search?track_name=Appadipodu` finds a multi-format track!
+      if (url.includes('artist_name=') || url.includes('Vidyasagar')) {
+        return {ok: true, json: async () => []} as unknown as Response;
+      }
+      if (url.includes('/api/search?track_name=Appadipodu') || url.includes('/api/search?q=Appadipodu')) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              id: 777,
+              trackName: 'Appadipodu',
+              artistName: 'KK, Anuradha Sriram',
+              albumName: 'Gilli',
+              duration: 291,
+              syncedLyrics: '[00:01.00] Appadipodu podu\n[00:04.00] Asathal podu',
+              lyricsfile: [
+                "version: '1.0'",
+                'lines:',
+                '- text: Appadipodu podu',
+                '  start_ms: 1000',
+                '  end_ms: 3500',
+                '  words:',
+                '  - text: Appadipodu ',
+                '    start_ms: 1000',
+                '  - text: podu',
+                '    start_ms: 2100',
+              ].join('\n'),
+              plainLyrics: 'Appadipodu podu\nAsathal podu',
+            },
+          ],
+        } as unknown as Response;
+      }
+      if (url.includes('music.163.com/api/search/get')) {
+        return {
+          ok: true,
+          json: async () => ({
+            result: {
+              songs: [
+                {
+                  id: 888,
+                  name: 'Appadipodu',
+                  duration: 291000,
+                  artists: [{name: 'KK'}, {name: 'Anuradha Sriram'}],
+                  album: {name: 'Gilli'},
+                },
+              ],
+            },
+          }),
+        } as unknown as Response;
+      }
+      if (url.includes('music.163.com/api/song/lyric')) {
+        return {
+          ok: true,
+          json: async () => ({
+            yrc: {lyric: '[1000,2500](1000,1100,0)Appadipodu (2100,1400,0)podu'},
+            lrc: {lyric: '[00:01.00] Appadipodu podu'},
+          }),
+        } as unknown as Response;
+      }
+      return {ok: false, json: async () => ({})} as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      const cards = await lyricsSearchService.searchAllProviders(
+        {
+          title: 'Appadipodu - From "Gilli"',
+          artist: 'Vidyasagar, KK, Anuradha Sriram, Pa. Vijay',
+          durationMs: 291_000,
+        },
+        () => {},
+      );
+      const lrclibCard = cards.find((c: any) => c.providerId === 'lrclib');
+      expect(lrclibCard?.status).toBe('found');
+      expect(lrclibCard?.items.map((it: any) => it.document.originalFormat)).toEqual(
+        expect.arrayContaining(['Lyricsfile YAML', 'LRC']),
+      );
+
+      const neteaseCard = cards.find((c: any) => c.providerId === 'netease');
+      expect(neteaseCard?.status).toBe('found');
+      expect(neteaseCard?.items.map((it: any) => it.document.originalFormat)).toEqual(
+        expect.arrayContaining(['YRC (NetEase Karaoke)', 'LRC']),
+      );
+
+      // Discovery picks richest sync automatically
+      const lrclibResults = await new LrclibProvider().search({
+        title: 'Appadipodu - From "Gilli"',
+        artist: 'Vidyasagar, KK, Anuradha Sriram, Pa. Vijay',
+        durationMs: 291_000,
+      });
+      expect(lrclibResults[0]?.syncLevel).toBe('word');
+      const neteaseResults = await new NeteaseProvider().search({
+        title: 'Appadipodu - From "Gilli"',
+        artist: 'Vidyasagar, KK, Anuradha Sriram, Pa. Vijay',
+        durationMs: 291_000,
+      });
+      expect(neteaseResults.map((r: any) => r.originalFormat)).toEqual(
+        expect.arrayContaining(['YRC (NetEase Karaoke)', 'LRC']),
+      );
+      expect(lyricsDiscoveryEngine).toBeTruthy();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

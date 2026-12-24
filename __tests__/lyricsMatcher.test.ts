@@ -41,4 +41,33 @@ describe('lyricsMatcher', () => {
     );
     expect(res.accepted).toBe(false);
   });
+
+  it('matches soundtrack suffix (- From "Movie") and composer-first multi-artist credits', () => {
+    const res = scoreLyricsCandidate(
+      {
+        title: 'Appadipodu - From "Gilli"',
+        artist: 'Vidyasagar, KK, Anuradha Sriram, Pa. Vijay',
+        durationMs: 291_000,
+      },
+      {
+        id: 'lrclib:999',
+        title: 'Appadipodu',
+        artist: 'KK, Anuradha Sriram',
+        durationMs: 290_000,
+        provider: 'lrclib',
+        syncLevel: 'word',
+      },
+    );
+    expect(res.accepted).toBe(true);
+    expect(res.score).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('keeps manual search hits across wider duration diffs when strictDuration is false', () => {
+    const res = scoreLyricsCandidate(
+      {title: 'Midnight City', artist: 'M83', durationMs: 180_000},
+      baseCandidate,
+      {strictDuration: false},
+    );
+    expect(res.score).toBeGreaterThan(0.75);
+  });
 });
