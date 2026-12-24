@@ -128,6 +128,7 @@ export const lyricsLocalStorageService = {
       sourceSyncLevel: syncLevelFromCanonical(toSave),
       language: toSave.metadata.language,
       originalFormat: toSave.metadata.originalFormat,
+      sourceTrackId: toSave.metadata.sourceTrackId,
       sourceType: toSave.metadata.sourceType,
       autoDownloaded: toSave.metadata.autoDownloaded,
       hasEstimatedTiming: toSave.sync.timingSource === 'estimated',

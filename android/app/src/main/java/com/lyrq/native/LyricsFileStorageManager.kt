@@ -222,6 +222,10 @@ class LyricsFileStorageManager(private val context: Context) {
                 }
                 putString("language", meta?.optString("language", "und") ?: "und")
                 putString("originalFormat", meta?.optString("originalFormat", "") ?: "")
+                val sourceTrackId = meta?.optString("sourceTrackId", "")?.takeIf { it.isNotBlank() }
+                if (sourceTrackId != null) {
+                    putString("sourceTrackId", sourceTrackId)
+                }
                 putString("sourceType", meta?.optString("sourceType", "downloaded") ?: "downloaded")
                 putBoolean("autoDownloaded", meta?.optBoolean("autoDownloaded", false) ?: false)
                 if (companionSource != null) {

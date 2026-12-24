@@ -211,6 +211,7 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
             undefined,
           language: parsed.metadata?.language ?? 'und',
           originalFormat: parsed.metadata?.originalFormat ?? '',
+          sourceTrackId: parsed.metadata?.sourceTrackId ?? undefined,
           sourceType: parsed.metadata?.sourceType ?? 'downloaded',
           autoDownloaded: Boolean(parsed.metadata?.autoDownloaded),
           sourceFilePath: this.findMockSourceForJson(filePath),

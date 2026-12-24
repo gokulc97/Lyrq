@@ -93,8 +93,8 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameText, setRenameText] = useState('');
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
-  const [capabilitiesExpanded, setCapabilitiesExpanded] = useState(true);
-  const [conversionExpanded, setConversionExpanded] = useState(true);
+  const [capabilitiesExpanded, setCapabilitiesExpanded] = useState(false);
+  const [conversionExpanded, setConversionExpanded] = useState(false);
 
   useEffect(() => {
     const nextPath = route?.params?.filePath ?? storeLibraryFilePath ?? null;
@@ -325,7 +325,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const originTag = managedFilePath || effectiveCanonical
     ? formatLibraryOriginLabel(
         getLibraryOriginType({
-          category: managedFilePath?.includes('/Created/') ? 'Created' : undefined,
+          category: /[\\/]Created[\\/]/i.test(managedFilePath ?? '') ? 'Created' : undefined,
           sourceType: effectiveCanonical?.metadata.sourceType,
           autoDownloaded: effectiveCanonical?.metadata.autoDownloaded,
         }),
@@ -573,6 +573,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
 
           {/* COMMON · LYRQ CONVERSION INFORMATION */}
           <Pressable
+            testID="details-conversion-toggle"
             onPress={() => setConversionExpanded(v => !v)}
             style={styles.collapsibleHeader}>
             <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>
@@ -647,6 +648,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
 
           {/* COMMON · PROVIDER SYNCHRONIZATION CAPABILITIES */}
           <Pressable
+            testID="details-capabilities-toggle"
             onPress={() => setCapabilitiesExpanded(v => !v)}
             style={styles.collapsibleHeader}>
             <Text style={[styles.sectionTitle, {color: theme.textMuted}]}>

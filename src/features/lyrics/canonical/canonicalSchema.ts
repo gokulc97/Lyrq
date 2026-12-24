@@ -166,6 +166,7 @@ export interface LocalLyricsIndexItem {
   sourceSyncLevel?: string;
   language?: string;
   originalFormat?: string;
+  sourceTrackId?: string;
   sourceType?: string;
   autoDownloaded?: boolean;
   sourceFilePath?: string | null;

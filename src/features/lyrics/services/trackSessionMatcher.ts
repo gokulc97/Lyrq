@@ -1,3 +1,4 @@
+import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {CanonicalLyricsDocument, LocalLyricsIndexItem, SyncStatus} from '../canonical/canonicalSchema';
 import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
 import {LyricsDocument, SyncLevel, TimingProvenance, TimingSource} from '../models/lyrics';
@@ -173,6 +174,51 @@ export function formatLibraryOriginLabel(origin: LibraryOriginType): string {
     default:
       return 'MANUAL';
   }
+}
+
+export function doesSearchResultMatchLibraryItem(
+  item: LocalLyricsIndexItem,
+  doc: LyricsDocument,
+): boolean {
+  if (item.category === 'Exports') return false;
+  if ((item.provider ?? '').toLowerCase() !== (doc.provider ?? '').toLowerCase()) {
+    return false;
+  }
+
+  const itemTrackId = (item.sourceTrackId ?? '').trim();
+  const docTrackId = (doc.sourceTrackId ?? doc.id ?? '').trim();
+  if (itemTrackId && docTrackId) {
+    if (itemTrackId !== docTrackId) return false;
+    if (
+      item.originalFormat &&
+      doc.originalFormat &&
+      item.originalFormat.toLowerCase() !== doc.originalFormat.toLowerCase()
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  if (
+    item.title.trim().toLowerCase() !== doc.title.trim().toLowerCase() &&
+    normalizeForMatching(item.title) !== normalizeForMatching(doc.title)
+  ) {
+    return false;
+  }
+  if (normalizeForMatching(item.title) !== normalizeForMatching(doc.title)) {
+    return false;
+  }
+  if (normalizeForMatching(item.artist) !== normalizeForMatching(doc.artist)) {
+    return false;
+  }
+  if (
+    item.originalFormat &&
+    doc.originalFormat &&
+    item.originalFormat.toLowerCase() !== doc.originalFormat.toLowerCase()
+  ) {
+    return false;
+  }
+  return getIndexItemSourceSyncLevel(item) === getEffectiveSourceSyncLevel(doc);
 }
 
 export function isUserProtectedLibraryCanonical(

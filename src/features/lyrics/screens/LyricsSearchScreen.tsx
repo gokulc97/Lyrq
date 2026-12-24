@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,15 +17,13 @@ import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {DownloadHistoryEntry, SearchHistoryEntry} from '@/core/types';
-import {formatLyricsLanguageLabel} from '@/core/utils/syllabifier';
-import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {
   BOXY_MONO_FONT,
   BoxyScreenHeader,
   BoxySectionHeader,
 } from '@/features/settings/components/BoxySettingsPrimitives';
 import {CanonicalLyricsDocument, LocalLyricsIndexItem} from '../canonical/canonicalSchema';
-import {fromCanonicalToLyricsDocument, fromLyricsDocumentToCanonical} from '../canonical/lyricsJsonParser';
+import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
 import {ConvertedLyricsPreviewModal} from '../components/ConvertedLyricsPreviewModal';
 import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
 import {LyricsDocument} from '../models/lyrics';
@@ -34,12 +32,14 @@ import {lyricsExportService} from '../services/lyricsExportService';
 import {lyricsHistoryService} from '../services/lyricsHistoryService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
 import {
-  buildLyrqPhonemeDownloadDocument,
   extractSourceRawFile,
   SourceRawFileDescriptor,
 } from '../services/lyricsPhonemeExportConverter';
 import {lyricsSearchService, ProviderSearchCardState} from '../services/lyricsSearchService';
-import {doesLyricsMatchActiveSession} from '../services/trackSessionMatcher';
+import {
+  doesLyricsMatchActiveSession,
+  doesSearchResultMatchLibraryItem,
+} from '../services/trackSessionMatcher';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsSearch'>;
 
@@ -62,6 +62,8 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   const [artist, setArtist] = useState(session?.artist ?? '');
   const [album, setAlbum] = useState(session?.album ?? '');
   const [cards, setCards] = useState<ProviderSearchCardState[]>([]);
+  const [expandedProviders, setExpandedProviders] = useState<Record<string, boolean>>({});
+  const [expandedResults, setExpandedResults] = useState<Record<string, boolean>>({});
   const [isSearching, setIsSearching] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [sourcePreviewDesc, setSourcePreviewDesc] = useState<SourceRawFileDescriptor | null>(null);
@@ -85,8 +87,24 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   useEffect(() => {
     loadHistoryAndDownloads();
     const unsub = navigation.addListener('focus', loadHistoryAndDownloads);
-    return () => {abortRef.current?.abort(); unsub();};
+    return () => {
+      abortRef.current?.abort();
+      unsub();
+    };
   }, [navigation, loadHistoryAndDownloads]);
+
+  const orderedCards = useMemo(
+    () => [...cards].sort((a, b) => b.items.length - a.items.length),
+    [cards],
+  );
+
+  const toggleProvider = (providerId: string) => {
+    setExpandedProviders(prev => ({...prev, [providerId]: !prev[providerId]}));
+  };
+
+  const toggleResult = (docId: string) => {
+    setExpandedResults(prev => ({...prev, [docId]: !prev[docId]}));
+  };
 
   const executeSearch = async (qTitle: string, qArtist: string, qAlbum?: string) => {
     if (!qTitle.trim() || !qArtist.trim()) return;
@@ -94,6 +112,8 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     const controller = new AbortController();
     abortRef.current = controller;
 
+    setExpandedProviders({});
+    setExpandedResults({});
     setIsSearching(true);
     setFeedback(null);
     try {
@@ -102,8 +122,12 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
           title: qTitle.trim(),
           artist: qArtist.trim(),
           album: qAlbum?.trim() || undefined,
-          durationMs: session && session.title.trim() === qTitle.trim() && session.artist.trim() === qArtist.trim()
-            ? session.durationMs : undefined,
+          durationMs:
+            session &&
+            session.title.trim() === qTitle.trim() &&
+            session.artist.trim() === qArtist.trim()
+              ? session.durationMs
+              : undefined,
         },
         nextCards => setCards(nextCards),
         controller.signal,
@@ -136,9 +160,11 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleAddToLibrary = async (doc: LyricsDocument) => {
     try {
-      const res = await lyricsDownloadService.downloadProviderDocument(doc);
+      const res = await lyricsDownloadService.downloadProviderDocument(doc, {
+        autoDownloaded: false,
+      });
       await loadHistoryAndDownloads();
-      setFeedback(`Added to Library (Lyrq JSON + Source): ${res.filename}`);
+      setFeedback(`Added manually to Library (Lyrq JSON + Source): ${res.filename}`);
       Alert.alert(
         'Added to Library',
         `Saved Source File & Lyrq JSON offline for "${doc.title}". You can edit sync in Library.`,
@@ -148,7 +174,10 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
-  const handleDownloadLyrqJson = async (doc: LyricsDocument, existingCanonical?: CanonicalLyricsDocument) => {
+  const handleDownloadLyrqJson = async (
+    doc: LyricsDocument,
+    existingCanonical?: CanonicalLyricsDocument,
+  ) => {
     try {
       const res = await lyricsDownloadService.downloadConvertedPhonemeJson(
         doc,
@@ -171,22 +200,26 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
-  const handleExportBoth = async (doc: LyricsDocument, existingCanonical?: CanonicalLyricsDocument) => {
+  const handleExportSourceDoc = async (
+    doc: LyricsDocument,
+    existingCanonical?: CanonicalLyricsDocument,
+  ) => {
     try {
-      const rawDesc = extractSourceRawFile(doc, existingCanonical);
-      if (rawDesc && rawDesc.content.trim()) {
-        await lyricsExportService.exportRawContentToUserFolder(
-          rawDesc.suggestedFilename,
-          rawDesc.content,
-          rawDesc.mimeType,
+      const res = await lyricsDownloadService.downloadRawSourceFile(doc, existingCanonical);
+      if (res.safUri) {
+        setFeedback(`Exported Source: ${res.descriptor.suggestedFilename}`);
+        Alert.alert(
+          'Source File Exported',
+          `Saved ${res.descriptor.suggestedFilename} (${res.descriptor.formatLabel})`,
+        );
+      } else {
+        Alert.alert(
+          'Source Export',
+          `Export cancelled for ${res.descriptor.suggestedFilename}`,
         );
       }
-      const baseCanonical = existingCanonical ?? fromLyricsDocumentToCanonical(doc, 'downloaded');
-      const lyrqCanonical = buildLyrqPhonemeDownloadDocument(doc, baseCanonical);
-      await lyricsExportService.exportToUserFolder(lyrqCanonical);
-      setFeedback('Exported both Source File and Lyrq JSON');
     } catch (e) {
-      Alert.alert('Export Error', (e as Error).message);
+      Alert.alert('Source Export Error', (e as Error).message);
     }
   };
 
@@ -204,11 +237,11 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         descriptor.mimeType,
       );
       if (uri) {
-        setFeedback(`Downloaded source: ${descriptor.suggestedFilename}`);
-        Alert.alert('Source Downloaded', `Saved ${descriptor.suggestedFilename}`);
+        setFeedback(`Exported source: ${descriptor.suggestedFilename}`);
+        Alert.alert('Source Exported', `Saved ${descriptor.suggestedFilename}`);
       }
     } catch (e) {
-      Alert.alert('Source Download Error', (e as Error).message);
+      Alert.alert('Source Export Error', (e as Error).message);
     } finally {
       setDownloadingSource(false);
     }
@@ -242,10 +275,10 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     await handleDownloadLyrqJson(fromCanonicalToLyricsDocument(canonical), canonical);
   };
 
-  const exportSavedFileBoth = async (filePath: string) => {
+  const exportSavedFileSource = async (filePath: string) => {
     const canonical = await lyricsLocalStorageService.loadDocument(filePath);
     if (!canonical) return;
-    await handleExportBoth(fromCanonicalToLyricsDocument(canonical), canonical);
+    await handleExportSourceDoc(fromCanonicalToLyricsDocument(canonical), canonical);
   };
 
   const useSavedFileNow = async (filePath: string) => {
@@ -269,8 +302,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
-  // Merge DownloadHistory + LocalFiles without duplicate filePaths
-  const combinedDownloads = React.useMemo(() => {
+  const combinedDownloads = useMemo(() => {
     const byPath = new Map<
       string,
       {
@@ -294,19 +326,21 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         filename: d.filename,
       });
     });
-    localFiles.forEach(f => {
-      if (!byPath.has(f.filePath)) {
-        byPath.set(f.filePath, {
-          key: f.filePath,
-          title: f.title,
-          artist: f.artist,
-          provider: f.provider,
-          syncLabel: f.syncStatus.replace(/_/g, ' ').toUpperCase(),
-          filePath: f.filePath,
-          filename: f.filename,
-        });
-      }
-    });
+    localFiles
+      .filter(f => f.category !== 'Exports')
+      .forEach(f => {
+        if (!byPath.has(f.filePath)) {
+          byPath.set(f.filePath, {
+            key: f.filePath,
+            title: f.title,
+            artist: f.artist,
+            provider: f.provider,
+            syncLabel: f.syncStatus.replace(/_/g, ' ').toUpperCase(),
+            filePath: f.filePath,
+            filename: f.filename,
+          });
+        }
+      });
     return Array.from(byPath.values());
   }, [downloadHistory, localFiles]);
 
@@ -388,117 +422,200 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
       {feedback ? <Text style={[styles.feedbackText, {color: theme.success}]}>{feedback}</Text> : null}
 
-      {cards.map(card => (
-        <View
-          key={card.providerId}
-          style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-          <View style={styles.providerHeader}>
-            <Text style={[styles.providerName, {color: theme.textPrimary}]} numberOfLines={1}>
-              {card.providerName}
-            </Text>
-            <View style={styles.statusWrap}>
-              {card.status === 'searching' && <ActivityIndicator size="small" color={theme.accent} />}
-              <Text
-                numberOfLines={2}
-                style={{
-                  color: statusColor(card.status),
-                  fontFamily: BOXY_MONO_FONT,
-                  fontSize: 11,
-                  fontWeight: '800',
-                  flexShrink: 1,
-                  textAlign: 'right',
-                }}>
-                {card.statusMessage}
+      {orderedCards.map(card => {
+        const hasItems = card.items.length > 0;
+        const isProviderExpanded = hasItems && Boolean(expandedProviders[card.providerId]);
+        return (
+          <View
+            key={card.providerId}
+            style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+            <Pressable
+              testID={`search-provider-expander-${card.providerId}`}
+              disabled={!hasItems}
+              accessibilityRole="button"
+              onPress={() => hasItems && toggleProvider(card.providerId)}
+              style={styles.providerHeader}>
+              <Text style={[styles.providerName, {color: theme.textPrimary}]} numberOfLines={1}>
+                {card.providerName}
               </Text>
-            </View>
-          </View>
-
-          {card.items.map(item => {
-            const matchesPlayingSong = doesLyricsMatchActiveSession(
-              session,
-              item.document.title,
-              item.document.artist,
-              item.document.album,
-            );
-            const normTitle = normalizeForMatching(item.document.title);
-            const normArtist = normalizeForMatching(item.document.artist);
-            const inLibraryItem = localFiles.find(
-              f =>
-                f.category !== 'Exports' &&
-                normalizeForMatching(f.title) === normTitle &&
-                normalizeForMatching(f.artist) === normArtist,
-            );
-            return (
-              <View
-                key={item.document.id}
-                style={[styles.itemBox, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-                <Text style={[styles.resultTitle, {color: theme.textPrimary}]} numberOfLines={1}>
-                  {item.document.title}
+              <View style={styles.statusWrap}>
+                {card.status === 'searching' && <ActivityIndicator size="small" color={theme.accent} />}
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    color: statusColor(card.status),
+                    fontFamily: BOXY_MONO_FONT,
+                    fontSize: 11,
+                    fontWeight: '800',
+                    flexShrink: 1,
+                    textAlign: 'right',
+                  }}>
+                  {card.statusMessage}
                 </Text>
-                <Text style={[styles.resultSub, {color: theme.textSecondary}]} numberOfLines={1}>
-                  {item.document.artist}
-                  {item.document.album ? ` · ${item.document.album}` : ''}
-                </Text>
-                <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}}>
-                  Sync: {item.document.syncLevel.toUpperCase()}
-                  {item.document.originalFormat ? ` · ${item.document.originalFormat}` : ''}
-                  {' · '}Match {Math.round(item.confidence * 100)}% ·{' '}
-                  {item.document.lines.length} lines · Lang: {formatLyricsLanguageLabel(item.document.language)}
-                </Text>
-
-                <View style={styles.actionsRow}>
-                  {matchesPlayingSong ? (
-                    <Pressable
-                      testID={`search-use-now-${item.document.id}`}
-                      onPress={() => handleUseNowDoc(item.document)}
-                      style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-                      <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>Use Now</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    testID={`search-add-library-${item.document.id}`}
-                    onPress={() => handleAddToLibrary(item.document)}
-                    style={[
-                      styles.actionBtn,
-                      {
-                        backgroundColor: theme.surface,
-                        borderWidth: 1,
-                        borderColor: inLibraryItem ? theme.success : theme.accent,
-                      },
-                    ]}>
-                    <Text
-                      style={{
-                        color: inLibraryItem ? theme.success : theme.accent,
-                        fontSize: 12,
-                        fontWeight: '800',
-                      }}>
-                      {inLibraryItem ? 'Added ✓' : 'Add to Library'}
+                {hasItems ? (
+                  <View style={[styles.expanderBox, {borderColor: theme.cardBorder}]}>
+                    <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '900'}}>
+                      {isProviderExpanded ? '▾' : '▸'}
                     </Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`search-lyrq-json-${item.document.id}`}
-                    onPress={() => handleDownloadLyrqJson(item.document)}
-                    style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                    <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>Lyrq JSON</Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`search-source-file-${item.document.id}`}
-                    onPress={() => setSourcePreviewDesc(extractSourceRawFile(item.document))}
-                    style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                    <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source File</Text>
-                  </Pressable>
-                  <Pressable
-                    testID={`search-export-both-${item.document.id}`}
-                    onPress={() => handleExportBoth(item.document)}
-                    style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                    <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Export Both</Text>
-                  </Pressable>
-                </View>
+                  </View>
+                ) : null}
               </View>
-            );
-          })}
-        </View>
-      ))}
+            </Pressable>
+
+            {isProviderExpanded
+              ? card.items.map(item => {
+                  const matchesPlayingSong = doesLyricsMatchActiveSession(
+                    session,
+                    item.document.title,
+                    item.document.artist,
+                    item.document.album,
+                  );
+                  const isAdded = localFiles.some(f =>
+                    doesSearchResultMatchLibraryItem(f, item.document),
+                  );
+                  const isResultExpanded = Boolean(expandedResults[item.document.id]);
+                  const langShort = (item.document.language || 'und').trim().toUpperCase();
+                  const formatLabel = (item.document.originalFormat ?? 'LRC').toUpperCase();
+
+                  return (
+                    <View
+                      key={item.document.id}
+                      style={[
+                        styles.itemBox,
+                        {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                      ]}>
+                      <Pressable
+                        testID={`search-result-expander-${item.document.id}`}
+                        accessibilityRole="button"
+                        onPress={() => toggleResult(item.document.id)}
+                        style={styles.resultHeaderBtn}>
+                        <View style={styles.resultTopRow}>
+                          <Text
+                            style={[styles.resultTitle, {color: theme.textPrimary}]}
+                            numberOfLines={1}>
+                            {item.document.title}
+                          </Text>
+                          <View style={styles.resultRightTop}>
+                            {isAdded ? (
+                              <View
+                                testID={`search-added-badge-${item.document.id}`}
+                                style={[styles.addedBadge, {borderColor: theme.success, backgroundColor: theme.surface}]}>
+                                <Text style={[styles.addedBadgeText, {color: theme.success}]}>
+                                  ADDED ✓
+                                </Text>
+                              </View>
+                            ) : null}
+                            <View style={[styles.expanderBox, {borderColor: theme.cardBorder}]}>
+                              <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '900'}}>
+                                {isResultExpanded ? '▾' : '▸'}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+
+                        <Text style={[styles.resultSub, {color: theme.textSecondary}]} numberOfLines={1}>
+                          {item.document.artist}
+                          {item.document.album ? ` · ${item.document.album}` : ''}
+                        </Text>
+
+                        <Text
+                          style={{
+                            color: theme.accent,
+                            fontFamily: BOXY_MONO_FONT,
+                            fontSize: 11,
+                            fontWeight: '700',
+                          }}>
+                          {langShort} · {Math.round(item.confidence * 100)}% ·{' '}
+                          {item.document.lines.length} lines ·{' '}
+                          {item.document.syncLevel.toUpperCase()} · {formatLabel}
+                        </Text>
+                      </Pressable>
+
+                      {isResultExpanded ? (
+                        <View style={[styles.actionsWrapBox, {borderTopColor: theme.cardBorder}]}>
+                          <View style={styles.actionsRow}>
+                            {matchesPlayingSong ? (
+                              <Pressable
+                                testID={`search-use-now-${item.document.id}`}
+                                onPress={() => handleUseNowDoc(item.document)}
+                                style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
+                                <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>
+                                  Use Now
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                            {!isAdded ? (
+                              <Pressable
+                                testID={`search-add-library-${item.document.id}`}
+                                onPress={() => handleAddToLibrary(item.document)}
+                                style={[
+                                  styles.actionBtn,
+                                  {
+                                    backgroundColor: theme.surface,
+                                    borderWidth: 1,
+                                    borderColor: theme.accent,
+                                  },
+                                ]}>
+                                <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
+                                  Add to Library
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                            <Pressable
+                              testID={`search-lyrq-json-${item.document.id}`}
+                              onPress={() => handleDownloadLyrqJson(item.document)}
+                              style={[
+                                styles.actionBtn,
+                                {
+                                  backgroundColor: theme.surface,
+                                  borderWidth: 1,
+                                  borderColor: theme.cardBorder,
+                                },
+                              ]}>
+                              <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+                                Lyrq JSON
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              testID={`search-source-file-${item.document.id}`}
+                              onPress={() => setSourcePreviewDesc(extractSourceRawFile(item.document))}
+                              style={[
+                                styles.actionBtn,
+                                {
+                                  backgroundColor: theme.surface,
+                                  borderWidth: 1,
+                                  borderColor: theme.cardBorder,
+                                },
+                              ]}>
+                              <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>
+                                Source File
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              testID={`search-export-source-${item.document.id}`}
+                              onPress={() => handleExportSourceDoc(item.document)}
+                              style={[
+                                styles.actionBtn,
+                                {
+                                  backgroundColor: theme.surface,
+                                  borderWidth: 1,
+                                  borderColor: theme.cardBorder,
+                                },
+                              ]}>
+                              <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>
+                                Export Source
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              : null}
+          </View>
+        );
+      })}
 
       {/* Previous Search History */}
       <View style={styles.sectionHeaderRow}>
@@ -620,10 +737,10 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => exportSavedFileBoth(item.filePath)}
+                  onPress={() => exportSavedFileSource(item.filePath)}
                   style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
                   <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '700'}}>
-                    Export Both
+                    Export Source
                   </Text>
                 </Pressable>
                 <Pressable
@@ -681,11 +798,25 @@ const styles = StyleSheet.create({
   providerCard: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 10},
   providerHeader: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10},
   providerName: {fontSize: 15, fontWeight: '800', flexShrink: 1},
-  statusWrap: {flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '58%'},
-  itemBox: {borderWidth: 1, borderRadius: 0, padding: 12, gap: 4},
-  resultTitle: {fontSize: 16, fontWeight: '800'},
+  statusWrap: {flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '62%'},
+  expanderBox: {
+    width: 22,
+    height: 22,
+    borderWidth: 1,
+    borderRadius: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemBox: {borderWidth: 1, borderRadius: 0, padding: 12, gap: 8},
+  resultHeaderBtn: {gap: 4},
+  resultTopRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  resultTitle: {fontSize: 15, fontWeight: '800', flex: 1},
+  resultRightTop: {flexDirection: 'row', alignItems: 'center', gap: 6},
+  addedBadge: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 7, paddingVertical: 2},
+  addedBadgeText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '900'},
   resultSub: {fontFamily: BOXY_MONO_FONT, fontSize: 12},
-  actionsRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6},
+  actionsWrapBox: {borderTopWidth: 1, paddingTop: 8},
+  actionsRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   actionBtn: {paddingHorizontal: 11, paddingVertical: 6, borderRadius: 0},
   sectionHeaderRow: {
     flexDirection: 'row',

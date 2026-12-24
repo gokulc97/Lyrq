@@ -135,7 +135,6 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
         title="Offline Library"
         backLabel="Back"
         onBack={() => navigation.goBack()}
-        subtitle="Auto · Manual · Created · Imported lyrics"
         rightSlot={
           <View style={styles.topActions}>
             <Pressable
@@ -151,8 +150,6 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
           </View>
         }
       />
-
-      <BoxySectionHeader theme={theme} label="FILTER & SEARCH" />
 
       <TextInput
         value={search}

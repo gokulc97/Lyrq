@@ -1025,12 +1025,27 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         await tree!.root.findByProps({testID: 'lyrics-search-submit-btn'}).props.onPress();
       });
 
+      // Providers start collapsed; expand LRCLIB provider, then verify collapsed result metadata (short language code), then expand result for actions
+      const textsBeforeExpand = tree!.root.findAllByType('Text' as any).map(n => extractText(n));
+      expect(textsBeforeExpand.some(t => t.includes('Found (1)'))).toBe(true);
+      expect(textsBeforeExpand).not.toContain('Export Source');
+
+      act(() => {
+        tree!.root.findByProps({testID: 'search-provider-expander-lrclib'}).props.onPress();
+      });
+      const textsAfterProvider = tree!.root.findAllByType('Text' as any).map(n => extractText(n));
+      expect(textsAfterProvider.some(t => t.includes('EN · 98% · 1 lines · WORD · LRC'))).toBe(true);
+      expect(textsAfterProvider).not.toContain('Add to Library');
+
+      act(() => {
+        tree!.root.findByProps({testID: 'search-result-expander-lrclib:godzilla-1'}).props.onPress();
+      });
       const textsA = tree!.root.findAllByType('Text' as any).map(n => extractText(n));
-      expect(textsA.some(t => t.includes('EN (English)'))).toBe(true);
       expect(textsA).toContain('Add to Library');
       expect(textsA).toContain('Lyrq JSON');
       expect(textsA).toContain('Source File');
-      expect(textsA).toContain('Export Both');
+      expect(textsA).toContain('Export Source');
+      expect(textsA).not.toContain('Export Both');
       expect(textsA).not.toContain('Master JSON');
       expect(textsA).not.toContain('Edit Sync');
       expect(textsA).not.toContain('Phoneme JSON');
@@ -1065,11 +1080,14 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(mockNav.navigate).toHaveBeenCalledWith('HomeLyrics');
       expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
 
-      // Add to Library saves BOTH Source File + Lyrq JSON offline, then Delete cleans both
+      // Add to Library saves BOTH Source File + Lyrq JSON offline, moves ADDED ✓ badge to top right
       const saveSourceSpy = jest.spyOn(LyrqNative, 'saveSourceFile');
       await act(async () => {
         await tree!.root.findByProps({testID: 'search-add-library-lrclib:godzilla-1'}).props.onPress();
       });
+      expect(
+        tree!.root.findByProps({testID: 'search-added-badge-lrclib:godzilla-1'}),
+      ).toBeTruthy();
       expect(saveSourceSpy).toHaveBeenCalledWith(
         'Downloads',
         'Eminem, Juice WRLD',
@@ -1595,6 +1613,169 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       await lyricsLocalStorageService.deleteDocument(manualSaved.filePath);
       await lyricsLocalStorageService.deleteDocument(createdSaved.filePath);
       await lyricsLocalStorageService.deleteDocument(importedSaved.filePath);
+    }
+  });
+
+  it('preserves AUTO origin inside LyricsDetailsScreen, sorts Search providers by count, and marks only the exact saved result as ADDED', async () => {
+    const {LyricsDetailsScreen} = require('@/features/lyrics/screens/LyricsDetailsScreen');
+    const {LyricsSearchScreen} = require('@/features/lyrics/screens/LyricsSearchScreen');
+    const {lyricsDownloadService} = require('@/features/lyrics/services/lyricsDownloadService');
+    const {lyricsLocalStorageService} = require('@/features/lyrics/services/lyricsLocalStorageService');
+    const {lyricsSearchService} = require('@/features/lyrics/services/lyricsSearchService');
+
+    const extractText = (node: any): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map(extractText).join('');
+      if (node && node.children) return extractText(node.children);
+      return '';
+    };
+
+    const autoDoc = {
+      id: 'lrclib:555',
+      sourceTrackId: '555',
+      title: 'Oorum Blood',
+      artist: 'Sai Abhyankkar',
+      album: 'Oorum Blood (From "Dude") - Single',
+      durationMs: 240_000,
+      provider: 'lrclib',
+      originalFormat: 'Lyricsfile YAML',
+      syncLevel: 'line' as const,
+      timingSource: 'native' as const,
+      language: 'ta',
+      confidence: 1,
+      plainLyrics: 'Oorum blood line 1',
+      rawSyncedLyrics: "version: '1.0'\nlines:\n- text: Oorum blood line 1\n  start_ms: 1000\n  end_ms: 4000",
+      lines: [{index: 0, text: 'Oorum blood line 1', startTimeMs: 1000, endTimeMs: 4000}],
+      retrievedAt: Date.now(),
+    };
+    const savedAuto = await lyricsDownloadService.downloadProviderDocument(autoDoc, {
+      autoDownloaded: true,
+    });
+
+    const mockNav = {
+      goBack: jest.fn(),
+      navigate: jest.fn(),
+      addListener: jest.fn(() => jest.fn()),
+    } as any;
+
+    let detailsTree: renderer.ReactTestRenderer | null = null;
+    try {
+      // 1. Opening an AUTO document in LyricsDetailsScreen MUST show AUTO (not MANUAL)
+      await act(async () => {
+        detailsTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsDetailsScreen, {
+              navigation: mockNav,
+              route: {
+                key: 'LyricsDetails',
+                name: 'LyricsDetails',
+                params: {filePath: savedAuto.filePath},
+              } as any,
+            }),
+          ),
+        );
+      });
+      await act(async () => {
+        await new Promise<void>(r => setTimeout(r, 20));
+      });
+      const detailsText = extractText(detailsTree!.toJSON());
+      expect(detailsText).toContain('AUTO');
+      expect(detailsText).not.toContain('MANUAL');
+    } finally {
+      if (detailsTree) act(() => detailsTree!.unmount());
+    }
+
+    // 2. Search screen orders providers by result count desc & marks ONLY exact (provider, sourceTrackId, originalFormat) as ADDED
+    const searchSpy = jest.spyOn(lyricsSearchService, 'searchAllProviders').mockImplementation(
+      async (_q, onProgress: any) => {
+        const cards = [
+          {
+            providerId: 'netease',
+            providerName: 'NetEase Cloud Music',
+            status: 'found',
+            statusMessage: 'Found (1)',
+            items: [
+              {
+                candidate: {},
+                document: {...autoDoc, id: 'netease:555', provider: 'netease', originalFormat: 'LRC'},
+                confidence: 0.9,
+              },
+            ],
+          },
+          {
+            providerId: 'lrclib',
+            providerName: 'LRCLIB',
+            status: 'found',
+            statusMessage: 'Found (3)',
+            items: [
+              {candidate: {}, document: autoDoc, confidence: 1},
+              {
+                candidate: {},
+                document: {...autoDoc, id: 'lrclib:555:lrc', originalFormat: 'LRC'},
+                confidence: 1,
+              },
+              {
+                candidate: {},
+                document: {...autoDoc, id: 'lrclib:666', sourceTrackId: '666', title: 'Oorum Blood - From "Dude"'},
+                confidence: 0.99,
+              },
+            ],
+          },
+        ];
+        onProgress(cards);
+        return cards;
+      },
+    );
+
+    let searchTree: renderer.ReactTestRenderer | null = null;
+    try {
+      await act(async () => {
+        searchTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsSearchScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsSearch', name: 'LyricsSearch'} as any,
+            }),
+          ),
+        );
+      });
+      await act(async () => {
+        await new Promise<void>(r => setTimeout(r, 15));
+      });
+      const inputs = searchTree!.root.findAllByType(require('react-native').TextInput);
+      act(() => {
+        inputs[0]!.props.onChangeText('Oorum Blood');
+        inputs[1]!.props.onChangeText('Sai Abhyankkar');
+      });
+      await act(async () => {
+        await searchTree!.root.findByProps({testID: 'lyrics-search-submit-btn'}).props.onPress();
+      });
+
+      // Verify LRCLIB (3) appears BEFORE NetEase (1)
+      const fullCollapsedText = extractText(searchTree!.toJSON());
+      expect(fullCollapsedText.indexOf('LRCLIB')).toBeLessThan(
+        fullCollapsedText.indexOf('NetEase Cloud Music'),
+      );
+
+      // Expand LRCLIB and verify ONLY lrclib:555 YAML has ADDED ✓, not lrclib:555:lrc or lrclib:666
+      act(() => {
+        searchTree!.root.findByProps({testID: 'search-provider-expander-lrclib'}).props.onPress();
+      });
+      expect(searchTree!.root.findByProps({testID: 'search-added-badge-lrclib:555'})).toBeTruthy();
+      expect(
+        searchTree!.root.findAllByProps({testID: 'search-added-badge-lrclib:555:lrc'}),
+      ).toHaveLength(0);
+      expect(
+        searchTree!.root.findAllByProps({testID: 'search-added-badge-lrclib:666'}),
+      ).toHaveLength(0);
+    } finally {
+      searchSpy.mockRestore();
+      if (searchTree) act(() => searchTree!.unmount());
+      await lyricsLocalStorageService.deleteDocument(savedAuto.filePath);
     }
   });
 });
