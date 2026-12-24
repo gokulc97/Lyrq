@@ -99,9 +99,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   const apple = presentation === 'apple_music';
   const ink = computeRelativeLuminance(accentColor) > 0.18 ? '#0B100D' : '#FFFFFF';
   const isMinimal = presentation === 'minimal_centered';
-  const enableGlow =
-    presentation === 'classic_karaoke' ||
-    presentation === 'fullscreen_immersive';
+  const enableGlow = false;
   const animDuration = isMinimal ? 140 : Math.min(260, styleSettings.scrollSpeedMs);
 
   const isTypographyProgressiveMode = apple || displayMode === 'word' || displayMode === 'syllable';

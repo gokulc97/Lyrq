@@ -1,0 +1,147 @@
+import {CanonicalLyricsDocument, SyncStatus} from '../canonical/canonicalSchema';
+import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
+import {LyricsDocument, SyncLevel, TimingProvenance, TimingSource} from '../models/lyrics';
+
+export const SYNC_TIER_RANK: Record<SyncLevel, number> = {
+  phoneme: 6,
+  syllable: 5,
+  character: 4,
+  word: 3,
+  line: 2,
+  plain: 1,
+};
+
+const SOURCE_SYNC_LEVELS: ReadonlySet<string> = new Set([
+  'phoneme',
+  'syllable',
+  'character',
+  'word',
+  'line',
+  'plain',
+]);
+
+export function doesLyricsMatchActiveSession(
+  session: {
+    title?: string | null;
+    artist?: string | null;
+    album?: string | null;
+    durationMs?: number | null;
+  } | null | undefined,
+  title?: string | null,
+  artist?: string | null,
+  album?: string | null,
+  durationMs?: number | null,
+): boolean {
+  const sTitle = (session?.title ?? '').trim();
+  const sArtist = (session?.artist ?? '').trim();
+  const tTitle = (title ?? '').trim();
+  const tArtist = (artist ?? '').trim();
+  if (!sTitle && !sArtist) return false;
+  if (!tTitle && !tArtist) return false;
+
+  const match = scoreLyricsCandidate(
+    {
+      title: sTitle,
+      artist: sArtist,
+      album: session?.album ?? undefined,
+      durationMs: session?.durationMs ?? undefined,
+    },
+    {
+      id: 'session-match-check',
+      title: tTitle,
+      artist: tArtist,
+      album: album ?? undefined,
+      durationMs: durationMs ?? 0,
+      provider: 'check',
+      syncLevel: 'line',
+    },
+  );
+  return match.accepted;
+}
+
+export function getEffectiveSourceSyncLevel(doc: LyricsDocument): SyncLevel {
+  const analyzed = doc.canonicalSource?.processing?.conversionSummary?.analyzedSourceLevel;
+  if (analyzed && SOURCE_SYNC_LEVELS.has(analyzed)) {
+    return analyzed as SyncLevel;
+  }
+  const snapSync = doc.canonicalSource?.processing?.originalImportedSnapshot?.syncLevel;
+  if (snapSync && SOURCE_SYNC_LEVELS.has(snapSync)) {
+    return snapSync as SyncLevel;
+  }
+  if (doc.originalSyncLevel && SOURCE_SYNC_LEVELS.has(doc.originalSyncLevel)) {
+    return doc.originalSyncLevel;
+  }
+  return doc.syncLevel;
+}
+
+export function syncLevelFromCanonical(canonical: CanonicalLyricsDocument): SyncLevel {
+  const analyzed = canonical.processing?.conversionSummary?.analyzedSourceLevel;
+  if (analyzed && SOURCE_SYNC_LEVELS.has(analyzed)) {
+    return analyzed as SyncLevel;
+  }
+  const snapSync = canonical.processing?.originalImportedSnapshot?.syncLevel;
+  if (snapSync && SOURCE_SYNC_LEVELS.has(snapSync)) {
+    return snapSync as SyncLevel;
+  }
+  const status: SyncStatus = canonical.sync?.status ?? 'not_synchronized';
+  if (status.includes('syllable')) return 'syllable';
+  if (status.includes('word')) return 'word';
+  if (status.includes('line')) return 'line';
+  if (status.includes('phoneme') || status === 'fully_verified') {
+    const gran = canonical.sync?.granularity;
+    if (gran && gran !== 'none') return gran;
+    return 'phoneme';
+  }
+  const gran = canonical.sync?.granularity;
+  if (gran && gran !== 'none' && SOURCE_SYNC_LEVELS.has(gran)) {
+    return gran as SyncLevel;
+  }
+  return 'plain';
+}
+
+function timingOriginRank(source?: TimingSource | TimingProvenance | string | null): number {
+  switch (source) {
+    case 'manually_verified':
+      return 3;
+    case 'native':
+    case 'provider':
+      return 2;
+    case 'aligned':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+export function isStrictlyBetterLyrics(
+  candidate: LyricsDocument,
+  current: LyricsDocument,
+): boolean {
+  const candLevel = getEffectiveSourceSyncLevel(candidate);
+  const currLevel = getEffectiveSourceSyncLevel(current);
+  const candRank = SYNC_TIER_RANK[candLevel] ?? 1;
+  const currRank = SYNC_TIER_RANK[currLevel] ?? 1;
+  if (candRank !== currRank) return candRank > currRank;
+
+  const candOrigin = timingOriginRank(
+    candidate.originalTimingSource ?? candidate.timingSource,
+  );
+  const currOrigin = timingOriginRank(
+    current.originalTimingSource ?? current.timingSource,
+  );
+  if (candOrigin !== currOrigin) return candOrigin > currOrigin;
+
+  return (candidate.confidence ?? 0) > (current.confidence ?? 0) + 0.08;
+}
+
+export function isUserProtectedLibraryCanonical(
+  canonical: CanonicalLyricsDocument | null | undefined,
+  category?: string,
+): boolean {
+  if (!canonical) return false;
+  if (category === 'Created') return true;
+  if (canonical.metadata.sourceType === 'created') return true;
+  if (canonical.sync.timingSource === 'manually_verified') return true;
+  if ((canonical.processing.manualCorrectionsCount ?? 0) > 0) return true;
+  return false;
+}

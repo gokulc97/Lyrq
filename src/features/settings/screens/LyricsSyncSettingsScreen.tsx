@@ -84,7 +84,7 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
     if (!document && !canonicalDocument) {
       Alert.alert(
         'No Active Lyrics',
-        'Play or load a song first to convert to Phoneme JSON.',
+        'Play or load a song first to convert to Lyrq JSON.',
       );
       return;
     }
@@ -95,7 +95,7 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
         canonicalDocument,
       );
       Alert.alert(
-        'Phoneme JSON Created',
+        'Lyrq JSON Created',
         res.safUri
           ? `Converted & exported ${res.filename}`
           : `Saved ${res.filename} to Downloads library`,
@@ -150,10 +150,10 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
         <View style={styles.toggleRow}>
           <View style={styles.toggleTextCol}>
             <Text style={[styles.rowTitleBold, {color: theme.textPrimary}]}>
-              Auto-Convert to Phoneme Level JSON
+              Auto-Convert to Lyrq JSON (Phoneme Level)
             </Text>
             <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
-              Preserves Line/Word/Syllable at 100% confidence and expands to Phoneme JSON.
+              Preserves Line/Word/Syllable at 100% confidence and expands to Phoneme-level Lyrq JSON.
             </Text>
           </View>
           <Switch
@@ -228,7 +228,7 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
         })}
       </View>
 
-      <BoxySectionHeader theme={theme} label="Active Track & Phoneme JSON" withDivider />
+      <BoxySectionHeader theme={theme} label="Active Track & Lyrq JSON" withDivider />
       <BoxyCard theme={theme}>
         <Text style={[styles.rowTitleBold, {color: theme.textPrimary}]}>
           {document ? `${document.title} — ${document.artist}` : 'No track loaded'}
@@ -238,7 +238,7 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
             ? `Provider: ${document.provider.toUpperCase()} · Source Sync: ${(
                 document.originalSyncLevel ?? document.syncLevel
               ).toUpperCase()}`
-            : 'Play a song or search lyrics to convert into Phoneme JSON.'}
+            : 'Play a song or search lyrics to convert into Lyrq JSON.'}
         </Text>
         <View style={styles.btnRow}>
           {session ? (
@@ -272,7 +272,7 @@ export const LyricsSyncSettingsScreen: React.FC<Props> = ({navigation}) => {
               {backgroundColor: theme.accent, opacity: exporting ? 0.6 : 1},
             ]}>
             <Text style={[styles.btnMono, {color: theme.onAccent}]}>
-              {exporting ? 'CONVERTING…' : 'CONVERT & EXPORT PHONEME JSON'}
+              {exporting ? 'CONVERTING…' : 'CONVERT & EXPORT LYRQ JSON'}
             </Text>
           </Pressable>
         </View>

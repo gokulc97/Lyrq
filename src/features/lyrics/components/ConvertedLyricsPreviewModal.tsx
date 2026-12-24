@@ -126,7 +126,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
         canonicalDoc,
       );
       Alert.alert(
-        'Phoneme JSON Downloaded',
+        'Lyrq JSON Downloaded',
         res.safUri
           ? `Saved ${res.filename} to selected folder & Downloads library.`
           : `Saved offline copy (${res.filename}) to Downloads library.`,
@@ -239,7 +239,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
         ) : tab === 'json' ? (
           <CodeViewerPane
             code={phonemeJsonCode}
-            formatLabel="Lyrq Phoneme JSON"
+            formatLabel="Lyrq JSON"
             filename={phonemeFilename}
             subtitle={
               convSummary
@@ -247,7 +247,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                 : undefined
             }
             onDownload={handleDownloadPhonemeJson}
-            downloadLabel="Download Phoneme JSON"
+            downloadLabel="Download Lyrq JSON"
             downloading={downloadingJson}
             downloadTestID="preview-json-tab-download-btn"
           />

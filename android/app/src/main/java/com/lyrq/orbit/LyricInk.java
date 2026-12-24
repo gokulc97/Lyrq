@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 public final class LyricInk extends CharacterStyle {
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
     private static volatile Map<String, Integer> colors;
-    private final int rgb, halo;
+    private final int rgb;
 
     public static synchronized void init(Context context) {
         if (colors != null) return;
@@ -49,8 +49,6 @@ public final class LyricInk extends CharacterStyle {
 
     private LyricInk(int color) {
         rgb = color;
-        int luma = Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114;
-        halo = luma > 145000 ? 0xDD101218 : 0xDDFFFFFF;
     }
 
     @Override public void updateDrawState(TextPaint paint) {
@@ -58,7 +56,7 @@ public final class LyricInk extends CharacterStyle {
         paint.setShader(null);
         paint.setColor(rgb);
         paint.setAlpha(alpha);
-        paint.setShadowLayer(Math.max(1, paint.getTextSize() * 0.075f), 0, 0, halo);
+        paint.clearShadowLayer();
     }
 
     public static CharSequence style(String text) {

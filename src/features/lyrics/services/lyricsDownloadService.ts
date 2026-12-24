@@ -11,11 +11,13 @@ import {
   extractSourceRawFile,
   SourceRawFileDescriptor,
 } from './lyricsPhonemeExportConverter';
+import {getEffectiveSourceSyncLevel} from './trackSessionMatcher';
 
 export interface DownloadLyricsResult {
   canonical: CanonicalLyricsDocument;
   filePath: string;
   filename: string;
+  sourceFilePath?: string | null;
 }
 
 export interface DownloadPhonemeJsonResult extends DownloadLyricsResult {
@@ -28,25 +30,91 @@ export interface DownloadSourceFileResult {
   safUri: string | null;
 }
 
+export interface SaveLibraryBundleOptions {
+  autoDownloaded?: boolean;
+  existingFilePath?: string | null;
+  recordHistory?: boolean;
+}
+
+async function saveCompanionSourceFile(
+  category: 'Downloads' | 'Created' | 'Exports',
+  lyricsDoc: LyricsDocument | null,
+  canonical: CanonicalLyricsDocument,
+  savedJsonFilename: string,
+): Promise<string | null> {
+  const rawDesc = extractSourceRawFile(lyricsDoc, canonical);
+  if (!rawDesc || !rawDesc.content.trim()) return null;
+  const stem = savedJsonFilename.replace(/\.json$/i, '');
+  const sourceFilename = `${stem}.${rawDesc.extension}`;
+  try {
+    const res = await lyricsLocalStorageService.saveSourceFile(
+      category,
+      canonical.metadata.artist,
+      canonical.metadata.title,
+      sourceFilename,
+      rawDesc.content,
+    );
+    return res.filePath;
+  } catch {
+    return null;
+  }
+}
+
 export const lyricsDownloadService = {
-  async downloadProviderDocument(doc: LyricsDocument): Promise<DownloadLyricsResult> {
-    const canonical = fromLyricsDocumentToCanonical(doc, 'downloaded');
-    const saved = await lyricsLocalStorageService.saveDocument(canonical, 'Downloads');
-    lyricsHistoryService.recordDownload({
-      title: doc.title,
-      artist: doc.artist,
-      album: doc.album,
-      provider: doc.provider,
-      syncLevel: doc.syncLevel,
-      originalFormat: doc.originalFormat ?? 'JSON',
-      filePath: saved.filePath,
-      filename: saved.filename,
-      isPhonemeJson: false,
-    });
+  /**
+   * Saves both the enriched Lyrq JSON and its companion raw Source File into
+   * the local app Library (Downloads folder), updating an existing entry when upgrading.
+   */
+  async downloadProviderDocument(
+    doc: LyricsDocument,
+    options: SaveLibraryBundleOptions = {},
+  ): Promise<DownloadLyricsResult> {
+    const baseCanonical =
+      doc.canonicalSource ?? fromLyricsDocumentToCanonical(doc, 'downloaded');
+    const enriched = buildLyrqPhonemeDownloadDocument(doc, baseCanonical);
+    const toSave: CanonicalLyricsDocument = {
+      ...enriched,
+      metadata: {
+        ...enriched.metadata,
+        sourceType: 'downloaded',
+        autoDownloaded: Boolean(options.autoDownloaded),
+      },
+    };
+    const customFilename = options.existingFilePath
+      ? options.existingFilePath.split(/[\\/]/).pop() ?? null
+      : null;
+
+    const saved = await lyricsLocalStorageService.saveDocument(
+      toSave,
+      'Downloads',
+      customFilename,
+    );
+    const sourceFilePath = await saveCompanionSourceFile(
+      'Downloads',
+      doc,
+      toSave,
+      saved.filename,
+    );
+
+    if (options.recordHistory !== false) {
+      lyricsHistoryService.recordDownload({
+        title: doc.title,
+        artist: doc.artist,
+        album: doc.album,
+        provider: doc.provider,
+        syncLevel: getEffectiveSourceSyncLevel(doc),
+        originalFormat: doc.originalFormat ?? 'LRC',
+        filePath: saved.filePath,
+        filename: saved.filename,
+        isPhonemeJson: true,
+      });
+    }
+
     return {
-      canonical,
+      canonical: toSave,
       filePath: saved.filePath,
       filename: saved.filename,
+      sourceFilePath,
     };
   },
 
@@ -65,6 +133,12 @@ export const lyricsDownloadService = {
       'Downloads',
       suggestedName,
     );
+    const sourceFilePath = await saveCompanionSourceFile(
+      'Downloads',
+      lyricsDoc,
+      converted,
+      saved.filename,
+    );
     const jsonString = JSON.stringify(converted, null, 2);
     const safUri = await lyricsExportService.exportRawContentToUserFolder(
       suggestedName,
@@ -76,8 +150,8 @@ export const lyricsDownloadService = {
       artist: converted.metadata.artist,
       album: converted.metadata.album,
       provider: converted.metadata.provider,
-      syncLevel: 'phoneme',
-      originalFormat: converted.metadata.originalFormat ?? 'Phoneme JSON',
+      syncLevel: lyricsDoc ? getEffectiveSourceSyncLevel(lyricsDoc) : 'phoneme',
+      originalFormat: converted.metadata.originalFormat ?? 'Lyrq JSON',
       filePath: saved.filePath,
       filename: saved.filename,
       isPhonemeJson: true,
@@ -86,6 +160,7 @@ export const lyricsDownloadService = {
       canonical: converted,
       filePath: saved.filePath,
       filename: saved.filename,
+      sourceFilePath,
       safUri,
       warnings: val.warnings,
     };

@@ -4,13 +4,9 @@ import {Text, TextStyle} from 'react-native';
 const palette: Record<string, string> = require('../../../../android/app/src/main/assets/lyric_colors.json');
 const inks = new Map<string, TextStyle>();
 for (const [color, words] of Object.entries(palette)) {
-  const rgb = parseInt(color.slice(1), 16);
-  const luma = 299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255);
   const ink: TextStyle = {
     color,
-    textShadowColor: luma > 145000 ? '#101218CC' : '#FFFFFFCC',
-    textShadowOffset: {width: 0, height: 0},
-    textShadowRadius: 3,
+    textShadowRadius: 0,
   };
   for (const word of words.split(' ')) inks.set(word, ink);
 }

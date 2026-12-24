@@ -21,6 +21,36 @@ export function detectLyricsLanguage(text: string): string {
   return 'en';
 }
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  ta: 'Tamil',
+  hi: 'Hindi',
+  ml: 'Malayalam',
+  te: 'Telugu',
+  kn: 'Kannada',
+  ja: 'Japanese',
+  ko: 'Korean',
+  zh: 'Chinese',
+  es: 'Spanish',
+  fr: 'French',
+  de: 'German',
+  pt: 'Portuguese',
+  it: 'Italian',
+  ar: 'Arabic',
+  ru: 'Russian',
+  id: 'Indonesian',
+  tr: 'Turkish',
+  und: 'Unknown',
+};
+
+export function formatLyricsLanguageLabel(code?: string | null): string {
+  const raw = (code ?? '').trim();
+  if (!raw) return 'UND (Unknown)';
+  const base = raw.split(/[-_]/)[0]!.toLowerCase();
+  const fullName = LANGUAGE_NAMES[base];
+  return fullName ? `${raw.toUpperCase()} (${fullName})` : raw.toUpperCase();
+}
+
 // Indic script ranges & virama/pulli codepoints
 interface IndicConfig {
   range: RegExp;

@@ -778,25 +778,7 @@ class KaraokeLineView(context: Context) : View(context) {
         val positions = stopPositions.copyOf(stopCount)
         val colors = stopColors.copyOf(stopCount)
 
-        // Pass 1: Subtle luminous aura strictly behind the currently active segment
-        if (glowClipRight > glowClipLeft) {
-            val glowRadius = PixelUtil.toPixelFromDIP(9f)
-            val glowPadX = PixelUtil.toPixelFromDIP(4f)
-            val gLeft = max(clipLeft, glowClipLeft - glowPadX)
-            val gRight = min(clipRight, glowClipRight + glowPadX)
-            if (gRight > gLeft) {
-                canvas.save()
-                canvas.clipRect(gLeft, clipTop, gRight, clipBottom)
-                textPaint.shader = null
-                textPaint.color = ColorUtils.setAlphaComponent(activeColor, 110)
-                textPaint.setShadowLayer(glowRadius, 0f, 0f, glowColor)
-                layout.draw(canvas)
-                textPaint.clearShadowLayer()
-                canvas.restore()
-            }
-        }
-
-        // Pass 2: Reset paint color to opaque WHITE (alpha = 255) so LinearGradient alpha is never attenuated
+        // Draw razor-sharp gradient sweep with zero text shadow/glow
         textPaint.clearShadowLayer()
         textPaint.color = Color.WHITE
         textPaint.shader = LinearGradient(

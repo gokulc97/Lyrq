@@ -235,8 +235,8 @@ const ChatAnimatedSyllable: React.FC<{
               fontFamily,
               color: isCurrent ? activeTextColor : textColor,
               fontWeight: isCurrent ? '800' : '600',
-              textShadowColor: isCurrent ? glowColor : 'transparent',
-              textShadowRadius: isCurrent ? 7 : 0,
+              textShadowColor: 'transparent',
+              textShadowRadius: 0,
             },
             wordInk,
           ]}>
@@ -379,8 +379,8 @@ const ChatAnimatedWord: React.FC<{
               fontFamily,
               color: highlightNow ? activeTextColor : textColor,
               fontWeight: highlightNow ? '800' : '600',
-              textShadowColor: highlightNow ? glowColor : 'transparent',
-              textShadowRadius: highlightNow ? 8 : 0,
+              textShadowColor: 'transparent',
+              textShadowRadius: 0,
             },
           ]}>
           {coloredLyricText(word.text, inks)}

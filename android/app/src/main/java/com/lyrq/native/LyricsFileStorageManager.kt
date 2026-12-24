@@ -34,6 +34,54 @@ class LyricsFileStorageManager(private val context: Context) {
         return File(folder, finalName)
     }
 
+    private val sourceExtensions = listOf("lrc", "ttml", "yrc", "yaml", "yml", "txt")
+
+    private fun resolveTargetSourceFile(
+        category: String,
+        artist: String,
+        songTitle: String,
+        sourceFilename: String
+    ): File {
+        val safeCat = when (category) {
+            "Created", "Exports", "Downloads" -> category
+            else -> "Downloads"
+        }
+        val safeArtist = sanitizeName(artist, "Unknown Artist")
+        val cleaned = sourceFilename.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .ifBlank { "${sanitizeName(songTitle, "Untitled")}.lrc" }
+        val folder = File(File(baseDir, safeCat), safeArtist)
+        if (!folder.exists()) folder.mkdirs()
+        val dest = File(folder, cleaned)
+        val stem = dest.nameWithoutExtension
+        folder.listFiles()?.forEach { sibling ->
+            if (
+                sibling.isFile &&
+                sibling.absolutePath != dest.absolutePath &&
+                sibling.nameWithoutExtension == stem &&
+                !sibling.name.endsWith(".json", ignoreCase = true) &&
+                sourceExtensions.contains(sibling.extension.lowercase())
+            ) {
+                try {
+                    sibling.delete()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return dest
+    }
+
+    private fun findCompanionSourceFiles(jsonFile: File): List<File> {
+        val parent = jsonFile.parentFile ?: return emptyList()
+        val stem = jsonFile.nameWithoutExtension
+        val prefix = "${stem}_"
+        return parent.listFiles()?.filter { sibling ->
+            sibling.isFile &&
+                !sibling.name.endsWith(".json", ignoreCase = true) &&
+                sourceExtensions.contains(sibling.extension.lowercase()) &&
+                (sibling.nameWithoutExtension == stem || sibling.nameWithoutExtension.startsWith(prefix))
+        } ?: emptyList()
+    }
+
     fun saveLyricsJson(
         category: String,
         artist: String,
@@ -43,6 +91,22 @@ class LyricsFileStorageManager(private val context: Context) {
     ): WritableMap {
         val target = resolveTargetFile(category, artist, songTitle, customFilename)
         target.writeText(jsonContent, Charsets.UTF_8)
+        return Arguments.createMap().apply {
+            putString("filePath", target.absolutePath)
+            putString("filename", target.name)
+            putString("category", category)
+        }
+    }
+
+    fun saveSourceFile(
+        category: String,
+        artist: String,
+        songTitle: String,
+        sourceFilename: String,
+        rawContent: String
+    ): WritableMap {
+        val target = resolveTargetSourceFile(category, artist, songTitle, sourceFilename)
+        target.writeText(rawContent, Charsets.UTF_8)
         return Arguments.createMap().apply {
             putString("filePath", target.absolutePath)
             putString("filename", target.name)
@@ -73,7 +137,17 @@ class LyricsFileStorageManager(private val context: Context) {
         if (!file.exists() || !file.canonicalPath.startsWith(baseDir.canonicalPath)) {
             return false
         }
-        return file.delete()
+        val companions = findCompanionSourceFiles(file)
+        val deletedMain = file.delete()
+        companions.forEach { companion ->
+            try {
+                if (companion.canonicalPath.startsWith(baseDir.canonicalPath)) {
+                    companion.delete()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return deletedMain
     }
 
     fun renameLyricsJson(filePath: String, newFilename: String): WritableMap? {
@@ -81,9 +155,21 @@ class LyricsFileStorageManager(private val context: Context) {
         if (!file.exists() || !file.canonicalPath.startsWith(baseDir.canonicalPath)) {
             return null
         }
-        val safeName = sanitizeName(newFilename.removeSuffix(".json"), "Lyrics") + ".json"
+        val companions = findCompanionSourceFiles(file)
+        val safeStem = sanitizeName(newFilename.removeSuffix(".json"), "Lyrics")
+        val safeName = "$safeStem.json"
         val dest = File(file.parentFile, safeName)
         if (!file.renameTo(dest)) return null
+        if (companions.size == 1) {
+            val comp = companions.first()
+            val ext = comp.extension
+            if (ext.isNotBlank()) {
+                try {
+                    comp.renameTo(File(file.parentFile, "$safeStem.$ext"))
+                } catch (_: Exception) {
+                }
+            }
+        }
         return Arguments.createMap().apply {
             putString("filePath", dest.absolutePath)
             putString("filename", dest.name)
@@ -112,6 +198,7 @@ class LyricsFileStorageManager(private val context: Context) {
             val sync = json.optJSONObject("sync")
             val status = sync?.optString("status", "not_synchronized") ?: "not_synchronized"
             val timingSource = sync?.optString("timingSource", "none") ?: "none"
+            val companionSource = findCompanionSourceFiles(file).firstOrNull()?.absolutePath
 
             Arguments.createMap().apply {
                 putString("documentId", json.optString("documentId", file.nameWithoutExtension))
@@ -123,6 +210,13 @@ class LyricsFileStorageManager(private val context: Context) {
                 putString("album", meta?.optString("album", "") ?: "")
                 putString("provider", meta?.optString("provider", "manual") ?: "manual")
                 putString("syncStatus", status)
+                putString("language", meta?.optString("language", "und") ?: "und")
+                putString("originalFormat", meta?.optString("originalFormat", "") ?: "")
+                putString("sourceType", meta?.optString("sourceType", "downloaded") ?: "downloaded")
+                putBoolean("autoDownloaded", meta?.optBoolean("autoDownloaded", false) ?: false)
+                if (companionSource != null) {
+                    putString("sourceFilePath", companionSource)
+                }
                 putBoolean("hasEstimatedTiming", status.contains("estimated") || timingSource == "estimated")
                 putBoolean("hasVerifiedTiming", status.contains("verified") || timingSource == "manually_verified" || timingSource == "provider")
                 putString("updatedAt", meta?.optString("updatedAt", "") ?: "")

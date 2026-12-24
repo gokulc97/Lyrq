@@ -2,6 +2,7 @@ import {LyricsDisplayMode, SyncPreferenceMode} from '@/core/types';
 import {detectLyricsLanguage} from '@/core/utils/syllabifier';
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {fromLyricsDocumentToCanonical} from '../canonical/lyricsJsonParser';
+import {getEffectiveSourceSyncLevel} from '../services/trackSessionMatcher';
 import {
   LyricsDocument,
   LyricsProviderCandidate,
@@ -58,7 +59,7 @@ export function resolveEffectiveDisplayMode(
     return preferredMode === 'phoneme' ? 'syllable' : preferredMode;
   }
   if (!doc) return 'word';
-  switch (doc.syncLevel) {
+  switch (getEffectiveSourceSyncLevel(doc)) {
     case 'phoneme':
     case 'syllable':
     case 'character':

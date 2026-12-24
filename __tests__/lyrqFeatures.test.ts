@@ -830,4 +830,412 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       jest.useRealTimers();
     }
   });
+
+  it('renders active word/line highlights cleanly with zero text-shadow glow', () => {
+    useMusicStore.getState().setSession(null);
+    const {
+      ActiveWordSpotlightView,
+    } = require('@/features/lyrics/components/ActiveWordSpotlightView');
+    const {
+      SynchronizedLyricsView,
+    } = require('@/features/lyrics/components/SynchronizedLyricsView');
+    const {KaraokeLineText} = require('@/features/lyrics/components/KaraokeLineText');
+
+    const redStyle = {
+      ...DEFAULT_LYRICS_STYLE,
+      modeColors: {
+        ...DEFAULT_LYRICS_STYLE.modeColors,
+        word: {activeColor: '#EF4444', completedColor: 'default'},
+        syllable: {activeColor: '#EF4444', completedColor: 'default'},
+        line: {activeColor: '#EF4444', completedColor: 'default'},
+      },
+    };
+    const sampleDoc = {
+      id: 'glow-check-1',
+      title: 'Starboy',
+      artist: 'The Weeknd',
+      durationMs: 210_000,
+      provider: 'lrclib',
+      syncLevel: 'word' as const,
+      timingSource: 'native' as const,
+      language: 'en',
+      confidence: 0.99,
+      plainLyrics: 'All red',
+      lines: [
+        {
+          index: 0,
+          text: 'All red',
+          startTimeMs: 1000,
+          endTimeMs: 4000,
+          words: [
+            {id: 'w1', text: 'All', startTimeMs: 1000, endTimeMs: 2000, timingOrigin: 'provider' as const},
+            {id: 'w2', text: 'red', startTimeMs: 2000, endTimeMs: 4000, timingOrigin: 'provider' as const},
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+    useLyricsStore.getState().setDocument(sampleDoc, 'syllable');
+    useLyricsStore.getState().updatePosition(2500, 'syllable');
+
+    let spotTree: renderer.ReactTestRenderer | null = null;
+    let immTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        spotTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(ActiveWordSpotlightView, {
+              document: sampleDoc,
+              syncState: useLyricsStore.getState().syncState,
+              styleSettings: redStyle,
+            }),
+          ),
+        );
+      });
+      const kNode = spotTree!.root.findByType(KaraokeLineText);
+      expect(kNode.props.enableGlow).toBe(false);
+      expect(kNode.props.glowColorOverride).toBe('transparent');
+      const spotTexts = spotTree!.root.findAllByType('Text' as any);
+      spotTexts.forEach(t => {
+        expect(StyleSheet.flatten(t.props.style)?.textShadowRadius ?? 0).toBe(0);
+      });
+
+      act(() => {
+        immTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(SynchronizedLyricsView, {
+              document: sampleDoc,
+              syncState: useLyricsStore.getState().syncState,
+              styleSettings: redStyle,
+              presentation: 'fullscreen_immersive',
+              displayMode: 'word',
+            }),
+          ),
+        );
+      });
+      const immKaraoke = immTree!.root.findByType(KaraokeLineText);
+      expect(immKaraoke.props.enableGlow).toBe(false);
+      const immTexts = immTree!.root.findAllByType('Text' as any);
+      immTexts.forEach(t => {
+        expect(StyleSheet.flatten(t.props.style)?.textShadowRadius ?? 0).toBe(0);
+      });
+    } finally {
+      if (spotTree) act(() => spotTree!.unmount());
+      if (immTree) act(() => immTree!.unmount());
+      useMusicStore.getState().setSession(null);
+    }
+  });
+
+  it('consolidates Search results to Lyrq JSON + Source File, adds language details, omits Edit Sync, and gates Use Now to playing song returning to HomeLyrics', async () => {
+    const {
+      LyricsSearchScreen,
+    } = require('@/features/lyrics/screens/LyricsSearchScreen');
+    const {
+      LyricsLibraryScreen,
+    } = require('@/features/lyrics/screens/LyricsLibraryScreen');
+    const {
+      lyricsLocalStorageService,
+    } = require('@/features/lyrics/services/lyricsLocalStorageService');
+    const {lyricsSearchService} = require('@/features/lyrics/services/lyricsSearchService');
+    const {LyrqNative} = require('@/native/android/LyrqNative');
+
+    const extractText = (node: any): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map(extractText).join('');
+      if (node && node.children) return extractText(node.children);
+      return '';
+    };
+
+    const godzillaDoc = {
+      id: 'lrclib:godzilla-1',
+      title: 'Godzilla',
+      artist: 'Eminem, Juice WRLD',
+      album: 'Music To Be Murdered By',
+      durationMs: 211_000,
+      provider: 'lrclib',
+      originalFormat: 'LRC',
+      syncLevel: 'word' as const,
+      timingSource: 'native' as const,
+      language: 'en',
+      confidence: 0.98,
+      plainLyrics: 'Ugh, you a monster',
+      rawSyncedLyrics: '[00:01.00] <00:01.00>Ugh, <00:01.50>you',
+      lines: [
+        {
+          index: 0,
+          text: 'Ugh, you',
+          startTimeMs: 1000,
+          endTimeMs: 2500,
+          words: [
+            {id: 'gw1', text: 'Ugh,', startTimeMs: 1000, endTimeMs: 1500, timingOrigin: 'provider' as const},
+            {id: 'gw2', text: 'you', startTimeMs: 1500, endTimeMs: 2500, timingOrigin: 'provider' as const},
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    jest.spyOn(lyricsSearchService, 'searchAllProviders').mockImplementation(async (_q, onProgress: any) => {
+      const cards = [
+        {
+          providerId: 'lrclib',
+          providerName: 'LRCLIB',
+          status: 'found',
+          statusMessage: 'Found (1)',
+          items: [{candidate: {}, document: godzillaDoc, confidence: 0.98}],
+        },
+      ];
+      onProgress(cards);
+      return cards;
+    });
+
+    const mockNav = {
+      goBack: jest.fn(),
+      navigate: jest.fn(),
+      addListener: jest.fn(() => jest.fn()),
+    } as any;
+    const mockRoute = {key: 'LyricsSearch', name: 'LyricsSearch'} as any;
+
+    let tree: renderer.ReactTestRenderer | null = null;
+    try {
+      // A. No song playing (e.g. opened from Settings) -> Use Now must NOT show
+      useMusicStore.getState().setSession(null);
+      await act(async () => {
+        tree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsSearchScreen, {navigation: mockNav, route: mockRoute}),
+          ),
+        );
+      });
+      const inputs = tree!.root.findAllByType(require('react-native').TextInput);
+      act(() => {
+        inputs[0]!.props.onChangeText('Godzilla');
+        inputs[1]!.props.onChangeText('Eminem');
+      });
+      await act(async () => {
+        await tree!.root.findByProps({testID: 'lyrics-search-submit-btn'}).props.onPress();
+      });
+
+      const textsA = tree!.root.findAllByType('Text' as any).map(n => extractText(n));
+      expect(textsA.some(t => t.includes('EN (English)'))).toBe(true);
+      expect(textsA).toContain('Add to Library');
+      expect(textsA).toContain('Lyrq JSON');
+      expect(textsA).toContain('Source File');
+      expect(textsA).toContain('Export Both');
+      expect(textsA).not.toContain('Master JSON');
+      expect(textsA).not.toContain('Edit Sync');
+      expect(textsA).not.toContain('Phoneme JSON');
+      expect(textsA).not.toContain('Use Now');
+
+      // B. Song is playing matching Godzilla -> Use Now appears and returns to HomeLyrics (not FullScreenLyrics)
+      act(() => {
+        useMusicStore.getState().setSession({
+          sessionId: 'godzilla-play',
+          packageName: 'com.apple.android.music',
+          appName: 'Apple Music',
+          title: 'Godzilla (feat. Juice WRLD)',
+          artist: 'Eminem',
+          album: 'Music To Be Murdered By',
+          artworkUri: null,
+          durationMs: 211_000,
+          positionMs: 1200,
+          isPlaying: true,
+          playbackState: 'playing',
+          playbackSpeed: 1,
+          canPlay: true,
+          canPause: true,
+          canSkipNext: true,
+          canSkipPrevious: true,
+          canSeek: true,
+          updatedAt: Date.now(),
+        });
+      });
+
+      const useNowBtn = tree!.root.findByProps({testID: 'search-use-now-lrclib:godzilla-1'});
+      act(() => useNowBtn.props.onPress());
+      expect(mockNav.navigate).toHaveBeenCalledWith('HomeLyrics');
+      expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
+
+      // Add to Library saves BOTH Source File + Lyrq JSON offline, then Delete cleans both
+      const saveSourceSpy = jest.spyOn(LyrqNative, 'saveSourceFile');
+      await act(async () => {
+        await tree!.root.findByProps({testID: 'search-add-library-lrclib:godzilla-1'}).props.onPress();
+      });
+      expect(saveSourceSpy).toHaveBeenCalledWith(
+        'Downloads',
+        'Eminem, Juice WRLD',
+        'Godzilla',
+        'Godzilla.lrc',
+        '[00:01.00] <00:01.00>Ugh, <00:01.50>you',
+      );
+      const list = await lyricsLocalStorageService.listAll();
+      const savedEntry = list.find((i: any) => i.title === 'Godzilla');
+      expect(savedEntry).toBeTruthy();
+      expect(savedEntry?.sourceFilePath).toContain('Godzilla.lrc');
+      expect(savedEntry?.language).toBe('en');
+
+      // Render Library -> shows item with Edit Sync + Use Now (HomeLyrics), Language, Lyrq JSON, Source File, Delete
+      let libTree: renderer.ReactTestRenderer | null = null;
+      await act(async () => {
+        libTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsLibraryScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsLibrary', name: 'LyricsLibrary'} as any,
+            }),
+          ),
+        );
+      });
+      const libUseBtn = libTree!.root.findByProps({
+        testID: `library-use-now-${savedEntry!.documentId}`,
+      });
+      act(() => libUseBtn.props.onPress());
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('HomeLyrics');
+      act(() => libTree!.unmount());
+
+      await lyricsLocalStorageService.deleteDocument(savedEntry!.filePath);
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      useMusicStore.getState().setSession(null);
+    }
+  });
+
+  it('auto-saves Source File + Lyrq JSON to Library on playback, upgrades offline tracks in background when richer sync arrives, and protects manual edits', async () => {
+    useSettingsStore.getState().updateSettings({
+      preferredSyncMode: 'auto_best',
+      lyricsDisplayMode: 'word',
+    });
+    const {
+      lyricsLocalStorageService,
+    } = require('@/features/lyrics/services/lyricsLocalStorageService');
+    const {
+      lyricsDocumentService,
+    } = require('@/features/lyrics/services/lyricsDocumentService');
+    const {lyricsDiscoveryEngine} = require('@/features/lyrics/engine/lyricsDiscoveryEngine');
+    const {LyrqNative} = require('@/native/android/LyrqNative');
+
+    const lineDoc = {
+      id: 'lrclib:neon-1',
+      title: 'Neon Nights',
+      artist: 'Echo',
+      durationMs: 180_000,
+      provider: 'lrclib',
+      originalFormat: 'LRC',
+      syncLevel: 'line' as const,
+      timingSource: 'native' as const,
+      language: 'en',
+      confidence: 0.9,
+      plainLyrics: 'Drive into neon',
+      rawSyncedLyrics: '[00:01.00] Drive into neon',
+      lines: [{index: 0, text: 'Drive into neon', startTimeMs: 1000, endTimeMs: 4000}],
+      retrievedAt: Date.now(),
+    };
+
+    const wordDoc = {
+      ...lineDoc,
+      id: 'netease:neon-word',
+      provider: 'netease',
+      syncLevel: 'word' as const,
+      rawSyncedLyrics: '[00:01.00] <00:01.00>Drive <00:02.00>into <00:03.00>neon',
+      lines: [
+        {
+          index: 0,
+          text: 'Drive into neon',
+          startTimeMs: 1000,
+          endTimeMs: 4000,
+          words: [
+            {id: 'nw1', text: 'Drive', startTimeMs: 1000, endTimeMs: 2000, timingOrigin: 'provider' as const},
+            {id: 'nw2', text: 'into', startTimeMs: 2000, endTimeMs: 3000, timingOrigin: 'provider' as const},
+            {id: 'nw3', text: 'neon', startTimeMs: 3000, endTimeMs: 4000, timingOrigin: 'provider' as const},
+          ],
+        },
+      ],
+    };
+
+    // 1. Initial playback -> discovers LINE sync and auto-saves both Source File + Lyrq JSON to Library
+    let resolveUpgrade!: (res: any) => void;
+    const discoverSpy = jest
+      .spyOn(lyricsDiscoveryEngine, 'discover')
+      .mockResolvedValueOnce({document: lineDoc, candidatesChecked: 1, fromCache: false})
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            resolveUpgrade = resolve;
+          }),
+      );
+
+    await act(async () => {
+      await useLyricsStore.getState().fetchForTrack({
+        title: 'Neon Nights',
+        artist: 'Echo',
+        durationMs: 180_000,
+      });
+    });
+
+    const afterInitialLib = await lyricsLocalStorageService.findBestForTrack('Echo', 'Neon Nights');
+    expect(afterInitialLib).not.toBeNull();
+    expect(afterInitialLib?.indexItem.autoDownloaded).toBe(true);
+    expect(afterInitialLib?.indexItem.sourceFilePath).toContain('.lrc');
+    expect(afterInitialLib?.canonical.processing.conversionSummary?.analyzedSourceLevel).toBe('line');
+    expect(afterInitialLib?.canonical.tracks[0]!.lines[0]!.words[0]!.syllables[0]!.phonemes.length).toBeGreaterThan(0);
+
+    // 2. Replay later -> loads Library LINE immediately offline with auto_best='line' (not falsely 'syllable'),
+    // then background search discovers WORD & upgrades local Source File + Lyrq JSON + active store in place
+    useLyricsStore.getState().clear();
+    await act(async () => {
+      await useLyricsStore.getState().fetchForTrack({
+        title: 'Neon Nights',
+        artist: 'Echo',
+        durationMs: 180_000,
+      });
+    });
+    expect(useSettingsStore.getState().lyricsDisplayMode).toBe('line');
+    expect(useLyricsStore.getState().fromCache).toBe(true);
+
+    await act(async () => {
+      resolveUpgrade({document: wordDoc, candidatesChecked: 2, fromCache: false});
+      await new Promise<void>(resolve => setTimeout(resolve, 15));
+    });
+
+    expect(discoverSpy).toHaveBeenCalledTimes(2);
+    expect(useLyricsStore.getState().document?.syncLevel).toBe('word');
+    expect(useSettingsStore.getState().lyricsDisplayMode).toBe('word');
+    const afterUpgradeLib = await lyricsLocalStorageService.findBestForTrack('Echo', 'Neon Nights');
+    expect(afterUpgradeLib?.canonical.processing.conversionSummary?.analyzedSourceLevel).toBe('word');
+
+    // 3. Manual / Created entry in Library must NEVER be overwritten by background online search
+    const manualDoc = lyricsDocumentService.createManualDocument({
+      title: 'Neon Nights',
+      artist: 'Echo',
+      lyricsText: 'My custom manual line',
+    });
+    const savedManual = await lyricsLocalStorageService.saveDocument(manualDoc, 'Created');
+    useLyricsStore.getState().clear();
+    discoverSpy.mockResolvedValueOnce({document: wordDoc, candidatesChecked: 1, fromCache: false});
+    await act(async () => {
+      await useLyricsStore.getState().fetchForTrack({
+        title: 'Neon Nights',
+        artist: 'Echo',
+        durationMs: 180_000,
+      });
+    });
+    expect(useLyricsStore.getState().document?.plainLyrics).toContain('My custom manual line');
+
+    // Cleanup Library files
+    await lyricsLocalStorageService.deleteDocument(savedManual.filePath);
+    if (afterUpgradeLib) {
+      await lyricsLocalStorageService.deleteDocument(afterUpgradeLib.indexItem.filePath);
+    }
+    expect(await LyrqNative.listLocalLyrics()).not.toContainEqual(
+      expect.objectContaining({title: 'Neon Nights'}),
+    );
+  });
 });

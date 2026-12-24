@@ -17,6 +17,8 @@ import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {DownloadHistoryEntry, SearchHistoryEntry} from '@/core/types';
+import {formatLyricsLanguageLabel} from '@/core/utils/syllabifier';
+import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {
   BOXY_MONO_FONT,
   BoxyScreenHeader,
@@ -32,10 +34,12 @@ import {lyricsExportService} from '../services/lyricsExportService';
 import {lyricsHistoryService} from '../services/lyricsHistoryService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
 import {
+  buildLyrqPhonemeDownloadDocument,
   extractSourceRawFile,
   SourceRawFileDescriptor,
 } from '../services/lyricsPhonemeExportConverter';
 import {lyricsSearchService, ProviderSearchCardState} from '../services/lyricsSearchService';
+import {doesLyricsMatchActiveSession} from '../services/trackSessionMatcher';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsSearch'>;
 
@@ -61,7 +65,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   const [isSearching, setIsSearching] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [sourcePreviewDesc, setSourcePreviewDesc] = useState<SourceRawFileDescriptor | null>(null);
-  const [masterPreviewDoc, setMasterPreviewDoc] = useState<{
+  const [lyrqPreviewDoc, setLyrqPreviewDoc] = useState<{
     canonical: CanonicalLyricsDocument;
     lyrics: LyricsDocument;
   } | null>(null);
@@ -130,40 +134,33 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleSearch = () => executeSearch(title, artist, album);
 
-  const handleDownload = async (doc: LyricsDocument) => {
+  const handleAddToLibrary = async (doc: LyricsDocument) => {
     try {
       const res = await lyricsDownloadService.downloadProviderDocument(doc);
       await loadHistoryAndDownloads();
-      setFeedback(`Downloaded: ${res.filename}`);
-      Alert.alert('Downloaded Offline', `Saved to ${res.filePath}`);
+      setFeedback(`Added to Library (Lyrq JSON + Source): ${res.filename}`);
+      Alert.alert(
+        'Added to Library',
+        `Saved Source File & Lyrq JSON offline for "${doc.title}". You can edit sync in Library.`,
+      );
     } catch (e) {
-      Alert.alert('Download Failed', (e as Error).message);
+      Alert.alert('Save Failed', (e as Error).message);
     }
   };
 
-  const handleExportMasterJson = async (doc: LyricsDocument, existingCanonical?: CanonicalLyricsDocument) => {
-    try {
-      const canonical = existingCanonical ?? fromLyricsDocumentToCanonical(doc, 'downloaded');
-      const res = await lyricsExportService.exportToUserFolder(canonical);
-      if (res.uri) setFeedback('Exported Master Canonical JSON');
-    } catch (e) {
-      Alert.alert('Export Error', (e as Error).message);
-    }
-  };
-
-  const handleDownloadPhonemeJson = async (doc: LyricsDocument, existingCanonical?: CanonicalLyricsDocument) => {
+  const handleDownloadLyrqJson = async (doc: LyricsDocument, existingCanonical?: CanonicalLyricsDocument) => {
     try {
       const res = await lyricsDownloadService.downloadConvertedPhonemeJson(doc, existingCanonical);
       await loadHistoryAndDownloads();
-      setFeedback(`Phoneme JSON saved: ${res.filename}`);
+      setFeedback(`Lyrq JSON exported: ${res.filename}`);
       Alert.alert(
-        'Phoneme JSON Downloaded',
+        'Lyrq JSON Saved',
         res.safUri
-          ? `Saved ${res.filename} to Library & selected folder.`
-          : `Saved offline copy ${res.filename} to Library.`,
+          ? `Saved ${res.filename} & Source File to Library and selected folder.`
+          : `Saved offline copy ${res.filename} & Source File to Library.`,
       );
     } catch (e) {
-      Alert.alert('Phoneme JSON Error', (e as Error).message);
+      Alert.alert('Lyrq JSON Error', (e as Error).message);
     }
   };
 
@@ -177,18 +174,18 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
           rawDesc.mimeType,
         );
       }
-      const canonical = existingCanonical ?? fromLyricsDocumentToCanonical(doc, 'downloaded');
-      await lyricsExportService.exportToUserFolder(canonical);
-      setFeedback('Exported both Source File and Master JSON');
+      const baseCanonical = existingCanonical ?? fromLyricsDocumentToCanonical(doc, 'downloaded');
+      const lyrqCanonical = buildLyrqPhonemeDownloadDocument(doc, baseCanonical);
+      await lyricsExportService.exportToUserFolder(lyrqCanonical);
+      setFeedback('Exported both Source File and Lyrq JSON');
     } catch (e) {
       Alert.alert('Export Error', (e as Error).message);
     }
   };
 
-  const handleOpenInEditor = async (doc: LyricsDocument) => {
-    const res = await lyricsDownloadService.downloadProviderDocument(doc);
-    await loadHistoryAndDownloads();
-    navigation.navigate('LyricsSyncEditor', {filePath: res.filePath});
+  const handleUseNowDoc = (doc: LyricsDocument) => {
+    setDocument(doc);
+    navigation.navigate('HomeLyrics');
   };
 
   const handleDownloadDescriptor = async (descriptor: SourceRawFileDescriptor) => {
@@ -220,22 +217,22 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     setSourcePreviewDesc(extractSourceRawFile(lyrics, canonical));
   };
 
-  const openSavedFileMasterJson = async (filePath: string) => {
+  const openSavedFileLyrqJson = async (filePath: string) => {
     const canonical = await lyricsLocalStorageService.loadDocument(filePath);
     if (!canonical) {
       Alert.alert('File Missing', 'Could not read saved file.');
       return;
     }
-    setMasterPreviewDoc({
+    setLyrqPreviewDoc({
       canonical,
       lyrics: fromCanonicalToLyricsDocument(canonical),
     });
   };
 
-  const exportSavedFileMasterJson = async (filePath: string) => {
+  const exportSavedFileLyrqJson = async (filePath: string) => {
     const canonical = await lyricsLocalStorageService.loadDocument(filePath);
     if (!canonical) return;
-    await handleExportMasterJson(fromCanonicalToLyricsDocument(canonical), canonical);
+    await handleDownloadLyrqJson(fromCanonicalToLyricsDocument(canonical), canonical);
   };
 
   const exportSavedFileBoth = async (filePath: string) => {
@@ -248,7 +245,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     const canonical = await lyricsLocalStorageService.loadDocument(filePath);
     if (!canonical) return;
     setDocument(fromCanonicalToLyricsDocument(canonical));
-    navigation.navigate('FullScreenLyrics');
+    navigation.navigate('HomeLyrics');
   };
 
   const statusColor = (status: ProviderSearchCardState['status']) => {
@@ -323,7 +320,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         title="Lyrics Search"
         backLabel="Back"
         onBack={() => navigation.goBack()}
-        subtitle="Multi-provider sync search · history · JSON exports"
+        subtitle="Multi-provider sync search · history · Lyrq JSON & source"
         rightSlot={
           <View style={styles.quickNav}>
             <Pressable
@@ -389,79 +386,108 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
           key={card.providerId}
           style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
           <View style={styles.providerHeader}>
-            <Text style={[styles.providerName, {color: theme.textPrimary}]}>{card.providerName}</Text>
+            <Text style={[styles.providerName, {color: theme.textPrimary}]} numberOfLines={1}>
+              {card.providerName}
+            </Text>
             <View style={styles.statusWrap}>
               {card.status === 'searching' && <ActivityIndicator size="small" color={theme.accent} />}
               <Text
+                numberOfLines={2}
                 style={{
                   color: statusColor(card.status),
                   fontFamily: BOXY_MONO_FONT,
                   fontSize: 11,
                   fontWeight: '800',
+                  flexShrink: 1,
+                  textAlign: 'right',
                 }}>
                 {card.statusMessage}
               </Text>
             </View>
           </View>
 
-          {card.items.map(item => (
-            <View
-              key={item.document.id}
-              style={[styles.itemBox, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
-              <Text style={[styles.resultTitle, {color: theme.textPrimary}]} numberOfLines={1}>
-                {item.document.title}
-              </Text>
-              <Text style={[styles.resultSub, {color: theme.textSecondary}]} numberOfLines={1}>
-                {item.document.artist}
-                {item.document.album ? ` · ${item.document.album}` : ''}
-              </Text>
-              <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}}>
-                Sync: {item.document.syncLevel.toUpperCase()} · Match {Math.round(item.confidence * 100)}% ·{' '}
-                {item.document.lines.length} lines
-              </Text>
+          {card.items.map(item => {
+            const matchesPlayingSong = doesLyricsMatchActiveSession(
+              session,
+              item.document.title,
+              item.document.artist,
+              item.document.album,
+            );
+            const normTitle = normalizeForMatching(item.document.title);
+            const normArtist = normalizeForMatching(item.document.artist);
+            const inLibraryItem = localFiles.find(
+              f =>
+                f.category !== 'Exports' &&
+                normalizeForMatching(f.title) === normTitle &&
+                normalizeForMatching(f.artist) === normArtist,
+            );
+            return (
+              <View
+                key={item.document.id}
+                style={[styles.itemBox, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
+                <Text style={[styles.resultTitle, {color: theme.textPrimary}]} numberOfLines={1}>
+                  {item.document.title}
+                </Text>
+                <Text style={[styles.resultSub, {color: theme.textSecondary}]} numberOfLines={1}>
+                  {item.document.artist}
+                  {item.document.album ? ` · ${item.document.album}` : ''}
+                </Text>
+                <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '700'}}>
+                  Sync: {item.document.syncLevel.toUpperCase()} · Match {Math.round(item.confidence * 100)}% ·{' '}
+                  {item.document.lines.length} lines · Lang: {formatLyricsLanguageLabel(item.document.language)}
+                </Text>
 
-              <View style={styles.actionsRow}>
-                <Pressable
-                  onPress={() => {
-                    setDocument(item.document);
-                    navigation.navigate('FullScreenLyrics');
-                  }}
-                  style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-                  <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>Use Now</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleDownload(item.document)}
-                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Download</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleOpenInEditor(item.document)}
-                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '700'}}>Edit Sync</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleExportMasterJson(item.document)}
-                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                  <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700'}}>Master JSON</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleDownloadPhonemeJson(item.document)}
-                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.accent}]}>
-                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>Phoneme JSON</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setSourcePreviewDesc(extractSourceRawFile(item.document))}
-                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source File</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleExportBoth(item.document)}
-                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Export Both</Text>
-                </Pressable>
+                <View style={styles.actionsRow}>
+                  {matchesPlayingSong ? (
+                    <Pressable
+                      testID={`search-use-now-${item.document.id}`}
+                      onPress={() => handleUseNowDoc(item.document)}
+                      style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
+                      <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>Use Now</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    testID={`search-add-library-${item.document.id}`}
+                    onPress={() => handleAddToLibrary(item.document)}
+                    style={[
+                      styles.actionBtn,
+                      {
+                        backgroundColor: theme.surface,
+                        borderWidth: 1,
+                        borderColor: inLibraryItem ? theme.success : theme.accent,
+                      },
+                    ]}>
+                    <Text
+                      style={{
+                        color: inLibraryItem ? theme.success : theme.accent,
+                        fontSize: 12,
+                        fontWeight: '800',
+                      }}>
+                      {inLibraryItem ? 'Added ✓' : 'Add to Library'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    testID={`search-lyrq-json-${item.document.id}`}
+                    onPress={() => handleDownloadLyrqJson(item.document)}
+                    style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                    <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>Lyrq JSON</Text>
+                  </Pressable>
+                  <Pressable
+                    testID={`search-source-file-${item.document.id}`}
+                    onPress={() => setSourcePreviewDesc(extractSourceRawFile(item.document))}
+                    style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                    <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source File</Text>
+                  </Pressable>
+                  <Pressable
+                    testID={`search-export-both-${item.document.id}`}
+                    onPress={() => handleExportBoth(item.document)}
+                    style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                    <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Export Both</Text>
+                  </Pressable>
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
       ))}
 
@@ -535,68 +561,73 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
       {combinedDownloads.length === 0 ? (
         <View style={[styles.emptyCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
           <Text style={[styles.monoMuted, {color: theme.textMuted}]}>
-            Downloaded lyrics, source files, and Lyrq master JSON files appear here.
+            Auto-downloaded and saved lyrics, source files, and Lyrq JSON files appear here.
           </Text>
         </View>
       ) : (
-        combinedDownloads.map(item => (
-          <View
-            key={item.key}
-            style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-            <View style={styles.providerHeader}>
-              <View style={{flex: 1, gap: 2}}>
-                <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 14}} numberOfLines={1}>
-                  {item.title}
-                </Text>
-                <Text style={[styles.monoMuted, {color: theme.textSecondary}]} numberOfLines={1}>
-                  {item.artist} · {item.provider} · {item.syncLabel}
-                </Text>
+        combinedDownloads.map(item => {
+          const matchesPlaying = doesLyricsMatchActiveSession(session, item.title, item.artist);
+          return (
+            <View
+              key={item.key}
+              style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+              <View style={styles.providerHeader}>
+                <View style={{flex: 1, gap: 2}}>
+                  <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 14}} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text style={[styles.monoMuted, {color: theme.textSecondary}]} numberOfLines={1}>
+                    {item.artist} · {item.provider} · {item.syncLabel}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.actionsRow}>
+                {matchesPlaying ? (
+                  <Pressable
+                    onPress={() => useSavedFileNow(item.filePath)}
+                    style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
+                    <Text style={{color: theme.onAccent, fontSize: 11, fontWeight: '800'}}>Use Now</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={() => openSavedFileSource(item.filePath)}
+                  style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                  <Text style={{color: theme.textPrimary, fontSize: 11, fontWeight: '700'}}>
+                    Source File
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => openSavedFileLyrqJson(item.filePath)}
+                  style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                  <Text style={{color: theme.textPrimary, fontSize: 11, fontWeight: '700'}}>
+                    View Lyrq JSON
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => exportSavedFileLyrqJson(item.filePath)}
+                  style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.accent}]}>
+                  <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
+                    Export Lyrq JSON
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => exportSavedFileBoth(item.filePath)}
+                  style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                  <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '700'}}>
+                    Export Both
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => navigation.navigate('LyricsSyncEditor', {filePath: item.filePath})}
+                  style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                  <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '700'}}>
+                    Edit Sync
+                  </Text>
+                </Pressable>
               </View>
             </View>
-            <View style={styles.actionsRow}>
-              <Pressable
-                onPress={() => useSavedFileNow(item.filePath)}
-                style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-                <Text style={{color: theme.onAccent, fontSize: 11, fontWeight: '800'}}>Use Now</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => openSavedFileSource(item.filePath)}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                <Text style={{color: theme.textPrimary, fontSize: 11, fontWeight: '700'}}>
-                  Open Source File
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => openSavedFileMasterJson(item.filePath)}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                <Text style={{color: theme.textPrimary, fontSize: 11, fontWeight: '700'}}>
-                  View Master JSON
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => exportSavedFileMasterJson(item.filePath)}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.accent}]}>
-                <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
-                  Export Master JSON
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => exportSavedFileBoth(item.filePath)}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '700'}}>
-                  Export Both
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => navigation.navigate('LyricsSyncEditor', {filePath: item.filePath})}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderWidth: 1, borderColor: theme.cardBorder}]}>
-                <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '700'}}>
-                  Edit Sync
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        ))
+          );
+        })
       )}
 
       <SourceCodePreviewModal
@@ -609,12 +640,12 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         downloading={downloadingSource}
       />
 
-      {masterPreviewDoc ? (
+      {lyrqPreviewDoc ? (
         <ConvertedLyricsPreviewModal
           visible
-          onClose={() => setMasterPreviewDoc(null)}
-          canonicalDoc={masterPreviewDoc.canonical}
-          lyricsDoc={masterPreviewDoc.lyrics}
+          onClose={() => setLyrqPreviewDoc(null)}
+          canonicalDoc={lyrqPreviewDoc.canonical}
+          lyricsDoc={lyrqPreviewDoc.lyrics}
         />
       ) : null}
     </ScrollView>
@@ -639,9 +670,9 @@ const styles = StyleSheet.create({
   searchText: {fontFamily: BOXY_MONO_FONT, fontSize: 13, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase'},
   feedbackText: {fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700'},
   providerCard: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 10},
-  providerHeader: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  providerName: {fontSize: 15, fontWeight: '800'},
-  statusWrap: {flexDirection: 'row', alignItems: 'center', gap: 6},
+  providerHeader: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10},
+  providerName: {fontSize: 15, fontWeight: '800', flexShrink: 1},
+  statusWrap: {flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1, maxWidth: '58%'},
   itemBox: {borderWidth: 1, borderRadius: 0, padding: 12, gap: 4},
   resultTitle: {fontSize: 16, fontWeight: '800'},
   resultSub: {fontFamily: BOXY_MONO_FONT, fontSize: 12},

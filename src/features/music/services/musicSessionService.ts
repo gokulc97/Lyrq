@@ -3,6 +3,7 @@ import {PREVIEW_ID, useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
 import {lyricsDiscoveryEngine} from '@/features/lyrics/engine/lyricsDiscoveryEngine';
+import {lyricsLocalStorageService} from '@/features/lyrics/services/lyricsLocalStorageService';
 import {LyrqNative} from '@/native/android/LyrqNative';
 
 export function syncProviderCredentialsFromSettings(): void {
@@ -41,6 +42,7 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
 
   const settings = useSettingsStore.getState();
   settings.refreshCustomFontsFromNative().catch(() => {});
+  lyricsLocalStorageService.warmCache().catch(() => {});
   settings.syncSurfacesToNative();
   LyrqNative.setAutoRotate(settings.surfaces.inAppAutoRotate).catch(() => {});
   LyrqNative.setKeepScreenAwake(settings.surfaces.inAppKeepScreenAwake).catch(() => {});

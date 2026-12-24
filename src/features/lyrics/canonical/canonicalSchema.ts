@@ -95,6 +95,7 @@ export interface CanonicalLyricsMetadata {
   isrc?: string;
   provider: string;
   sourceType: 'downloaded' | 'created' | 'imported';
+  autoDownloaded?: boolean;
   sourceTrackId?: string;
   sourceUrl?: string;
   originalFormat?: string;
@@ -162,6 +163,11 @@ export interface LocalLyricsIndexItem {
   album?: string;
   provider: string;
   syncStatus: SyncStatus;
+  language?: string;
+  originalFormat?: string;
+  sourceType?: string;
+  autoDownloaded?: boolean;
+  sourceFilePath?: string | null;
   hasEstimatedTiming: boolean;
   hasVerifiedTiming: boolean;
   updatedAt: string;

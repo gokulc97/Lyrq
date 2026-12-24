@@ -392,6 +392,24 @@ class LyrqNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun saveSourceFile(
+        category: String,
+        artist: String,
+        songTitle: String,
+        sourceFilename: String,
+        rawContent: String,
+        promise: Promise
+    ) {
+        ioExecutor.execute {
+            try {
+                promise.resolve(lyricsStorage.saveSourceFile(category, artist, songTitle, sourceFilename, rawContent))
+            } catch (e: Exception) {
+                promise.reject("SAVE_SOURCE_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
     fun checkLyricsFileExists(
         category: String,
         artist: String,

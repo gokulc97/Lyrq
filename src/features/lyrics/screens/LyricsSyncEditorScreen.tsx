@@ -307,7 +307,7 @@ export const LyricsSyncEditorScreen: React.FC<Props> = ({navigation, route}) => 
   const handleApplyToDashboard = () => {
     if (!doc) return;
     applyEditedCanonical(doc);
-    navigation.navigate('FullScreenLyrics');
+    navigation.navigate('HomeLyrics');
   };
 
   if (!doc) {
@@ -571,7 +571,7 @@ export const LyricsSyncEditorScreen: React.FC<Props> = ({navigation, route}) => 
                   fontSize={16}
                   lineSpacing={1.25}
                   textAlign="center"
-                  enableGlow
+                  enableGlow={false}
                   basePositionMs={activePositionMs}
                   baseUpdatedAtMs={Date.now()}
                   isPlaying={activeIsPlaying}
@@ -710,7 +710,7 @@ export const LyricsSyncEditorScreen: React.FC<Props> = ({navigation, route}) => 
                   fontSize={16}
                   lineSpacing={1.25}
                   textAlign="center"
-                  enableGlow
+                  enableGlow={false}
                   basePositionMs={activePositionMs}
                   baseUpdatedAtMs={Date.now()}
                   isPlaying={activeIsPlaying}

@@ -3,9 +3,11 @@ import {Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'r
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
+import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
+import {formatLyricsLanguageLabel} from '@/core/utils/syllabifier';
 import {
   BOXY_MONO_FONT,
   BoxyScreenHeader,
@@ -16,11 +18,14 @@ import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
 import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
 import {lyricsDownloadService} from '../services/lyricsDownloadService';
 import {lyricsExportService} from '../services/lyricsExportService';
+import {lyricsHistoryService} from '../services/lyricsHistoryService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
 import {
+  buildLyrqPhonemeDownloadDocument,
   extractSourceRawFile,
   SourceRawFileDescriptor,
 } from '../services/lyricsPhonemeExportConverter';
+import {doesLyricsMatchActiveSession} from '../services/trackSessionMatcher';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsLibrary'>;
 
@@ -30,6 +35,7 @@ type SortBy = 'date' | 'title' | 'artist';
 export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
+  const session = useMusicStore(s => s.session);
   const setDocument = useLyricsStore(s => s.setDocument);
 
   const [items, setItems] = useState<LocalLyricsIndexItem[]>([]);
@@ -76,21 +82,31 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
     const canonical = await lyricsLocalStorageService.loadDocument(item.filePath);
     if (!canonical) return;
     setDocument(fromCanonicalToLyricsDocument(canonical));
-    navigation.navigate('FullScreenLyrics');
+    navigation.navigate('HomeLyrics');
   };
 
-  const handleExport = async (item: LocalLyricsIndexItem) => {
+  const handleExportBoth = async (item: LocalLyricsIndexItem) => {
     const canonical = await lyricsLocalStorageService.loadDocument(item.filePath);
     if (!canonical) return;
     try {
-      const res = await lyricsExportService.exportToUserFolder(canonical);
-      if (res.uri) Alert.alert('Exported', 'Saved Canonical JSON to your selected folder.');
+      const lyricsDoc = fromCanonicalToLyricsDocument(canonical);
+      const rawDesc = extractSourceRawFile(lyricsDoc, canonical);
+      if (rawDesc && rawDesc.content.trim()) {
+        await lyricsExportService.exportRawContentToUserFolder(
+          rawDesc.suggestedFilename,
+          rawDesc.content,
+          rawDesc.mimeType,
+        );
+      }
+      const lyrqCanonical = buildLyrqPhonemeDownloadDocument(lyricsDoc, canonical);
+      const res = await lyricsExportService.exportToUserFolder(lyrqCanonical);
+      if (res.uri) Alert.alert('Exported Both', 'Saved Source File and Lyrq JSON to your selected folder.');
     } catch (e) {
       Alert.alert('Export Error', (e as Error).message);
     }
   };
 
-  const handleDownloadPhonemeJson = async (item: LocalLyricsIndexItem) => {
+  const handleDownloadLyrqJson = async (item: LocalLyricsIndexItem) => {
     const canonical = await lyricsLocalStorageService.loadDocument(item.filePath);
     if (!canonical) return;
     try {
@@ -100,13 +116,13 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
       );
       await loadLibrary();
       Alert.alert(
-        'Phoneme JSON Downloaded',
+        'Lyrq JSON Exported',
         res.safUri
           ? `Saved ${res.filename} to Library & selected folder.`
           : `Saved offline copy ${res.filename} to Library.`,
       );
     } catch (e) {
-      Alert.alert('Phoneme JSON Error', (e as Error).message);
+      Alert.alert('Lyrq JSON Error', (e as Error).message);
     }
   };
 
@@ -154,6 +170,7 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
         style: 'destructive',
         onPress: async () => {
           await lyricsLocalStorageService.deleteDocument(item.filePath);
+          lyricsHistoryService.removeDownloadEntry(item.filePath);
           loadLibrary();
         },
       },
@@ -185,13 +202,13 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
         title="Offline Library"
         backLabel="Back"
         onBack={() => navigation.goBack()}
-        subtitle="Downloaded, created & exported canonical files"
+        subtitle="Auto-downloaded & saved Source + Lyrq JSON files"
         rightSlot={
           <View style={styles.topActions}>
             <Pressable
               onPress={handleImport}
               style={[styles.headerActionBtn, {borderColor: theme.cardBorder, backgroundColor: theme.surface}]}>
-              <Text style={[styles.headerActionText, {color: theme.accent}]}>IMPORT JSON</Text>
+              <Text style={[styles.headerActionText, {color: theme.accent}]}>IMPORT LYRQ JSON</Text>
             </Pressable>
             <Pressable
               onPress={() => navigation.navigate('CreateLyrics')}
@@ -320,7 +337,14 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
           </Text>
         </View>
       ) : (
-        filtered.map(item => (
+        filtered.map(item => {
+          const matchesPlaying = doesLyricsMatchActiveSession(
+            session,
+            item.title,
+            item.artist,
+            item.album,
+          );
+          return (
           <View
             key={item.filePath}
             style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
@@ -333,10 +357,19 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
                   {item.artist} {item.album ? `· ${item.album}` : ''}
                 </Text>
               </View>
-              <View style={[styles.categoryTag, {borderColor: theme.cardBorder}]}>
-                <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800'}}>
-                  {item.category.toUpperCase()}
-                </Text>
+              <View style={{flexDirection: 'row', gap: 4}}>
+                {item.autoDownloaded ? (
+                  <View style={[styles.categoryTag, {borderColor: theme.accent}]}>
+                    <Text style={{color: theme.accent, fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800'}}>
+                      AUTO
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={[styles.categoryTag, {borderColor: theme.cardBorder}]}>
+                  <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800'}}>
+                    {item.category.toUpperCase()}
+                  </Text>
+                </View>
               </View>
             </View>
 
@@ -355,6 +388,8 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
               </Text>
               <Text style={{color: theme.textMuted, fontFamily: BOXY_MONO_FONT, fontSize: 11}}>
                 · {item.provider}
+                {item.originalFormat ? ` · ${item.originalFormat}` : ''}
+                {item.language ? ` · ${formatLyricsLanguageLabel(item.language)}` : ''}
               </Text>
             </View>
 
@@ -362,27 +397,30 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
               <Pressable
                 onPress={() => navigation.navigate('LyricsSyncEditor', {filePath: item.filePath})}
                 style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
-                <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>Open Editor</Text>
+                <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>Edit Sync</Text>
               </Pressable>
+              {matchesPlaying ? (
+                <Pressable
+                  testID={`library-use-now-${item.documentId}`}
+                  onPress={() => handleApplyToDashboard(item)}
+                  style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.accent, borderWidth: 1}]}>
+                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>Use Now</Text>
+                </Pressable>
+              ) : null}
               <Pressable
-                onPress={() => handleApplyToDashboard(item)}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder, borderWidth: 1}]}>
-                <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Use</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => handleExport(item)}
-                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder, borderWidth: 1}]}>
-                <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700'}}>Export</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => handleDownloadPhonemeJson(item)}
+                onPress={() => handleDownloadLyrqJson(item)}
                 style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.accent, borderWidth: 1}]}>
-                <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>Phoneme JSON</Text>
+                <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>Lyrq JSON</Text>
               </Pressable>
               <Pressable
                 onPress={() => handlePreviewSourceCode(item)}
                 style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder, borderWidth: 1}]}>
-                <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source Code</Text>
+                <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source File</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => handleExportBoth(item)}
+                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder, borderWidth: 1}]}>
+                <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700'}}>Export Both</Text>
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -399,7 +437,8 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
               </Pressable>
             </View>
           </View>
-        ))
+          );
+        })
       )}
 
       <SourceCodePreviewModal

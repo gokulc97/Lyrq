@@ -121,7 +121,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     );
     expect(hits[1]!.ink.color).toBe('#FFDE21');
     expect(hits[3]!.ink.color).toBe(hits[1]!.ink.color);
-    expect(hits[0]!.ink.textShadowRadius).toBeGreaterThan(0);
+    expect(hits[0]!.ink.textShadowRadius ?? 0).toBe(0);
   });
 
   it('replaces a musical cue with three dots and leaves it out of the chat history', () => {

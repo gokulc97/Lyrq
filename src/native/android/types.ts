@@ -96,6 +96,11 @@ export interface LocalLyricsIndexNative {
   album: string;
   provider: string;
   syncStatus: string;
+  language?: string;
+  originalFormat?: string;
+  sourceType?: string;
+  autoDownloaded?: boolean;
+  sourceFilePath?: string | null;
   hasEstimatedTiming: boolean;
   hasVerifiedTiming: boolean;
   updatedAt: string;
@@ -144,6 +149,13 @@ export interface LyrqNativeInterface {
     songTitle: string,
     customFilename: string | null,
     jsonContent: string,
+  ): Promise<LocalLyricsFileResult>;
+  saveSourceFile(
+    category: 'Downloads' | 'Created' | 'Exports',
+    artist: string,
+    songTitle: string,
+    sourceFilename: string,
+    rawContent: string,
   ): Promise<LocalLyricsFileResult>;
   checkLyricsFileExists(
     category: 'Downloads' | 'Created' | 'Exports',

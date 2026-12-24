@@ -175,7 +175,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         ? `\nConfidence — LINE ${Math.round(sum.lineConfidence * 100)}% · WORD ${Math.round(sum.wordConfidence * 100)}% · SYL ${Math.round(sum.syllableConfidence * 100)}% · PHN ${Math.round(sum.phonemeConfidence * 100)}%`
         : '';
       Alert.alert(
-        'Phoneme JSON Downloaded',
+        'Lyrq JSON Downloaded',
         `${res.safUri ? 'Exported via Downloads & saved offline' : 'Saved offline'}: ${res.filename}${confLine}`,
       );
     } catch (e) {
@@ -540,7 +540,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 <Pressable
                   testID="converted-phoneme-download-btn"
                   accessibilityRole="button"
-                  accessibilityLabel="Download Phoneme JSON"
+                  accessibilityLabel="Download Lyrq JSON"
                   disabled={downloadingPhonemeJson}
                   onPress={handleDownloadPhonemeJson}
                   style={[
@@ -552,7 +552,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                     },
                   ]}>
                   <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
-                    {downloadingPhonemeJson ? 'Saving...' : 'Download JSON'}
+                    {downloadingPhonemeJson ? 'Saving...' : 'Lyrq JSON'}
                   </Text>
                 </Pressable>
                 <Pressable
@@ -571,7 +571,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             {phonemeConversion?.processing.conversionSummary ? (
               <View style={[styles.confidenceStrip, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
                 <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
-                  Phoneme JSON Export Confidence (Source: {phonemeConversion.processing.conversionSummary.analyzedSourceLevel.toUpperCase()})
+                  Lyrq JSON Confidence (Source: {phonemeConversion.processing.conversionSummary.analyzedSourceLevel.toUpperCase()})
                 </Text>
                 <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
                   LINE {Math.round(phonemeConversion.processing.conversionSummary.lineConfidence * 100)}% · WORD{' '}

@@ -140,6 +140,11 @@ export const LyrqNative: LyrqNativeInterface & {
       ? nativeModule.saveLyricsJson(category, artist, songTitle, customFilename, jsonContent)
       : mockBridge.saveLyricsJson(category, artist, songTitle, customFilename, jsonContent),
 
+  saveSourceFile: (category, artist, songTitle, sourceFilename, rawContent) =>
+    isNativeAvailable && nativeModule && typeof nativeModule.saveSourceFile === 'function'
+      ? nativeModule.saveSourceFile(category, artist, songTitle, sourceFilename, rawContent)
+      : mockBridge.saveSourceFile(category, artist, songTitle, sourceFilename, rawContent),
+
   checkLyricsFileExists: (category, artist, songTitle, customFilename) =>
     isNativeAvailable && nativeModule
       ? nativeModule.checkLyricsFileExists(category, artist, songTitle, customFilename)

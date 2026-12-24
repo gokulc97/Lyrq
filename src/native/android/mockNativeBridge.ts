@@ -23,6 +23,7 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
     connectionType: 'Built-in Speaker',
   };
   private localFiles = new Map<string, {category: 'Downloads' | 'Created' | 'Exports'; json: string}>();
+  private localSourceFiles = new Map<string, string>();
   private customFonts = new Map<string, CustomFontEntry>();
   private localAudioState: LocalAudioStatePayload = {
     loaded: false,
@@ -158,9 +159,23 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
     customFilename: string | null,
     jsonContent: string,
   ): Promise<LocalLyricsFileResult> {
-    const name = (customFilename || songTitle || 'Untitled').replace(/\.json$/i, '') + '.json';
+    const rawName = customFilename || songTitle || 'Untitled';
+    const name = rawName.toLowerCase().endsWith('.json') ? rawName : `${rawName}.json`;
     const filePath = `mock://Lyrq/Lyrics/${category}/${artist}/${name}`;
     this.localFiles.set(filePath, {category, json: jsonContent});
+    return {filePath, filename: name, category};
+  }
+
+  async saveSourceFile(
+    category: 'Downloads' | 'Created' | 'Exports',
+    artist: string,
+    songTitle: string,
+    sourceFilename: string,
+    rawContent: string,
+  ): Promise<LocalLyricsFileResult> {
+    const name = sourceFilename || `${songTitle || 'Untitled'}.lrc`;
+    const filePath = `mock://Lyrq/Lyrics/${category}/${artist}/${name}`;
+    this.localSourceFiles.set(filePath, rawContent);
     return {filePath, filename: name, category};
   }
 
@@ -190,6 +205,11 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
           album: parsed.metadata?.album ?? '',
           provider: parsed.metadata?.provider ?? 'manual',
           syncStatus: parsed.sync?.status ?? 'not_synchronized',
+          language: parsed.metadata?.language ?? 'und',
+          originalFormat: parsed.metadata?.originalFormat ?? '',
+          sourceType: parsed.metadata?.sourceType ?? 'downloaded',
+          autoDownloaded: Boolean(parsed.metadata?.autoDownloaded),
+          sourceFilePath: this.findMockSourceForJson(filePath),
           hasEstimatedTiming: parsed.sync?.timingSource === 'estimated',
           hasVerifiedTiming:
             parsed.sync?.timingSource === 'manually_verified' ||
@@ -203,11 +223,25 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
     return list;
   }
 
+  private findMockSourceForJson(jsonPath: string): string | null {
+    const dir = jsonPath.split('/').slice(0, -1).join('/') + '/';
+    const stem = (jsonPath.split('/').pop() ?? '').replace(/\.json$/i, '');
+    for (const key of this.localSourceFiles.keys()) {
+      if (key.startsWith(dir)) {
+        const fname = key.slice(dir.length);
+        if (fname.startsWith(stem)) return key;
+      }
+    }
+    return null;
+  }
+
   async readLyricsJson(filePath: string): Promise<string | null> {
     return this.localFiles.get(filePath)?.json ?? null;
   }
 
   async deleteLyricsJson(filePath: string): Promise<boolean> {
+    const comp = this.findMockSourceForJson(filePath);
+    if (comp) this.localSourceFiles.delete(comp);
     return this.localFiles.delete(filePath);
   }
 
