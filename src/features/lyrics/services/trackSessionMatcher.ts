@@ -146,6 +146,35 @@ export function isStrictlyBetterLyrics(
   return (candidate.confidence ?? 0) > (current.confidence ?? 0) + 0.08;
 }
 
+export type LibraryOriginType = 'auto' | 'manual' | 'create' | 'import';
+
+export function getLibraryOriginType(
+  source: {
+    category?: string | null;
+    sourceType?: string | null;
+    autoDownloaded?: boolean | null;
+  } | null | undefined,
+): LibraryOriginType {
+  if (source?.sourceType === 'imported') return 'import';
+  if (source?.category === 'Created' || source?.sourceType === 'created') return 'create';
+  if (source?.autoDownloaded) return 'auto';
+  return 'manual';
+}
+
+export function formatLibraryOriginLabel(origin: LibraryOriginType): string {
+  switch (origin) {
+    case 'auto':
+      return 'AUTO';
+    case 'create':
+      return 'CREATE';
+    case 'import':
+      return 'IMPORT';
+    case 'manual':
+    default:
+      return 'MANUAL';
+  }
+}
+
 export function isUserProtectedLibraryCanonical(
   canonical: CanonicalLyricsDocument | null | undefined,
   category?: string,

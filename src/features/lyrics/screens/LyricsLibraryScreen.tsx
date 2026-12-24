@@ -5,6 +5,7 @@ import {RootStackParamList} from '@/app/navigation/types';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
+import {formatLyricsLanguageLabel} from '@/core/utils/syllabifier';
 import {
   BOXY_MONO_FONT,
   BoxyChevronBox,
@@ -14,12 +15,30 @@ import {
 import {LocalLyricsIndexItem} from '../canonical/canonicalSchema';
 import {lyricsExportService} from '../services/lyricsExportService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
-import {getIndexItemSourceSyncLevel} from '../services/trackSessionMatcher';
+import {
+  formatLibraryOriginLabel,
+  getIndexItemSourceSyncLevel,
+  getLibraryOriginType,
+  LibraryOriginType,
+} from '../services/trackSessionMatcher';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsLibrary'>;
 
-type CategoryFilter = 'All' | 'Downloads' | 'Created' | 'Exports';
+type OriginFilter = 'all' | LibraryOriginType;
 type SortBy = 'date' | 'title' | 'artist';
+
+const ORIGIN_FILTERS: ReadonlyArray<{key: OriginFilter; label: string}> = [
+  {key: 'all', label: 'ALL'},
+  {key: 'auto', label: 'AUTO'},
+  {key: 'manual', label: 'MANUAL'},
+  {key: 'create', label: 'CREATE'},
+  {key: 'import', label: 'IMPORT'},
+];
+
+function normalizedItemLang(lang?: string): string {
+  const code = (lang ?? '').trim().toLowerCase();
+  return code || 'und';
+}
 
 export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
@@ -27,7 +46,8 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
 
   const [items, setItems] = useState<LocalLyricsIndexItem[]>([]);
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<CategoryFilter>('All');
+  const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
+  const [languageFilter, setLanguageFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortBy>('date');
 
   const loadLibrary = useCallback(async () => {
@@ -41,10 +61,35 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
     return unsub;
   }, [navigation, loadLibrary]);
 
+  // Exports belong to external user folders, never cluttering the Offline Library list.
+  const libraryItems = useMemo(
+    () => items.filter(it => it.category !== 'Exports'),
+    [items],
+  );
+
+  const availableLanguages = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of libraryItems) {
+      set.add(normalizedItemLang(item.language));
+    }
+    return Array.from(set).sort((a, b) => {
+      if (a === 'und') return 1;
+      if (b === 'und') return -1;
+      return formatLyricsLanguageLabel(a).localeCompare(formatLyricsLanguageLabel(b));
+    });
+  }, [libraryItems]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return items
-      .filter(it => (category === 'All' ? true : it.category === category))
+    return libraryItems
+      .filter(it =>
+        originFilter === 'all' ? true : getLibraryOriginType(it) === originFilter,
+      )
+      .filter(it =>
+        languageFilter === 'all'
+          ? true
+          : normalizedItemLang(it.language) === languageFilter,
+      )
       .filter(it => {
         if (!q) return true;
         return (
@@ -59,7 +104,7 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
         if (sortBy === 'artist') return a.artist.localeCompare(b.artist);
         return (b.updatedAt || '').localeCompare(a.updatedAt || '');
       });
-  }, [items, category, search, sortBy]);
+  }, [libraryItems, originFilter, languageFilter, search, sortBy]);
 
   const handleImport = async () => {
     try {
@@ -90,7 +135,7 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
         title="Offline Library"
         backLabel="Back"
         onBack={() => navigation.goBack()}
-        subtitle="Auto-downloaded & saved Source + Lyrq JSON files"
+        subtitle="Auto · Manual · Created · Imported lyrics"
         rightSlot={
           <View style={styles.topActions}>
             <Pressable
@@ -121,12 +166,14 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
       />
 
       <View style={styles.filterRow}>
-        {(['All', 'Downloads', 'Created', 'Exports'] as CategoryFilter[]).map(cat => {
-          const active = category === cat;
+        <Text style={[styles.filterAxisLabel, {color: theme.textMuted}]}>TYPE:</Text>
+        {ORIGIN_FILTERS.map(opt => {
+          const active = originFilter === opt.key;
           return (
             <Pressable
-              key={cat}
-              onPress={() => setCategory(cat)}
+              key={opt.key}
+              testID={`library-filter-type-${opt.key}`}
+              onPress={() => setOriginFilter(opt.key)}
               style={[
                 styles.chip,
                 {
@@ -141,24 +188,70 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
                   fontSize: 11,
                   fontWeight: '800',
                 }}>
-                {cat.toUpperCase()}
+                {opt.label}
               </Text>
             </Pressable>
           );
         })}
       </View>
 
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{flexGrow: 0}}
+        contentContainerStyle={styles.filterScrollRow}>
+        <Text style={[styles.filterAxisLabel, {color: theme.textMuted}]}>LANG:</Text>
+        <Pressable
+          testID="library-filter-lang-all"
+          onPress={() => setLanguageFilter('all')}
+          style={[
+            styles.chip,
+            {
+              backgroundColor: languageFilter === 'all' ? theme.accent : theme.surface,
+              borderColor: languageFilter === 'all' ? theme.accent : theme.cardBorder,
+            },
+          ]}>
+          <Text
+            style={{
+              color: languageFilter === 'all' ? theme.onAccent : theme.textPrimary,
+              fontFamily: BOXY_MONO_FONT,
+              fontSize: 11,
+              fontWeight: '800',
+            }}>
+            ALL
+          </Text>
+        </Pressable>
+        {availableLanguages.map(code => {
+          const active = languageFilter === code;
+          const label = formatLyricsLanguageLabel(code).toUpperCase();
+          return (
+            <Pressable
+              key={code}
+              testID={`library-filter-lang-${code}`}
+              onPress={() => setLanguageFilter(code)}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? theme.accent : theme.surface,
+                  borderColor: active ? theme.accent : theme.cardBorder,
+                },
+              ]}>
+              <Text
+                style={{
+                  color: active ? theme.onAccent : theme.textPrimary,
+                  fontFamily: BOXY_MONO_FONT,
+                  fontSize: 11,
+                  fontWeight: '800',
+                }}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
       <View style={styles.filterRow}>
-        <Text
-          style={{
-            color: theme.textMuted,
-            fontFamily: BOXY_MONO_FONT,
-            fontSize: 11,
-            fontWeight: '800',
-            alignSelf: 'center',
-          }}>
-          SORT:
-        </Text>
+        <Text style={[styles.filterAxisLabel, {color: theme.textMuted}]}>SORT:</Text>
         {(['date', 'title', 'artist'] as SortBy[]).map(s => {
           const active = sortBy === s;
           return (
@@ -186,20 +279,24 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
         })}
       </View>
 
-      <BoxySectionHeader theme={theme} label="SAVED DOCUMENTS" withDivider />
+      <BoxySectionHeader theme={theme} label={`SAVED DOCUMENTS (${filtered.length})`} withDivider />
 
       {filtered.length === 0 ? (
         <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
           <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12, textAlign: 'center'}}>
-            No local lyrics yet. Download from Lyrics Search, import a Canonical JSON, or tap + Create.
+            No matching offline lyrics. Adjust filters, search providers, import a Lyrq JSON, or tap + Create.
           </Text>
         </View>
       ) : (
         filtered.map(item => {
-          const originLabel = item.autoDownloaded
-            ? 'AUTO'
-            : item.category.toUpperCase();
+          const originType = getLibraryOriginType(item);
+          const originLabel = formatLibraryOriginLabel(originType);
           const maxSourceSync = getIndexItemSourceSyncLevel(item).toUpperCase();
+          const langCode = normalizedItemLang(item.language);
+          const langLabel =
+            langCode !== 'und'
+              ? formatLyricsLanguageLabel(langCode).toUpperCase()
+              : null;
           return (
             <Pressable
               key={item.filePath}
@@ -234,13 +331,13 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
                       style={[
                         styles.categoryTag,
                         {
-                          borderColor: item.autoDownloaded ? theme.accent : theme.cardBorder,
+                          borderColor: originType === 'auto' ? theme.accent : theme.cardBorder,
                           backgroundColor: theme.surfaceElevated,
                         },
                       ]}>
                       <Text
                         style={{
-                          color: item.autoDownloaded ? theme.accent : theme.textSecondary,
+                          color: originType === 'auto' ? theme.accent : theme.textSecondary,
                           fontFamily: BOXY_MONO_FONT,
                           fontSize: 10,
                           fontWeight: '800',
@@ -272,6 +369,23 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
                         SYNC: {maxSourceSync}
                       </Text>
                     </View>
+                    {langLabel ? (
+                      <View
+                        style={[
+                          styles.categoryTag,
+                          {borderColor: theme.cardBorder, backgroundColor: theme.surfaceElevated},
+                        ]}>
+                        <Text
+                          style={{
+                            color: theme.textMuted,
+                            fontFamily: BOXY_MONO_FONT,
+                            fontSize: 10,
+                            fontWeight: '700',
+                          }}>
+                          {langLabel}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
                 <BoxyChevronBox theme={theme} />
@@ -298,7 +412,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: BOXY_MONO_FONT,
   },
-  filterRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  filterRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center'},
+  filterScrollRow: {flexDirection: 'row', gap: 8, alignItems: 'center', paddingRight: 8},
+  filterAxisLabel: {
+    fontFamily: BOXY_MONO_FONT,
+    fontSize: 11,
+    fontWeight: '800',
+    alignSelf: 'center',
+  },
   chip: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 12, paddingVertical: 6},
   card: {borderWidth: 1, borderRadius: 0, padding: spacing.md},
   cardRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12},

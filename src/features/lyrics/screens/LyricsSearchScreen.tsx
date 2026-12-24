@@ -150,14 +150,21 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleDownloadLyrqJson = async (doc: LyricsDocument, existingCanonical?: CanonicalLyricsDocument) => {
     try {
-      const res = await lyricsDownloadService.downloadConvertedPhonemeJson(doc, existingCanonical);
-      await loadHistoryAndDownloads();
-      setFeedback(`Lyrq JSON exported: ${res.filename}`);
-      Alert.alert(
-        'Lyrq JSON Saved',
+      const res = await lyricsDownloadService.downloadConvertedPhonemeJson(
+        doc,
+        existingCanonical,
+        {saveToLibrary: false},
+      );
+      setFeedback(
         res.safUri
-          ? `Saved ${res.filename} & Source File to Library and selected folder.`
-          : `Saved offline copy ${res.filename} & Source File to Library.`,
+          ? `Lyrq JSON exported: ${res.filename}`
+          : `Export cancelled for ${res.filename}`,
+      );
+      Alert.alert(
+        'Lyrq JSON Export',
+        res.safUri
+          ? `Exported ${res.filename} to your selected folder.`
+          : `Export cancelled for ${res.filename}.`,
       );
     } catch (e) {
       Alert.alert('Lyrq JSON Error', (e as Error).message);

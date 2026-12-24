@@ -14,6 +14,7 @@ export const lyricsExportService = {
   async exportToUserFolder(
     doc: CanonicalLyricsDocument,
     customFilename?: string,
+    options: {saveToLibrary?: boolean} = {},
   ): Promise<{uri: string | null; warnings: string[]}> {
     const val = validateCanonicalDocument(doc);
     if (!val.valid) {
@@ -23,7 +24,9 @@ export const lyricsExportService = {
     const finalName = filename.toLowerCase().endsWith('.json') ? filename : `${filename}.json`;
     const json = JSON.stringify(doc, null, 2);
 
-    await lyricsLocalStorageService.saveDocument(doc, 'Exports', finalName);
+    if (options.saveToLibrary) {
+      await lyricsLocalStorageService.saveDocument(doc, 'Exports', finalName);
+    }
 
     const uri = await LyrqNative.exportLyricsWithSaf(finalName, json);
     return {uri, warnings: val.warnings};
@@ -47,13 +50,15 @@ export const lyricsExportService = {
     const raw = await LyrqNative.importLyricsWithSaf();
     if (!raw) return null;
     const doc = parseCanonicalLyricsJson(raw);
-    const saved = await lyricsLocalStorageService.saveDocument(
-      {
-        ...doc,
-        metadata: {...doc.metadata, sourceType: 'imported'},
+    const importedDoc: CanonicalLyricsDocument = {
+      ...doc,
+      metadata: {
+        ...doc.metadata,
+        sourceType: 'imported',
+        autoDownloaded: false,
       },
-      'Downloads',
-    );
-    return {document: doc, filePath: saved.filePath};
+    };
+    const saved = await lyricsLocalStorageService.saveDocument(importedDoc, 'Downloads');
+    return {document: importedDoc, filePath: saved.filePath};
   },
 };

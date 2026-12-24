@@ -121,6 +121,7 @@ export const lyricsDownloadService = {
   async downloadConvertedPhonemeJson(
     lyricsDoc: LyricsDocument | null,
     existingCanonical?: CanonicalLyricsDocument | null,
+    options: {saveToLibrary?: boolean; recordHistory?: boolean} = {},
   ): Promise<DownloadPhonemeJsonResult> {
     const converted = buildLyrqPhonemeDownloadDocument(lyricsDoc, existingCanonical);
     const val = validateCanonicalDocument(converted);
@@ -128,38 +129,53 @@ export const lyricsDownloadService = {
       throw new Error(`Validation failed: ${val.errors[0]}`);
     }
     const suggestedName = buildSuggestedPhonemeJsonFilename(converted);
-    const saved = await lyricsLocalStorageService.saveDocument(
-      converted,
-      'Downloads',
-      suggestedName,
-    );
-    const sourceFilePath = await saveCompanionSourceFile(
-      'Downloads',
-      lyricsDoc,
-      converted,
-      saved.filename,
-    );
+    const shouldSaveToLibrary = options.saveToLibrary ?? true;
+
+    let filePath = '';
+    let filename = suggestedName;
+    let sourceFilePath: string | null = null;
+
+    if (shouldSaveToLibrary) {
+      const saved = await lyricsLocalStorageService.saveDocument(
+        converted,
+        'Downloads',
+        suggestedName,
+      );
+      filePath = saved.filePath;
+      filename = saved.filename;
+      sourceFilePath = await saveCompanionSourceFile(
+        'Downloads',
+        lyricsDoc,
+        converted,
+        saved.filename,
+      );
+    }
+
     const jsonString = JSON.stringify(converted, null, 2);
     const safUri = await lyricsExportService.exportRawContentToUserFolder(
       suggestedName,
       jsonString,
       'application/json',
     );
-    lyricsHistoryService.recordDownload({
-      title: converted.metadata.title,
-      artist: converted.metadata.artist,
-      album: converted.metadata.album,
-      provider: converted.metadata.provider,
-      syncLevel: lyricsDoc ? getEffectiveSourceSyncLevel(lyricsDoc) : 'phoneme',
-      originalFormat: converted.metadata.originalFormat ?? 'Lyrq JSON',
-      filePath: saved.filePath,
-      filename: saved.filename,
-      isPhonemeJson: true,
-    });
+
+    if (shouldSaveToLibrary && options.recordHistory !== false) {
+      lyricsHistoryService.recordDownload({
+        title: converted.metadata.title,
+        artist: converted.metadata.artist,
+        album: converted.metadata.album,
+        provider: converted.metadata.provider,
+        syncLevel: lyricsDoc ? getEffectiveSourceSyncLevel(lyricsDoc) : 'phoneme',
+        originalFormat: converted.metadata.originalFormat ?? 'Lyrq JSON',
+        filePath,
+        filename,
+        isPhonemeJson: true,
+      });
+    }
+
     return {
       canonical: converted,
-      filePath: saved.filePath,
-      filename: saved.filename,
+      filePath,
+      filename,
       sourceFilePath,
       safUri,
       warnings: val.warnings,

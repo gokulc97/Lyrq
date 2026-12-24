@@ -1103,7 +1103,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         const libText = extractText(libTree!.toJSON());
         expect(libText).toContain('Godzilla');
         expect(libText).toContain('Eminem, Juice WRLD');
-        expect(libText).toContain('DOWNLOADS');
+        expect(libText).toContain('MANUAL');
         expect(libText).toContain('SYNC: WORD');
         expect(libText).not.toContain('Edit Sync');
         expect(libText).not.toContain('Export Both');
@@ -1120,7 +1120,8 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       }
 
       try {
-        // Open revamped LyricsDetails with filePath -> has Boxy Back header, no duplicate actions, Use Now / Rename work
+        // Open revamped LyricsDetails with filePath -> Common sections on top, Document Actions only Use Now/Rename/Delete,
+        // and segregated SOURCE (<LEVEL>) + LYRQ tabs below
         await act(async () => {
           detailsTree = renderer.create(
             React.createElement(
@@ -1140,16 +1141,45 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         await act(async () => {
           await new Promise<void>(r => setTimeout(r, 20));
         });
-        const allPressables = detailsTree!.root.findAllByType(Pressable);
-        expect(allPressables.filter(n => n.props.testID === 'converted-lyrics-edit-btn')).toHaveLength(1);
-        expect(allPressables.filter(n => n.props.testID === 'converted-phoneme-download-btn')).toHaveLength(1);
-        expect(allPressables.filter(n => n.props.testID === 'source-code-preview-btn')).toHaveLength(1);
-        expect(allPressables.some(n => n.props.testID === 'details-export-both-btn')).toBe(true);
+        let allPressables = detailsTree!.root.findAllByType(Pressable);
+        // Document Actions card contains ONLY Use Now / Rename / Delete
+        expect(allPressables.some(n => n.props.testID === 'details-use-now-btn')).toBe(true);
         expect(allPressables.some(n => n.props.testID === 'details-rename-btn')).toBe(true);
         expect(allPressables.some(n => n.props.testID === 'details-delete-btn')).toBe(true);
+        expect(allPressables.some(n => n.props.testID === 'details-export-both-btn')).toBe(false);
         expect(allPressables.some(n => n.props.accessibilityLabel === 'Back')).toBe(true);
 
-        const renameBtn = allPressables.find(n => n.props.testID === 'details-rename-btn')!;
+        // Source tab (active by default) has Preview + Download Source ONLY — Edit belongs exclusively to Lyrq tab
+        const sourceTab = allPressables.find(n => n.props.testID === 'details-tab-source')!;
+        const lyrqTab = allPressables.find(n => n.props.testID === 'details-tab-lyrq')!;
+        const sourceTabText = sourceTab
+          .findAllByType('Text' as any)
+          .map(n => extractText(n.children))
+          .join('');
+        expect(sourceTabText).toContain('SOURCE (WORD)');
+        expect(allPressables.filter(n => n.props.testID === 'source-code-preview-btn')).toHaveLength(1);
+        expect(allPressables.filter(n => n.props.testID === 'source-file-download-btn')).toHaveLength(1);
+        expect(allPressables.some(n => n.props.testID === 'converted-lyrics-edit-btn')).toBe(false);
+
+        // Switch to Lyrq tab -> has Edit Sync + Preview + Download Lyrq JSON ONLY (and downloading Lyrq JSON does NOT duplicate Library entry)
+        act(() => lyrqTab.props.onPress());
+        allPressables = detailsTree!.root.findAllByType(Pressable);
+        expect(allPressables.filter(n => n.props.testID === 'converted-lyrics-edit-btn')).toHaveLength(1);
+        expect(allPressables.filter(n => n.props.testID === 'converted-lyrics-preview-eye')).toHaveLength(1);
+        expect(allPressables.filter(n => n.props.testID === 'converted-phoneme-download-btn')).toHaveLength(1);
+        expect(allPressables.some(n => n.props.testID === 'source-file-download-btn')).toBe(false);
+
+        const countBeforeDownload = (await lyricsLocalStorageService.listAll()).length;
+        const lyrqDlBtn = allPressables.find(n => n.props.testID === 'converted-phoneme-download-btn')!;
+        await act(async () => {
+          await lyrqDlBtn.props.onPress();
+        });
+        const countAfterDownload = (await lyricsLocalStorageService.listAll()).length;
+        expect(countAfterDownload).toBe(countBeforeDownload);
+
+        const renameBtn = detailsTree!.root
+          .findAllByType(Pressable)
+          .find(n => n.props.testID === 'details-rename-btn')!;
         act(() => renameBtn.props.onPress());
         const renameInput = detailsTree!.root.findByProps({testID: 'details-rename-input'});
         act(() => renameInput.props.onChangeText('Godzilla_Renamed'));
@@ -1418,6 +1448,153 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(lyricsDiscoveryEngine).toBeTruthy();
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('filters Offline Library by all four origin types (AUTO, MANUAL, CREATE, IMPORT) and language without export duplicates', async () => {
+    const {
+      LyricsLibraryScreen,
+    } = require('@/features/lyrics/screens/LyricsLibraryScreen');
+    const {
+      lyricsLocalStorageService,
+    } = require('@/features/lyrics/services/lyricsLocalStorageService');
+    const {
+      lyricsDownloadService,
+    } = require('@/features/lyrics/services/lyricsDownloadService');
+    const {
+      lyricsDocumentService,
+    } = require('@/features/lyrics/services/lyricsDocumentService');
+    const {lyricsExportService} = require('@/features/lyrics/services/lyricsExportService');
+
+    const extractText = (node: any): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map(extractText).join('');
+      if (node && node.children) return extractText(node.children);
+      return '';
+    };
+
+    const autoSaved = await lyricsDownloadService.downloadProviderDocument(
+      {
+        id: 'auto_filter_1',
+        title: 'Pavazha Malli',
+        artist: 'Sai Abhyankkar',
+        album: 'Pavazha Malli (From "Think Indie")',
+        durationMs: 210_000,
+        provider: 'lrclib',
+        originalFormat: 'LRC',
+        syncLevel: 'word',
+        timingSource: 'native',
+        language: 'ta',
+        confidence: 0.95,
+        plainLyrics: 'Pavazha malli',
+        lines: [{index: 0, text: 'Pavazha malli', startTimeMs: 1000, endTimeMs: 3000}],
+        retrievedAt: Date.now(),
+      },
+      {autoDownloaded: true},
+    );
+
+    const manualSaved = await lyricsDownloadService.downloadProviderDocument(
+      {
+        id: 'manual_filter_1',
+        title: 'Starboy',
+        artist: 'The Weeknd',
+        durationMs: 230_000,
+        provider: 'lrclib',
+        originalFormat: 'LRC',
+        syncLevel: 'line',
+        timingSource: 'native',
+        language: 'en',
+        confidence: 0.9,
+        plainLyrics: 'Look what you done',
+        lines: [{index: 0, text: 'Look what you done', startTimeMs: 1000, endTimeMs: 4000}],
+        retrievedAt: Date.now(),
+      },
+      {autoDownloaded: false},
+    );
+
+    const createdDoc = lyricsDocumentService.createManualDocument({
+      title: 'Original Verse',
+      artist: 'Author One',
+      language: 'en',
+      lyricsText: 'Handwritten line',
+    });
+    const createdSaved = await lyricsLocalStorageService.saveDocument(createdDoc, 'Created');
+
+    const importedDoc = {
+      ...createdDoc,
+      documentId: 'doc_imported_filter_1',
+      metadata: {
+        ...createdDoc.metadata,
+        title: 'Imported Track',
+        artist: 'Import Artist',
+        language: 'ta',
+        sourceType: 'imported' as const,
+        autoDownloaded: false,
+      },
+    };
+    const importedSaved = await lyricsLocalStorageService.saveDocument(importedDoc, 'Downloads');
+
+    // Exporting Lyrq JSON via lyricsExportService must NOT create an Exports duplicate entry in Library
+    await lyricsExportService.exportToUserFolder(createdDoc, 'ShouldNotDuplicate');
+
+    const mockNav = {
+      goBack: jest.fn(),
+      navigate: jest.fn(),
+      addListener: jest.fn(() => jest.fn()),
+    } as any;
+
+    let tree: renderer.ReactTestRenderer | null = null;
+    try {
+      await act(async () => {
+        tree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsLibraryScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsLibrary', name: 'LyricsLibrary'} as any,
+            }),
+          ),
+        );
+      });
+
+      const allText = extractText(tree!.toJSON());
+      expect(allText).toContain('Pavazha Malli');
+      expect(allText).toContain('Starboy');
+      expect(allText).toContain('Original Verse');
+      expect(allText).toContain('Imported Track');
+      expect(allText).toContain('AUTO');
+      expect(allText).toContain('MANUAL');
+      expect(allText).toContain('CREATE');
+      expect(allText).toContain('IMPORT');
+
+      // Filter by IMPORT
+      act(() => tree!.root.findByProps({testID: 'library-filter-type-import'}).props.onPress());
+      let visibleText = extractText(tree!.toJSON());
+      expect(visibleText).toContain('Imported Track');
+      expect(visibleText).not.toContain('Starboy');
+      expect(visibleText).not.toContain('Original Verse');
+
+      // Filter by CREATE
+      act(() => tree!.root.findByProps({testID: 'library-filter-type-create'}).props.onPress());
+      visibleText = extractText(tree!.toJSON());
+      expect(visibleText).toContain('Original Verse');
+      expect(visibleText).not.toContain('Imported Track');
+
+      // Filter by AUTO + Tamil language
+      act(() => tree!.root.findByProps({testID: 'library-filter-type-all'}).props.onPress());
+      act(() => tree!.root.findByProps({testID: 'library-filter-lang-ta'}).props.onPress());
+      visibleText = extractText(tree!.toJSON());
+      expect(visibleText).toContain('Pavazha Malli');
+      expect(visibleText).toContain('Imported Track');
+      expect(visibleText).not.toContain('Starboy');
+      expect(visibleText).not.toContain('Original Verse');
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      await lyricsLocalStorageService.deleteDocument(autoSaved.filePath);
+      await lyricsLocalStorageService.deleteDocument(manualSaved.filePath);
+      await lyricsLocalStorageService.deleteDocument(createdSaved.filePath);
+      await lyricsLocalStorageService.deleteDocument(importedSaved.filePath);
     }
   });
 });
