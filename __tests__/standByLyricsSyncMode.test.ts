@@ -1574,6 +1574,10 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       const pillText = extractText(detailPill[0]!.children);
       expect(pillText).toContain('Travesty');
       expect(pillText).toContain('Galaxy Buds3 Pro');
+      expect(pillText).not.toContain('LRCLIB');
+
+      const dayStamp = chatTree!.root.findByProps({testID: 'chat-day-timestamp'});
+      expect(extractText(dayStamp.children)).not.toContain('Spotify');
 
       const bubble1Text = extractText(bubble1[0]!.children);
       expect(bubble1Text).toContain('Daily');

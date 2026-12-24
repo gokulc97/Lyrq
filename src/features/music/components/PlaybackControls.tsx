@@ -1,7 +1,13 @@
 import React from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {MusicSession} from '@/app/store/useMusicStore';
-import {radii} from '@/core/theme/tokens';
+import {
+  NextTrackIcon,
+  PauseBarsIcon,
+  PlayTriangleIcon,
+  PreviousTrackIcon,
+} from '@/core/components/LyricsIcons';
+import {computeContrastRatio} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {MediaTransportAction} from '@/native/android/types';
 
@@ -18,6 +24,7 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
 }) => {
   const theme = useTheme();
   const isPlaying = Boolean(session?.isPlaying);
+  const ink = computeContrastRatio(theme.accent, '#101110') > 4 ? '#101110' : '#FFFFFF';
 
   return (
     <View style={styles.row}>
@@ -31,31 +38,42 @@ export const PlaybackControls: React.FC<PlaybackControlsProps> = ({
       )}
 
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Previous track"
         onPress={() => onAction('previous')}
         disabled={!session?.canSkipPrevious}
         style={[styles.secondaryBtn, {opacity: session?.canSkipPrevious ? 1 : 0.4}]}>
-        <Text style={[styles.iconText, {color: theme.textPrimary}]}>⏮</Text>
+        <PreviousTrackIcon size={21} color={theme.textPrimary} />
       </Pressable>
 
       <Pressable
+        testID="details-playback-playpause-btn"
+        accessibilityRole="button"
+        accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
         onPress={() => onAction(isPlaying ? 'pause' : 'play')}
         disabled={!session}
         style={[
           styles.primaryBtn,
           {
             backgroundColor: theme.accent,
-            borderRadius: radii.pill,
+            borderRadius: 0,
             opacity: session ? 1 : 0.4,
           },
         ]}>
-        <Text style={[styles.primaryIcon, {color: theme.onAccent}]}>{isPlaying ? '⏸' : '▶'}</Text>
+        {isPlaying ? (
+          <PauseBarsIcon size={24} color={ink} />
+        ) : (
+          <PlayTriangleIcon size={23} color={ink} />
+        )}
       </Pressable>
 
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Next track"
         onPress={() => onAction('next')}
         disabled={!session?.canSkipNext}
         style={[styles.secondaryBtn, {opacity: session?.canSkipNext ? 1 : 0.4}]}>
-        <Text style={[styles.iconText, {color: theme.textPrimary}]}>⏭</Text>
+        <NextTrackIcon size={21} color={theme.textPrimary} />
       </Pressable>
 
       {!compact && (
@@ -78,25 +96,17 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   primaryBtn: {
-    width: 54,
-    height: 54,
+    width: 50,
+    height: 50,
+    borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  primaryIcon: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '700',
   },
   secondaryBtn: {
     paddingHorizontal: 10,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconText: {
-    fontSize: 20,
-    fontWeight: '700',
   },
   btnLabel: {
     fontSize: 12,

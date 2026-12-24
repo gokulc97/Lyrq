@@ -1,7 +1,10 @@
 package com.lyrq.native
 
+import android.app.Activity
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +15,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -169,6 +173,60 @@ class MediaSessionTracker private constructor(private val context: Context) {
                 true
             }
             else -> false
+        }
+    }
+
+    fun openSourceSessionUi(
+        targetPackageName: String? = null,
+        callerActivity: Activity? = null
+    ): Boolean {
+        val pkg = targetPackageName?.takeIf { it.isNotBlank() } ?: activeController?.packageName
+        val matchingController = when {
+            pkg == null -> activeController
+            activeController?.packageName == pkg -> activeController
+            else -> try {
+                mediaSessionManager?.getActiveSessions(listenerComponent)
+                    ?.firstOrNull { it.packageName == pkg }
+            } catch (_: SecurityException) {
+                null
+            } ?: activeController
+        }
+
+        val sessionActivityIntent = matchingController
+            ?.takeIf { pkg == null || it.packageName == pkg }
+            ?.sessionActivity
+        if (sessionActivityIntent != null) {
+            try {
+                val senderContext: Context = callerActivity ?: context
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                        .toBundle()
+                    sessionActivityIntent.send(senderContext, 0, null, null, null, null, opts)
+                } else {
+                    sessionActivityIntent.send()
+                }
+                return true
+            } catch (_: Exception) {
+                // Fall back to package launcher if sessionActivity could not be dispatched.
+            }
+        }
+
+        val launchPackage = pkg ?: return false
+        return try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(launchPackage)?.apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            } ?: return false
+            (callerActivity ?: context).startActivity(launchIntent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

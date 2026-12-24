@@ -66,13 +66,12 @@ import {
   switchLyricsDisplayMode,
 } from '@/features/lyrics/synchronization/lyricsModeController';
 import {ArtworkCard} from '@/features/music/components/ArtworkCard';
-import {AudioOutputBadge} from '@/features/music/components/AudioOutputBadge';
 import {AudioQualityPanel} from '@/features/music/components/AudioQualityPanel';
 import {MusicInfoPanel} from '@/features/music/components/MusicInfoPanel';
 import {PlaybackControls} from '@/features/music/components/PlaybackControls';
 import {MusicVisualEffectsLayer} from '@/features/visuals/components/MusicVisualEffectsLayer';
 import {normalizeVisualEffectType} from '@/features/visuals/utils/lyricsEnergy';
-import {getPlayerCutout, PlayerCutout} from '@/native/android/LyrqNative';
+import {getPlayerCutout, LyrqNative, PlayerCutout} from '@/native/android/LyrqNative';
 import {playerEdges} from '../components/playerEdges';
 import {startPreview, stopPreview} from '../services/previewTrack';
 
@@ -622,6 +621,79 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     );
   };
 
+  const renderSourceOutputBoxes = (compactSpacing = false) => {
+    if (!session || preview) return null;
+    return (
+      <View
+        testID="home-player-meta-boxes"
+        style={[styles.metaBoxRow, {gap: compactSpacing ? 5 : 6}]}>
+        <Pressable
+          testID="home-player-source-box"
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${session.displayAppName} now playing`}
+          onPress={() => {
+            LyrqNative.openMusicSourceApp(session.packageName);
+          }}
+          style={({pressed}) => [
+            styles.metaBox,
+            {
+              borderColor: rule,
+              backgroundColor: hexWithAlpha(fg, 0.06),
+              opacity: pressed ? 0.65 : 1,
+            },
+          ]}>
+          {session.appIconUri && !appIconFailed ? (
+            <Image
+              testID="home-player-source-app-icon-img"
+              source={{uri: session.appIconUri}}
+              style={styles.metaBoxAppImage}
+              resizeMode="contain"
+              onError={() => setAppIconFailed(true)}
+            />
+          ) : (
+            <SourceAppBadgeIcon
+              packageName={session.packageName}
+              appName={session.displayAppName}
+              size={13}
+              color={session.brandColor || accent}
+            />
+          )}
+          <Text
+            testID="home-player-source-name"
+            numberOfLines={1}
+            style={[styles.metaBoxLabel, {color: fg}]}>
+            {session.displayAppName}
+          </Text>
+        </Pressable>
+
+        {showOutput ? (
+          <View
+            testID="home-player-output-box"
+            style={[
+              styles.metaBox,
+              {
+                borderColor: rule,
+                backgroundColor: hexWithAlpha(fg, 0.06),
+              },
+            ]}>
+            <AudioOutputCategoryIcon
+              category={audioOutput.category}
+              connectionType={audioOutput.connectionType}
+              size={13}
+              color={audioOutput.isExternal ? accent : muted}
+            />
+            <Text
+              testID="home-player-output-name"
+              numberOfLines={1}
+              style={[styles.metaBoxLabel, {color: fg}]}>
+              {outputDeviceLabel}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
   const idle = !session && !document && !isLoading;
 
   const availableDetailH = Math.max(200, height - insets.top - insets.bottom - 72);
@@ -632,9 +704,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const detailMetaContent = (
     <View style={styles.expandedDetailBody}>
-      <Text style={[styles.detailAppName, {color: session?.brandColor ?? accent}]}>
-        {session ? session.displayAppName.toUpperCase() : 'NO ACTIVE SESSION'}
-      </Text>
       <Text style={[styles.detailTitle, type]} numberOfLines={2}>
         {session?.title || document?.title || 'Play music in Spotify or Apple Music'}
       </Text>
@@ -644,7 +713,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
           : document?.artist || 'Waiting for MediaSession…'}
       </Text>
 
-      <AudioOutputBadge />
+      {renderSourceOutputBoxes(false)}
       <Timeline color={accent} ink={fg} />
 
       <PlaybackControls session={session} onAction={a => sendAction(a)} />
@@ -747,22 +816,22 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               },
             ]}>
             <View style={[styles.expandedTopBar, {marginLeft: edges.controlsMargin}]}>
-              <Pressable
-                testID="home-player-collapse-btn"
-                accessibilityRole="button"
-                accessibilityLabel="Back to split player and lyrics"
-                hitSlop={10}
-                onPress={collapseToSplit}
-                style={[
-                  styles.collapseIconBox,
-                  {backgroundColor: controlBackground, borderColor: rule},
-                ]}>
-                {isLandscape ? (
-                  <ArrowRightIcon size={19} color={fg} />
-                ) : (
-                  <ArrowDownIcon size={19} color={fg} />
-                )}
-              </Pressable>
+              {!isLandscape ? (
+                <Pressable
+                  testID="home-player-collapse-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to split player and lyrics"
+                  hitSlop={10}
+                  onPress={collapseToSplit}
+                  style={[
+                    styles.collapseIconBox,
+                    {backgroundColor: controlBackground, borderColor: rule},
+                  ]}>
+                  <ArrowUpIcon size={19} color={fg} />
+                </Pressable>
+              ) : (
+                <View style={styles.space} />
+              )}
 
               <View style={styles.row}>
                 {button('Find lyrics', openSearch, <SearchIcon color={fg} size={19} />)}
@@ -771,6 +840,20 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   () => navigation.navigate('SettingsHub'),
                   <SettingsIcon color={fg} size={19} />,
                 )}
+                {isLandscape ? (
+                  <Pressable
+                    testID="home-player-collapse-btn"
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to split player and lyrics"
+                    hitSlop={10}
+                    onPress={collapseToSplit}
+                    style={[
+                      styles.collapseIconBox,
+                      {backgroundColor: controlBackground, borderColor: rule, marginLeft: 6},
+                    ]}>
+                    <ArrowLeftIcon size={19} color={fg} />
+                  </Pressable>
+                ) : null}
               </View>
             </View>
 
@@ -872,79 +955,83 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 </Svg>
               </View>
 
-              <View
-                style={[
-                  styles.expandedLyricsHeader,
-                  {justifyContent: 'space-between'},
-                ]}>
-                <Pressable
-                  testID="home-lyrics-collapse-btn"
-                  accessibilityRole="button"
-                  accessibilityLabel="Back to split view"
-                  hitSlop={10}
-                  onPress={collapseToSplit}
-                  style={[
-                    styles.expandedIconBtn,
-                    {
-                      width: isLandscape ? 32 : 34,
-                      height: isLandscape ? 32 : 34,
-                      borderColor: rule,
-                      backgroundColor: controlBackground,
-                    },
-                  ]}>
-                  {isLandscape ? (
-                    <ArrowLeftIcon size={18} color={fg} />
-                  ) : (
-                    <ArrowDownIcon size={18} color={fg} />
-                  )}
-                </Pressable>
-
-                {isLandscape ? (
-                  <View style={styles.expandedLandscapeTransport}>
-                    {renderTransportCenter('home-expanded', {
-                      actionWidth: 30,
-                      playSize: 36,
-                      gapPx: 12,
-                      iconSize: 17,
-                      playIconSize: 18,
-                      onActionPress: revealControls,
-                    })}
-                  </View>
-                ) : null}
-
-                <View style={[styles.expandedActions, {gap: 5}]}>
-                  {renderLeftBoxes(isLandscape ? 32 : 34, 5)}
-                  <Pressable
-                    testID="home-expanded-lyrics-search-btn"
-                    accessibilityRole="button"
-                    accessibilityLabel="Search lyrics"
-                    hitSlop={6}
-                    onPress={() => {
-                      revealControls();
-                      navigation.navigate('LyricsSearch');
-                    }}
-                    style={({pressed}) => [
-                      squareIconBoxStyle(false, isLandscape ? 32 : 34),
-                      {opacity: pressed ? 0.65 : 1},
+              {(() => {
+                const expandedBoxSize = isLandscape || width < 390 ? 32 : 34;
+                const expandedBoxGap = 5;
+                return (
+                  <View
+                    style={[
+                      styles.expandedLyricsHeader,
+                      {justifyContent: 'space-between'},
                     ]}>
-                    <SearchIcon size={isLandscape ? 17 : 18} color={accent} />
-                  </Pressable>
-                  {renderRightBoxes(isLandscape ? 32 : 34, 5)}
-                </View>
-              </View>
+                    <Pressable
+                      testID="home-lyrics-collapse-btn"
+                      accessibilityRole="button"
+                      accessibilityLabel="Back to split view"
+                      hitSlop={10}
+                      onPress={collapseToSplit}
+                      style={[
+                        styles.expandedIconBtn,
+                        {
+                          width: expandedBoxSize,
+                          height: expandedBoxSize,
+                          borderColor: rule,
+                          backgroundColor: controlBackground,
+                        },
+                      ]}>
+                      {isLandscape ? (
+                        <ArrowRightIcon size={18} color={fg} />
+                      ) : (
+                        <ArrowDownIcon size={18} color={fg} />
+                      )}
+                    </Pressable>
 
-              {!isLandscape ? (
-                <View style={styles.expandedPortraitTransportRow}>
-                  {renderTransportCenter('home-expanded', {
-                    actionWidth: 36,
-                    playSize: 42,
-                    gapPx: 18,
-                    iconSize: 19,
-                    playIconSize: 20,
-                    onActionPress: revealControls,
-                  })}
-                </View>
-              ) : null}
+                    <View style={[styles.expandedActions, {gap: expandedBoxGap}]}>
+                      <Pressable
+                        testID="home-expanded-playpause-btn"
+                        accessibilityRole="button"
+                        accessibilityLabel={session?.isPlaying ? 'Pause' : 'Play'}
+                        disabled={!session}
+                        onPress={() => {
+                          revealControls();
+                          sendAction(session?.isPlaying ? 'pause' : 'play');
+                        }}
+                        style={({pressed}) => [
+                          styles.play,
+                          {
+                            width: expandedBoxSize,
+                            height: expandedBoxSize,
+                            backgroundColor: accent,
+                            opacity: !session ? 0.4 : pressed ? 0.8 : 1,
+                          },
+                        ]}>
+                        {session?.isPlaying ? (
+                          <PauseBarsIcon size={Math.round(expandedBoxSize * 0.54)} color={ink} />
+                        ) : (
+                          <PlayTriangleIcon size={Math.round(expandedBoxSize * 0.5)} color={ink} />
+                        )}
+                      </Pressable>
+                      {renderLeftBoxes(expandedBoxSize, expandedBoxGap)}
+                      <Pressable
+                        testID="home-expanded-lyrics-search-btn"
+                        accessibilityRole="button"
+                        accessibilityLabel="Search lyrics"
+                        hitSlop={6}
+                        onPress={() => {
+                          revealControls();
+                          navigation.navigate('LyricsSearch');
+                        }}
+                        style={({pressed}) => [
+                          squareIconBoxStyle(false, expandedBoxSize),
+                          {opacity: pressed ? 0.65 : 1},
+                        ]}>
+                        <SearchIcon size={Math.round(expandedBoxSize * 0.52)} color={accent} />
+                      </Pressable>
+                      {renderRightBoxes(expandedBoxSize, expandedBoxGap)}
+                    </View>
+                  </View>
+                );
+              })()}
             </FadeControlsOverlay>
           </View>
         ) : (
@@ -1033,69 +1120,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                         session.displayAppName
                       : document?.artist || 'Play a song in your music app'}
                   </Text>
-                  {session && !preview && (
-                    <View
-                      testID="home-player-meta-boxes"
-                      style={[styles.metaBoxRow, {gap: compactTransport ? 5 : 6}]}>
-                      <View
-                        testID="home-player-source-box"
-                        style={[
-                          styles.metaBox,
-                          {
-                            borderColor: rule,
-                            backgroundColor: hexWithAlpha(fg, 0.06),
-                          },
-                        ]}>
-                        {session.appIconUri && !appIconFailed ? (
-                          <Image
-                            testID="home-player-source-app-icon-img"
-                            source={{uri: session.appIconUri}}
-                            style={styles.metaBoxAppImage}
-                            resizeMode="contain"
-                            onError={() => setAppIconFailed(true)}
-                          />
-                        ) : (
-                          <SourceAppBadgeIcon
-                            packageName={session.packageName}
-                            appName={session.displayAppName}
-                            size={13}
-                            color={session.brandColor || accent}
-                          />
-                        )}
-                        <Text
-                          testID="home-player-source-name"
-                          numberOfLines={1}
-                          style={[styles.metaBoxLabel, {color: fg}]}>
-                          {session.displayAppName}
-                        </Text>
-                      </View>
-
-                      {showOutput && (
-                        <View
-                          testID="home-player-output-box"
-                          style={[
-                            styles.metaBox,
-                            {
-                              borderColor: rule,
-                              backgroundColor: hexWithAlpha(fg, 0.06),
-                            },
-                          ]}>
-                          <AudioOutputCategoryIcon
-                            category={audioOutput.category}
-                            connectionType={audioOutput.connectionType}
-                            size={13}
-                            color={audioOutput.isExternal ? accent : muted}
-                          />
-                          <Text
-                            testID="home-player-output-name"
-                            numberOfLines={1}
-                            style={[styles.metaBoxLabel, {color: fg}]}>
-                            {outputDeviceLabel}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  )}
+                  {renderSourceOutputBoxes(compactTransport)}
                 </View>
               </View>
               {session && <Timeline color={accent} ink={fg} shiftLeft={landscapeLeftAlignShift} />}
@@ -1510,11 +1535,6 @@ const styles = StyleSheet.create({
   expandedDetailBody: {
     gap: 10,
   },
-  detailAppName: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1.4,
-  },
   detailTitle: {
     fontSize: 25,
     fontWeight: '900',
@@ -1551,16 +1571,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  expandedLandscapeTransport: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  expandedPortraitTransportRow: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
   },
   expandedIconBtn: {
     width: 34,

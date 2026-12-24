@@ -472,7 +472,17 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
           typeof node.props.style === 'function' ? node.props.style({pressed: false}) : node.props.style,
         );
 
-      // Music source + Audio device boxes live inside Player Card without sample-rate kHz details
+      // Music source + Audio device boxes live inside Player Card without sample-rate kHz details,
+      // and tapping Source App box redirects to the active music player's Now Playing UI
+      const {LyrqNative} = require('@/native/android/LyrqNative');
+      const {
+        ArrowDownIcon,
+        ArrowLeftIcon,
+        ArrowRightIcon,
+        ArrowUpIcon,
+        PauseBarsIcon,
+      } = require('@/core/components/LyricsIcons');
+      const openSourceSpy = jest.spyOn(LyrqNative, 'openMusicSourceApp').mockResolvedValue(true);
       act(() => {
         useSystemStore.getState().setAudioOutput({
           category: 'bluetooth_headphones',
@@ -489,6 +499,11 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(flatStyle(outputBox).borderRadius).toBe(0);
       expect(sourceBox.findByProps({testID: 'home-player-source-name'}).props.children).toBe('Spotify');
       expect(outputBox.findByProps({testID: 'home-player-output-name'}).props.children).toBe('MUSTANG');
+      act(() => {
+        sourceBox.props.onPress();
+      });
+      expect(openSourceSpy).toHaveBeenCalledWith('com.spotify.music');
+      openSourceSpy.mockClear();
       const playerTexts = playerCard
         .findAllByType('Text' as any)
         .map(n => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')));
@@ -579,7 +594,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
 
-      // Clicking Song Name expands Player Details in-place without top Lyrics button, keeping 4-box controls & Up collapse arrow
+      // Clicking Song Name expands Player Details with Up back arrow in portrait, vector Pause icon, and clickable source + output boxes
       act(() => {
         homeTree!.root.findByProps({testID: 'home-player-song-title-btn'}).props.onPress();
       });
@@ -589,17 +604,25 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(expandedDetails.findAllByProps({testID: 'home-player-to-lyrics-btn'})).toHaveLength(0);
       expect(expandedDetails.findByProps({testID: 'home-sync-details-box'})).toBeTruthy();
       expect(expandedDetails.findByProps({testID: 'home-style-bg-box'})).toBeTruthy();
+      expect(
+        expandedDetails.findByProps({testID: 'home-player-collapse-btn'}).findAllByType(ArrowUpIcon).length,
+      ).toBe(1);
+      expect(
+        expandedDetails.findByProps({testID: 'details-playback-playpause-btn'}).findAllByType(PauseBarsIcon).length,
+      ).toBe(1);
+      expect(expandedDetails.findByProps({testID: 'home-player-source-box'})).toBeTruthy();
+      expect(expandedDetails.findByProps({testID: 'home-player-output-box'})).toBeTruthy();
+      act(() => {
+        expandedDetails.findByProps({testID: 'home-player-source-box'}).props.onPress();
+      });
+      expect(openSourceSpy).toHaveBeenCalledWith('com.spotify.music');
       act(() => {
         expandedDetails.findByProps({testID: 'home-player-collapse-btn'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-expanded-player-details'})).toHaveLength(0);
 
       // Clicking Expand icon opens Full Lyrics with top bar hidden until screen tap,
-      // exposing Sync/Style/BG/Search/Info/Pause-Play-Next-Prev and Down back arrow (no hamburger menu or title)
-      const {
-        ArrowDownIcon,
-        ArrowLeftIcon,
-      } = require('@/core/components/LyricsIcons');
+      // exposing Play/Pause next to Sync level, Style/BG/Search/Info and Down back arrow (no prev/next, hamburger menu, or title)
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress();
       });
@@ -611,14 +634,14 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(initialExpandedOverlay.props.pointerEvents).toBe('none');
       expect(initialExpandedOverlay.findAllByProps({testID: 'home-expanded-lyrics-title'})).toHaveLength(0);
       expect(initialExpandedOverlay.findAllByProps({testID: 'home-expanded-lyrics-menu-btn'})).toHaveLength(0);
+      expect(initialExpandedOverlay.findAllByProps({testID: 'home-expanded-prev-btn'})).toHaveLength(0);
+      expect(initialExpandedOverlay.findAllByProps({testID: 'home-expanded-next-btn'})).toHaveLength(0);
+      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-playpause-btn'})).toBeTruthy();
       expect(initialExpandedOverlay.findByProps({testID: 'home-sync-level-pill'})).toBeTruthy();
       expect(initialExpandedOverlay.findByProps({testID: 'home-lyrics-style-btn'})).toBeTruthy();
       expect(initialExpandedOverlay.findByProps({testID: 'home-lyrics-studio-btn'})).toBeTruthy();
       expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-lyrics-search-btn'})).toBeTruthy();
       expect(initialExpandedOverlay.findByProps({testID: 'home-lyrics-details-icon'})).toBeTruthy();
-      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-prev-btn'})).toBeTruthy();
-      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-playpause-btn'})).toBeTruthy();
-      expect(initialExpandedOverlay.findByProps({testID: 'home-expanded-next-btn'})).toBeTruthy();
       expect(
         initialExpandedOverlay
           .findByProps({testID: 'home-lyrics-collapse-btn'})
@@ -645,18 +668,23 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'}).props.pointerEvents,
       ).toBe('auto');
 
-      // Rotating to Landscape in expanded Lyrics maintains Full Lyrics with Left back arrow
+      // Rotating to Landscape in expanded Lyrics maintains Full Lyrics with Right back arrow and no Prev/Next buttons
       act(() => {
         rootScreen.props.onLayout({nativeEvent: {layout: {width: 896, height: 411}}});
       });
       expect(StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-screen-root'}).props.style).flexDirection).toBe('row');
       expect(homeTree!.root.findAllByProps({testID: 'home-player-card'})).toHaveLength(0);
+      const landscapeExpandedOverlay = homeTree!.root.findByProps({
+        testID: 'home-expanded-lyrics-overlay',
+      });
       expect(
-        homeTree!.root
-          .findByProps({testID: 'home-expanded-lyrics-overlay'})
+        landscapeExpandedOverlay
           .findByProps({testID: 'home-lyrics-collapse-btn'})
-          .findAllByType(ArrowLeftIcon).length,
+          .findAllByType(ArrowRightIcon).length,
       ).toBe(1);
+      expect(landscapeExpandedOverlay.findAllByProps({testID: 'home-expanded-prev-btn'})).toHaveLength(0);
+      expect(landscapeExpandedOverlay.findAllByProps({testID: 'home-expanded-next-btn'})).toHaveLength(0);
+      expect(landscapeExpandedOverlay.findByProps({testID: 'home-expanded-playpause-btn'})).toBeTruthy();
 
       // Collapsing in Landscape returns to Default Landscape split view with Left expand arrow on the left side
       act(() => {
@@ -731,11 +759,15 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       });
       expect(useMusicStore.getState().session?.artworkPrimaryColor).toBe('#C83246');
 
-      // Opening Song Details in Landscape and rotating to Portrait maintains Details, then collapsing returns to Portrait Default
+      // Opening Song Details in Landscape puts Left back arrow next to Settings, rotates cleanly to Portrait, and collapses to Portrait Default
       act(() => {
         homeTree!.root.findByProps({testID: 'home-player-song-title-btn'}).props.onPress();
       });
-      expect(homeTree!.root.findByProps({testID: 'home-expanded-player-details'})).toBeTruthy();
+      const landscapeDetails = homeTree!.root.findByProps({testID: 'home-expanded-player-details'});
+      expect(landscapeDetails).toBeTruthy();
+      expect(
+        landscapeDetails.findByProps({testID: 'home-player-collapse-btn'}).findAllByType(ArrowLeftIcon).length,
+      ).toBe(1);
       act(() => {
         rootScreen.props.onLayout({nativeEvent: {layout: {width: 411, height: 896}}});
       });

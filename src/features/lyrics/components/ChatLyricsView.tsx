@@ -1662,9 +1662,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       ? `${audioDeviceName} · ${audioCodec}`
       : audioDeviceName || '';
     const syncLevelLabel = displayMode.toUpperCase();
-    const providerLabel = activeDoc?.provider
-      ? activeDoc.provider.toUpperCase()
-      : 'LYRQ';
 
     const docLanguage = activeDoc?.language;
 
@@ -1807,11 +1804,12 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const topConversationHeader = (
       <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
         <Text
+          testID="chat-day-timestamp"
           style={[
             styles.dayStampText,
             {color: isLightTheme ? '#6B7280' : '#8E8E93'},
           ]}>
-          {dayTimeHeader} · {sourceAppLabel}
+          {dayTimeHeader}
         </Text>
         {!compact ? (
           <View
@@ -1852,7 +1850,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
                   {color: isLightTheme ? '#4B5563' : '#9CA3AF'},
                 ]}
                 numberOfLines={1}>
-                {syncLevelLabel} SYNC · {providerLabel}
+                {syncLevelLabel} SYNC
                 {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
               </Text>
             </View>

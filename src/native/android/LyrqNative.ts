@@ -69,6 +69,11 @@ export const LyrqNative: LyrqNativeInterface & {
       ? nativeModule.dispatchMediaAction(action, seekPositionMs)
       : mockBridge.dispatchMediaAction(action, seekPositionMs),
 
+  openMusicSourceApp: (packageName = null) =>
+    isNativeAvailable && nativeModule && typeof nativeModule.openMusicSourceApp === 'function'
+      ? nativeModule.openMusicSourceApp(packageName)
+      : mockBridge.openMusicSourceApp(packageName),
+
   openNotificationListenerSettings: () =>
     isNativeAvailable && nativeModule
       ? nativeModule.openNotificationListenerSettings()

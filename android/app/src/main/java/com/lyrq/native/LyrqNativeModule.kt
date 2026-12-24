@@ -207,6 +207,12 @@ class LyrqNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun openMusicSourceApp(packageName: String?, promise: Promise) {
+        val ok = mediaTracker.openSourceSessionUi(packageName, reactContext.currentActivity)
+        promise.resolve(ok)
+    }
+
+    @ReactMethod
     fun openNotificationListenerSettings(promise: Promise) {
         val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK

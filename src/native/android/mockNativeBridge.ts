@@ -85,6 +85,10 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
     return true;
   }
 
+  async openMusicSourceApp(packageName?: string | null): Promise<boolean> {
+    return Boolean(packageName || this.currentSession?.packageName);
+  }
+
   async openNotificationListenerSettings(): Promise<boolean> {
     return true;
   }

@@ -124,6 +124,7 @@ export interface LyrqNativeInterface {
   getPermissionStatus(): Promise<NativePermissionStatus>;
   getServiceDiagnostics(): Promise<NativeServiceDiagnostics>;
   dispatchMediaAction(action: MediaTransportAction, seekPositionMs?: number): Promise<boolean>;
+  openMusicSourceApp(packageName?: string | null): Promise<boolean>;
   openNotificationListenerSettings(): Promise<boolean>;
   openBatteryOptimizationSettings(): Promise<boolean>;
   openOverlaySettings(): Promise<boolean>;
