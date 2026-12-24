@@ -1,3 +1,5 @@
+import {isInterlude, inVocalGap, showInterlude} from '../synchronization/interlude';
+import {WavingDots} from './WavingDots';
 import React, {useEffect, useMemo, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import Animated, {
@@ -17,7 +19,7 @@ import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {lyricsPlaybackSynchronizer} from '../synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '../synchronization/syncEngine';
-import {KaraokeLineText} from './KaraokeLineText';
+import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 
 interface ActiveWordSpotlightViewProps {
   document: LyricsDocument | null;
@@ -34,9 +36,10 @@ interface WordSlotEntry {
   word: LyricWord;
   stage: 'active' | 'exiting';
   expiresAt: number;
+  exitMs: number;
 }
 
-const EXIT_ANIMATION_MS = 190;
+const EXIT_ANIMATION_MS = 160;
 
 interface FocusWordSlotProps {
   entry: WordSlotEntry;
@@ -69,39 +72,34 @@ const FocusWordSlot: React.FC<FocusWordSlotProps> = ({
   playbackSpeed,
   fallbackPositionMs,
 }) => {
-  const scale = useSharedValue(0.76);
-  const opacity = useSharedValue(0);
-  const translateY = useSharedValue(10);
-
-  const wordDur = Math.max(80, entry.word.endTimeMs - entry.word.startTimeMs);
-  const enterDuration = Math.min(220, Math.max(90, Math.round(wordDur * 0.42)));
+  // Keep the glyph layout fixed. The two centered layers can overlap briefly
+  // without the new word inheriting a half-completed transform from the old one.
+  const enter = useSharedValue(0);
+  const release = useSharedValue(0);
+  const wordMs = (entry.word.endTimeMs - entry.word.startTimeMs) / Math.max(0.1, playbackSpeed);
+  const enterMs = Math.min(300, Math.max(85, Math.round(wordMs * 0.68)));
 
   useEffect(() => {
-    const smoothEase = Easing.inOut(Easing.quad);
     if (entry.stage === 'active') {
-      scale.value = withTiming(1.12, {duration: enterDuration, easing: smoothEase});
-      opacity.value = withTiming(1, {
-        duration: Math.min(150, enterDuration),
-        easing: smoothEase,
-      });
-      translateY.value = withTiming(0, {duration: enterDuration, easing: smoothEase});
+      release.value = 0;
+      enter.value = withTiming(1, {duration: enterMs, easing: Easing.linear});
     } else {
-      scale.value = withTiming(0.72, {duration: EXIT_ANIMATION_MS, easing: smoothEase});
-      opacity.value = withTiming(0, {
-        duration: EXIT_ANIMATION_MS - 20,
-        easing: smoothEase,
-      });
-      translateY.value = withTiming(-8, {
-        duration: EXIT_ANIMATION_MS,
-        easing: smoothEase,
-      });
+      release.value = withTiming(1, {duration: entry.exitMs, easing: Easing.linear});
     }
-  }, [entry.stage, enterDuration, scale, opacity, translateY]);
+  }, [entry.stage, entry.exitMs, enterMs, enter, release]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{translateY: translateY.value}, {scale: scale.value}],
-  }));
+  const animatedStyle = useAnimatedStyle(() => {
+    const t = enter.value - 1;
+    // A single gentle overshoot settles with zero velocity at full size.
+    const pop = 1 + 0.43 * t * t * (2.9 * t + 1.9);
+    const fade = Math.min(1, enter.value * 2.35);
+    const out = release.value;
+    const shrink = out * out * (3 - 2 * out);
+    return {
+      opacity: fade * fade * (3 - 2 * fade) * (1 - out) * (1 - out),
+      transform: [{scale: pop * (1 - 0.46 * shrink)}],
+    };
+  });
 
   const singleWordLine = useMemo<LyricLine>(
     () => ({
@@ -126,6 +124,8 @@ const FocusWordSlot: React.FC<FocusWordSlotProps> = ({
       <KaraokeLineText
         line={singleWordLine}
         granularity="syllable"
+        fixedLayout={isNativeKaraokeViewAvailable()}
+        syntheticBold={/[\u0B80-\u0BFF]/u.test(entry.word.text)}
         isActive={true}
         isPast={false}
         fontSize={fontSize}
@@ -190,7 +190,7 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
   const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const customFonts = useSettingsStore(s => s.customFonts);
   const visualEffectType = useSettingsStore(s => s.visualEffects.effectType);
-  const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
+  const storeLastPositionMs = useLyricsStore(s => session ? 0 : s.lastPositionMs);
 
   const [boundaryTick, setBoundaryTick] = useState(0);
   const [slots, setSlots] = useState<WordSlotEntry[]>([]);
@@ -239,16 +239,25 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
 
   const activeLine =
     syllableDoc && focusSync.lineIndex >= 0 ? syllableDoc.lines[focusSync.lineIndex] : undefined;
-  const activeWord =
-    activeLine &&
-    focusSync.wordIndex >= 0 &&
-    focusSync.wordIndex < (activeLine.words?.length ?? 0)
-      ? activeLine.words?.[focusSync.wordIndex]
-      : undefined;
+  // The sync engine uses words.length after line end. Hold the last word
+  // through a short breath, then yield to the wave for an actual interlude.
+  const words = activeLine?.words;
+  const index = Math.min(focusSync.wordIndex, (words?.length ?? 0) - 1);
+  const current = words?.[index];
+  const nextStart = words?.[index + 1]?.startTimeMs ??
+    syllableDoc?.lines[focusSync.lineIndex + 1]?.startTimeMs;
+  const gap = showInterlude(syllableDoc, focusSync.lineIndex, effectivePosMs) ||
+    (current && (isInterlude(current) || inVocalGap(current.endTimeMs, nextStart, effectivePosMs)));
+  const activeWord = gap ? undefined : current;
+  const speed = session?.playbackSpeed || 1;
+  const exitMs = activeWord
+    ? Math.max(58, Math.min(EXIT_ANIMATION_MS,
+        Math.round((activeWord.endTimeMs - activeWord.startTimeMs) * 0.39 / speed)))
+    : EXIT_ANIMATION_MS;
 
   const activeKey =
     activeLine && activeWord
-      ? `${focusSync.lineIndex}:${focusSync.wordIndex}:${activeWord.id ?? activeWord.text}`
+      ? `${focusSync.lineIndex}:${index}:${activeWord.id ?? activeWord.text}`
       : null;
 
   // Reset slot stack whenever the track changes
@@ -266,13 +275,13 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
       }
 
       const exitingPrev = prev
-        .filter(s => s.expiresAt > now)
+        .filter(s => s.expiresAt > now && s.key !== activeKey)
         .map(s =>
           s.stage === 'active'
-            ? {...s, stage: 'exiting' as const, expiresAt: now + EXIT_ANIMATION_MS}
+            ? {...s, stage: 'exiting' as const, exitMs, expiresAt: now + exitMs}
             : s,
         )
-        .slice(-2);
+        .slice(-1);
 
       if (!activeKey || !activeLine || !activeWord) {
         return exitingPrev;
@@ -286,10 +295,11 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
           word: activeWord,
           stage: 'active',
           expiresAt: Number.POSITIVE_INFINITY,
+          exitMs,
         },
       ];
     });
-  }, [activeKey, activeLine, activeWord]);
+  }, [activeKey, activeLine, activeWord, exitMs, document]);
 
   // Prune completed exiting words after their scale-down transition completes
   const earliestExitingExpiry = slots
@@ -313,13 +323,19 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
     if (!session?.isPlaying || !syllableDoc || syllableDoc.syncLevel === 'plain') {
       return;
     }
-    const nextMs = findNextBoundaryMs(syllableDoc, effectivePosMs, focusSync);
+    let nextMs = findNextBoundaryMs(syllableDoc, effectivePosMs, focusSync);
+    if (current && !gap) {
+      const waveAt = current.endTimeMs + (nextStart === undefined ? 180 : 120);
+      if (waveAt > effectivePosMs && inVocalGap(current.endTimeMs, nextStart, waveAt)) {
+        nextMs = Math.min(nextMs ?? Infinity, waveAt);
+      }
+    }
     if (nextMs === null) return;
     const speed = session.playbackSpeed > 0 ? session.playbackSpeed : 1;
     const waitMs = Math.max(16, Math.min(1200, Math.round((nextMs - effectivePosMs) / speed) + 4));
     const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
     return () => clearTimeout(timer);
-  }, [session?.isPlaying, session?.playbackSpeed, syllableDoc, effectivePosMs, focusSync]);
+  }, [session?.isPlaying, session?.playbackSpeed, syllableDoc, effectivePosMs, focusSync, current, gap, nextStart]);
 
   if (isLoading) {
     return (
@@ -376,10 +392,10 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
   return (
     <View testID="active-word-spotlight-container" style={styles.spotlightStage}>
       {slots.length === 0 ? (
-        <Text style={[styles.instrumentalGlyph, {color: theme.textMuted}]}>♪</Text>
+        <WavingDots playing={isPlaying} color={resolvedColors.activeColor} />
       ) : (
         slots.map(entry => {
-    const slotFontFamily = resolveLyricsFontFamily(
+          const slotFontFamily = resolveLyricsFontFamily(
             styleSettings.fontFamily,
             entry.word.text,
             syllableDoc.language,
@@ -438,10 +454,5 @@ const styles = StyleSheet.create({
     right: 24,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  instrumentalGlyph: {
-    fontSize: 34,
-    fontWeight: '700',
-    opacity: 0.45,
   },
 });

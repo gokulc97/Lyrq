@@ -43,13 +43,17 @@ Switchable inside the app (and mirrored across lock screen / surface styles):
 3. **Orbit (`orbit`)** — Native 3D perspective camera (`OrbitView.java`, `OrbitCamera.java`, `OrbitStars.java`, `OrbitTimeline.java`) flying past fixed lyric planes and `136` perspective stars with velocity-based shutter trail blur.
 4. **Minimal Lyrics (`minimal_centered`)** — Centered distraction-free typography without glow.
 5. **Immersive Visual (`fullscreen_immersive`)** — Full-bleed shader backgrounds paired with high-contrast luminous highlights.
-6. **Word Focus (`active_word`)** — Displays only the currently active word with syllable-level fill and smooth enter/exit scaling.
+6. **Word Focus (`active_word`)** — Each word expands from the center, settles, then shrinks and fades while the next one arrives. The animation adapts to the word duration and playback speed.
 7. **Chat (`chat_messages`)** — Inverted virtualized messaging feed featuring iMessage-style incoming/outgoing bubbles with curved SVG tails, animated vocal-gap typing indicators (`• • •`), vector Apple Maps lyric cards, radial-gradient music share cards with jump-to-line playback buttons, and live word pop-in animations.
 
 8. **Fisheye (`fisheye`)** — A tilted strip marks the sung word or line. It magnifies as it rolls through the center and shrinks as it leaves. Syllable mode pulses the whole word at each syllable onset.
-9. **Fisheye Visual (`fisheye_visual`)** — The same motion with an icon beside matching words. In Line mode one icon represents the line. Matching runs offline using the vocabulary in `LyricSymbol.java`. Unmatched words stay text-only.
+9. **Fisheye Visual (`fisheye_visual`)** — The same motion with an icon beside matching words. In Line mode one icon represents the line. All 141 icons have English and Tamil keywords in `LyricSymbol.java`. Matching works offline. Unmatched words stay text-only.
 
 Both Fisheye styles use the app font and the existing player background. The player and lock screen animate timed lyrics. Widgets and notifications show a still highlight at each line change. Untimed lyrics remain scrollable in the player.
+
+All player styles show three waving dots during instrumental cues, including standalone ♪ lines. Chat keeps these cues out of message history. A timed gap longer than 850 ms triggers the dots after a 120 ms grace period. The last lyric has a 180 ms grace period. Widgets and notifications show still dots during breaks.
+
+English and Tamil color words use the shared palette in `android/app/src/main/assets/lyric_colors.json`. Matching preserves word and syllable offsets. A light or dark shadow keeps each color visible on contrasting backgrounds.
 
 ### Source Downloads, Master JSON, Phoneme Enrichment & Sync Editor
 - **Raw Original Source Preview & Download (`extractSourceRawFile`)**: Inspect and save raw `.ttml`, `.yrc`, `.yaml`, `.lrc` / Enhanced `.lrc`, `.json`, or `.txt` files directly via Android Storage Access Framework (`SAF`), reconstructing Enhanced LRC cleanly when cached raw source strings are absent.

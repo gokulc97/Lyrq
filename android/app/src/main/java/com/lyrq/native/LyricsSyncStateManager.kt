@@ -2,6 +2,7 @@ package com.lyrq.native
 
 import com.lyrq.native.models.MusicSessionPayload
 import com.lyrq.orbit.OrbitTimeline.Cue
+import com.lyrq.orbit.OrbitTimeline
 import org.json.JSONObject
 
 data class NativeLyricLine(
@@ -25,7 +26,8 @@ data class ActiveLyricSnapshot(
     val nextLine: String?,
     val nextLine2: String?,
     val allLines: List<NativeLyricLine>,
-    val orbitWords: List<Cue> = emptyList()
+    val orbitWords: List<Cue> = emptyList(),
+    val interlude: Boolean = false
 )
 
 object LyricsSyncStateManager {
@@ -61,10 +63,10 @@ object LyricsSyncStateManager {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         val text = obj.optString("text", "").trim()
-                        if (text.isEmpty()) continue
+                        if (text.isEmpty() && obj.optLong("endMs") <= obj.optLong("startMs")) continue
                         parsed.add(
                             NativeLyricLine(
-                                text = text,
+                                text = if (OrbitTimeline.isInterlude(text)) "•••" else text,
                                 startMs = obj.optLong("startMs", 0L),
                                 endMs = obj.optLong("endMs", 0L),
                                 outgoing = obj.optBoolean("outgoing", false),
@@ -155,11 +157,9 @@ object LyricsSyncStateManager {
             }
             val idx = low - 1
 
-            val activeText = if (idx >= 0) {
-                lines[idx].text
-            } else {
-                lines.first().text
-            }
+            val current = lines.getOrNull(idx)
+            val interlude = current == null || current.text == "•••" ||
+                OrbitTimeline.inGap(current.endMs, lines.getOrNull(idx + 1)?.startMs, posMs)
 
             return ActiveLyricSnapshot(
                 title = title,
@@ -170,9 +170,10 @@ object LyricsSyncStateManager {
                 positionMs = posMs,
                 activeLineIndex = idx,
                 previousLine = if (idx > 0) lines[idx - 1].text else null,
-                activeLine = activeText,
-                nextLine = lines.getOrNull(if (idx >= 0) idx + 1 else 1)?.text,
-                nextLine2 = lines.getOrNull(if (idx >= 0) idx + 2 else 2)?.text,
+                activeLine = if (interlude) "•••" else lines[idx].text,
+                nextLine = lines.getOrNull(idx + 1)?.text,
+                nextLine2 = lines.getOrNull(idx + 2)?.text,
+                interlude = interlude,
                 allLines = lines,
                 orbitWords = orbitWords
             )

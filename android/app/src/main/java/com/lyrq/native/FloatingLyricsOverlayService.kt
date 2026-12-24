@@ -216,11 +216,12 @@ class FloatingLyricsOverlayService : Service() {
 
         val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
         metaView.text = if (snapshot.artist.isNotBlank()) "${snapshot.title} · ${snapshot.artist}" else snapshot.title
-        activeView.text = snapshot.activeLine
+        com.lyrq.orbit.LyricInk.init(this)
+        activeView.text = com.lyrq.orbit.LyricInk.style(snapshot.activeLine)
 
         if (prefs.floatingLinesCount >= 2 && !snapshot.nextLine.isNullOrBlank()) {
             nextView.visibility = View.VISIBLE
-            nextView.text = snapshot.nextLine
+            nextView.text = com.lyrq.orbit.LyricInk.style(snapshot.nextLine)
         } else {
             nextView.visibility = View.GONE
         }

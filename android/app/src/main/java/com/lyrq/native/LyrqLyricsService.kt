@@ -24,6 +24,7 @@ class LyrqLyricsService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var screenLockMonitor: ScreenLockMonitor? = null
     private var lastRenderedLineIndex: Int = -999
+    private var lastInterlude = false
     private var lastRenderedTrack: String = ""
 
     private val syncTicker = object : Runnable {
@@ -36,7 +37,8 @@ class LyrqLyricsService : Service() {
                 val trackKey = "${session.artist}::${session.title}"
                 val lineChanged = snapshot.activeLineIndex != lastRenderedLineIndex || trackKey != lastRenderedTrack
 
-                if (lineChanged) {
+                if (lineChanged || snapshot.interlude != lastInterlude) {
+                    lastInterlude = snapshot.interlude
                     lastRenderedLineIndex = snapshot.activeLineIndex
                     lastRenderedTrack = trackKey
                     if (prefs.notificationEnabled) {
@@ -118,7 +120,9 @@ class LyrqLyricsService : Service() {
 
     private fun handleSessionUpdate(session: MusicSessionPayload?) {
         val prefs = LyricsSurfacePreferences.load(applicationContext)
-        lastRenderedLineIndex = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs).activeLineIndex
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        lastRenderedLineIndex = snapshot.activeLineIndex
+        lastInterlude = snapshot.interlude
         lastRenderedTrack = "${session?.artist}::${session?.title}"
 
         LyricsNotificationManager.updateNotification(applicationContext, session)

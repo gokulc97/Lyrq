@@ -1,3 +1,6 @@
+import {isInterlude, showInterlude} from '../synchronization/interlude';
+import {WavingDots} from './WavingDots';
+import {coloredLyricText, lyricInks} from './LyricColors';
 import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {
   FlatList,
@@ -14,7 +17,6 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, {
@@ -171,6 +173,7 @@ const ChatAnimatedSyllable: React.FC<{
   syllable: LyricSyllable;
   isCurrent: boolean;
   isSettledInitial: boolean;
+  wordInk?: import('react-native').TextStyle;
   fontSize: number;
   lineHeight: number;
   fontFamily?: string;
@@ -182,6 +185,7 @@ const ChatAnimatedSyllable: React.FC<{
     syllable,
     isCurrent,
     isSettledInitial,
+    wordInk,
     fontSize,
     lineHeight,
     fontFamily,
@@ -234,6 +238,7 @@ const ChatAnimatedSyllable: React.FC<{
               textShadowColor: isCurrent ? glowColor : 'transparent',
               textShadowRadius: isCurrent ? 7 : 0,
             },
+            wordInk,
           ]}>
           {syllable.text}
         </Text>
@@ -273,6 +278,7 @@ const ChatAnimatedWord: React.FC<{
     activeTextColor,
     glowColor,
   }) => {
+    const inks = useMemo(() => lyricInks(word.text), [word.text]);
     const startSettled = displayMode === 'line';
     const reveal = useSharedValue(startSettled ? 1 : 0);
 
@@ -341,6 +347,7 @@ const ChatAnimatedWord: React.FC<{
                 syllable={syl}
                 isCurrent={isSylCurrent}
                 isSettledInitial={sylSettled}
+                wordInk={inks[0]?.ink}
                 fontSize={fontSize}
                 lineHeight={lineHeight}
                 fontFamily={fontFamily}
@@ -376,7 +383,7 @@ const ChatAnimatedWord: React.FC<{
               textShadowRadius: highlightNow ? 8 : 0,
             },
           ]}>
-          {word.text}
+          {coloredLyricText(word.text, inks)}
           {trailingSpace}
         </Text>
       </Animated.View>
@@ -407,7 +414,7 @@ const ChatSettledBubbleBody: React.FC<{
           fontWeight: '600',
         },
       ]}>
-      {line.text}
+      {coloredLyricText(line.text)}
     </Text>
   );
 });
@@ -1307,162 +1314,6 @@ const ChatBubbleRow: React.FC<{
 );
 
 /**
- * Animated iMessage typing indicator bubble (`• • •`).
- */
-const ChatTypingIndicatorBubble: React.FC<{
-  side: 'left' | 'right';
-  isLightTheme: boolean;
-}> = React.memo(({side, isLightTheme}) => {
-  const wave = useSharedValue(0);
-
-  useEffect(() => {
-    wave.value = 0;
-    wave.value = withRepeat(
-      withTiming(1, {duration: 1100, easing: Easing.inOut(Easing.quad)}),
-      -1,
-      true,
-    );
-  }, [wave]);
-
-  const dot0 = useAnimatedStyle(() => {
-    'worklet';
-    return {
-      opacity: 0.4 + 0.6 * Math.abs(Math.sin(wave.value * Math.PI)),
-      transform: [{translateY: -2.2 * Math.sin(wave.value * Math.PI)}],
-    };
-  });
-  const dot1 = useAnimatedStyle(() => {
-    'worklet';
-    const v = Math.sin((wave.value + 0.25) * Math.PI);
-    return {
-      opacity: 0.4 + 0.6 * Math.abs(v),
-      transform: [{translateY: -2.2 * Math.abs(v)}],
-    };
-  });
-  const dot2 = useAnimatedStyle(() => {
-    'worklet';
-    const v = Math.sin((wave.value + 0.5) * Math.PI);
-    return {
-      opacity: 0.4 + 0.6 * Math.abs(v),
-      transform: [{translateY: -2.2 * Math.abs(v)}],
-    };
-  });
-
-  const isOutgoing = side === 'right';
-  const bubbleColor = isOutgoing
-    ? '#0A84FF'
-    : isLightTheme
-    ? '#E5E5EA'
-    : '#262629';
-  const dotColor = isOutgoing || !isLightTheme ? '#D1D5DB' : '#6B7280';
-
-  return (
-    <View
-      testID="chat-typing-indicator"
-      style={[
-        styles.rowWrapper,
-        isOutgoing ? styles.alignRight : styles.alignLeft,
-        {marginBottom: 8},
-      ]}>
-      <View
-        style={[
-          styles.typingBubble,
-          {
-            backgroundColor: bubbleColor,
-            borderBottomLeftRadius: isOutgoing ? 18 : 2,
-            borderBottomRightRadius: isOutgoing ? 2 : 18,
-          },
-        ]}>
-        <ChatBubbleTail side={side} color={bubbleColor} />
-        <Animated.View style={[styles.typingDot, {backgroundColor: dotColor}, dot0]} />
-        <Animated.View style={[styles.typingDot, {backgroundColor: dotColor}, dot1]} />
-        <Animated.View style={[styles.typingDot, {backgroundColor: dotColor}, dot2]} />
-      </View>
-    </View>
-  );
-});
-
-/**
- * Self-contained bottom typing indicator accessory at offset 0 so vocal-gap typing
- * transitions never re-render the FlatList items.
- */
-const ChatBottomTypingAccessory: React.FC<{
-  activeLine?: LyricLine;
-  nextDescriptor?: ChatBubbleDescriptor;
-  firstLineStartMs: number;
-  visibleCount: number;
-  isPlain: boolean;
-  isLightTheme: boolean;
-  mutedColor: string;
-}> = React.memo(
-  ({
-    activeLine,
-    nextDescriptor,
-    firstLineStartMs,
-    visibleCount,
-    isPlain,
-    isLightTheme,
-    mutedColor,
-  }) => {
-    const isPlaying = useMusicStore(s => Boolean(s.session?.isPlaying));
-    const positionMs = useMusicStore(s => s.session?.positionMs ?? 0);
-    const updatedAt = useMusicStore(s => s.session?.updatedAt ?? 0);
-    const speed = useMusicStore(s => s.session?.playbackSpeed ?? 1);
-    const syncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
-    const [, setTick] = useState(0);
-
-    const posMs = lyricsPlaybackSynchronizer.computeCurrentPositionMs({
-      positionMs,
-      isPlaying,
-      playbackSpeed: speed,
-      updatedAt,
-      syncOffsetMs,
-    });
-
-    const showGapTyping =
-      !isPlain &&
-      isPlaying &&
-      Boolean(nextDescriptor) &&
-      (visibleCount === 0 ||
-        (activeLine !== undefined &&
-          posMs >= activeLine.endTimeMs + 40 &&
-          nextDescriptor!.line.startTimeMs - posMs > 180));
-
-    useEffect(() => {
-      if (!isPlaying || isPlain || !activeLine || !nextDescriptor) return;
-      const triggerAt = activeLine.endTimeMs + 45;
-      if (posMs >= triggerAt) return;
-      if (nextDescriptor.line.startTimeMs - activeLine.endTimeMs <= 260) return;
-      const waitMs = Math.max(20, Math.round((triggerAt - posMs) / (speed || 1)));
-      const t = setTimeout(() => setTick(v => v + 1), waitMs);
-      return () => clearTimeout(t);
-    }, [isPlaying, isPlain, activeLine, nextDescriptor, posMs, speed]);
-
-    if (showGapTyping && nextDescriptor) {
-      return (
-        <ChatTypingIndicatorBubble
-          side={nextDescriptor.side}
-          isLightTheme={isLightTheme}
-        />
-      );
-    }
-
-    if (visibleCount === 0 && !isPlain) {
-      return (
-        <View style={styles.readyIntroBox}>
-          <ChatTypingIndicatorBubble side="left" isLightTheme={isLightTheme} />
-          <Text style={[styles.readySubText, {color: mutedColor}]}>
-            Waiting for vocal entry ({formatPlaybackMmSs(firstLineStartMs)})
-          </Text>
-        </View>
-      );
-    }
-
-    return null;
-  },
-);
-
-/**
  * DashLock Chat Lyrics Style — Inverted-list messaging feed optimized so ONLY the single
  * active bubble runs intra-line streaming while historical bubbles, Map Cards, and controls
  * remain zero-cost and 100% responsive.
@@ -1550,6 +1401,8 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         ? syncStateProp.lineIndex
         : Math.max(storeLineIndex, computedLineIdx);
 
+    const interlude = useLyricsStore(s => showInterlude(activeDoc, effectiveLineIdx, s.lastPositionMs));
+
     const conversation = useMemo(
       () => (activeDoc ? buildChatConversation(activeDoc) : []),
       [activeDoc],
@@ -1618,7 +1471,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
 
     // Memoize data array so intra-line word/syllable updates keep identical array identity
     const invertedBubbles = useMemo(
-      () => conversation.slice(windowStart, visibleCount).reverse(),
+      () => conversation.slice(windowStart, visibleCount).filter(d => !isInterlude(d.line)).reverse(),
       [conversation, windowStart, visibleCount],
     );
 
@@ -1776,11 +1629,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       );
     }
 
-    const activeLine =
-      effectiveLineIdx >= 0 ? activeDoc.lines[effectiveLineIdx] : undefined;
-    const nextDescriptor =
-      visibleCount < conversation.length ? conversation[visibleCount] : undefined;
-
     // Let the shared visual background shine through cleanly whenever enabled.
     const hasExternalBgEffect = effectsType !== 'none';
     const canvasBg = hasExternalBgEffect
@@ -1789,17 +1637,12 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       ? '#F2F2F7'
       : '#000000';
 
-    const bottomAccessory = (
-      <ChatBottomTypingAccessory
-        activeLine={activeLine}
-        nextDescriptor={nextDescriptor}
-        firstLineStartMs={activeDoc.lines[0]?.startTimeMs ?? 0}
-        visibleCount={visibleCount}
-        isPlain={isPlain}
-        isLightTheme={isLightTheme}
-        mutedColor={theme.textMuted}
-      />
-    );
+    const bottomAccessory = interlude ? (
+      <View testID="chat-typing-indicator">
+        <WavingDots playing={sessionIsPlaying}
+          color={effectsType === 'solid_color' || !hasExternalBgEffect ? theme.textPrimary : '#FFFFFF'} />
+      </View>
+    ) : null;
 
     const topConversationHeader = (
       <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
@@ -2213,29 +2056,6 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-  },
-  typingBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 18,
-    position: 'relative',
-  },
-  typingDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  readyIntroBox: {
-    alignItems: 'flex-start',
-    gap: 6,
-  },
-  readySubText: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginLeft: 4,
   },
   jumpPillOverlay: {
     position: 'absolute',

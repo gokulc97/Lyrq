@@ -1,3 +1,4 @@
+import {coloredLyricText, lyricInks} from './LyricColors';
 import React, {useMemo} from 'react';
 import {
   Platform,
@@ -197,6 +198,8 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   const upcomingTextColor = palette[2];
   const subtleGlowColor = palette[3];
 
+  const inks = lyricInks(spec.fullText);
+  let tokenStart = 0;
   const tokens: Array<{key: string; text: string; range?: KaraokeRangeSpec; prevEndMs?: number; nextStartMs?: number}> = [];
   let cursor = 0;
   spec.ranges.forEach((r, idx) => {
@@ -248,7 +251,10 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
             : upcomingTextColor,
         },
       ]}>
-      {granularity === 'line' ? spec.fullText : tokens.map(tk => {
+      {granularity === 'line' ? coloredLyricText(spec.fullText, inks) : tokens.map(tk => {
+        const ink = inks.find(hit => hit.start <= tokenStart && hit.end >= tokenStart + tk.text.length)?.ink;
+        const content = ink ? tk.text : coloredLyricText(tk.text, inks, tokenStart);
+        tokenStart += tk.text.length;
         if (!isActive) {
           return (
             <Text
@@ -258,8 +264,9 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
                 fontFamily,
                 fontWeight: baseWeight,
                 color: isPast ? pastLineColor : upcomingTextColor,
+                ...ink,
               }}>
-              {tk.text}
+              {content}
             </Text>
           );
         }
@@ -275,8 +282,9 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
                 fontFamily,
                 fontWeight: baseWeight,
                 color: isCompletedSpace ? activeTextColor : upcomingTextColor,
+                ...ink,
               }}>
-              {tk.text}
+              {content}
             </Text>
           );
         }
@@ -326,8 +334,9 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
               textShadowColor: shadowColor,
               textShadowOffset: {width: 0, height: 0},
               textShadowRadius: shadowRadius,
+              ...ink,
             }}>
-            {tk.text}
+            {content}
           </Text>
         );
       })}

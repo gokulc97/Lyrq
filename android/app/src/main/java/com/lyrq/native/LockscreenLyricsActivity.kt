@@ -25,6 +25,7 @@ import com.lyrq.MainActivity
 import com.lyrq.R
 import com.lyrq.orbit.OrbitTimeline.Cue
 import com.lyrq.orbit.OrbitView
+import com.lyrq.orbit.LyricInk
 
 /**
  * Lockscreen Lyrics display surface supporting:
@@ -161,16 +162,18 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
         val previous = lastSnapshot
         val style = prefs.lockscreenPresentation
-        val showCanvas = (style == "orbit" || style == "fisheye" || style == "fisheye_visual") &&
+        val canvasLyrics = (style == "orbit" || style == "fisheye" || style == "fisheye_visual") &&
             snapshot.orbitWords.isNotEmpty()
+        val showCanvas = canvasLyrics || snapshot.interlude
         if (showCanvas) {
             // A seek within one line must also update the word animation.
-            if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs) {
+            if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs ||
+                (!canvasLyrics && previous?.interlude != true)) {
                 val lineMode = prefs.displayMode == "line"
-                orbit.setPresentation(style)
+                orbit.setPresentation(if (canvasLyrics) style else "fisheye")
                 orbit.setSyllableMode(prefs.displayMode == "syllable")
                 orbit.setLineMode(lineMode)
-                val cues = if (lineMode) {
+                val cues = if (!canvasLyrics) emptyList() else if (lineMode) {
                     snapshot.allLines.sortedBy { it.startMs }.map { Cue(it.text, it.startMs, it.endMs) }
                 } else snapshot.orbitWords
                 orbit.setCues(cues)
@@ -181,6 +184,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
                 session?.updatedAt ?: 0L, snapshot.isPlaying, session?.playbackSpeed?.toDouble() ?: 1.0)
         }
         if (previous != null && lastPrefs == prefs && previous.allLines === snapshot.allLines &&
+            previous.interlude == snapshot.interlude &&
             previous.activeLineIndex == snapshot.activeLineIndex && previous.isPlaying == snapshot.isPlaying &&
             previous.title == snapshot.title && previous.artist == snapshot.artist) return
         lastPrefs = prefs
@@ -256,10 +260,11 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val isFocused = prefs.lockscreenPresentation == "active_word"
         val isMinimal = prefs.lockscreenPresentation == "minimal_centered"
 
-        prevLineView.text = if (isFocused || isMinimal) "" else (snapshot.previousLine ?: "")
-        activeLineView.text = snapshot.activeLine
-        nextLineView.text = if (isFocused) "" else (snapshot.nextLine ?: "")
-        nextLine2View.text = if (isFocused || isMinimal) "" else (snapshot.nextLine2 ?: "")
+        fun neighbor(text: String?) = LyricInk.style(text?.takeUnless { it == "•••" } ?: "")
+        prevLineView.text = if (isFocused || isMinimal) "" else neighbor(snapshot.previousLine)
+        activeLineView.text = LyricInk.style(snapshot.activeLine)
+        nextLineView.text = if (isFocused) "" else neighbor(snapshot.nextLine)
+        nextLine2View.text = if (isFocused || isMinimal) "" else neighbor(snapshot.nextLine2)
 
         val chat = prefs.lockscreenPresentation == "chat_messages"
         val poster = prefs.lockscreenPresentation == "poster"

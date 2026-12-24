@@ -86,7 +86,7 @@ object LyricsBitmapRenderer {
             if (widget && prefs.widgetLinesCount >= 3) snapshot.nextLine2?.let { add(it) }
         }
 
-        fun layout(value: String, color: Int, sizePx: Float, maxWidth: Int, maxLines: Int,
+        fun layout(value: CharSequence, color: Int, sizePx: Float, maxWidth: Int, maxLines: Int,
                    centered: Boolean = false): StaticLayout {
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = face
@@ -120,6 +120,17 @@ object LyricsBitmapRenderer {
             val symbol = if (symbols != null && active) LyricSymbol.match(value) else null
             val outgoing = snapshot.allLines.getOrNull(start + i)?.outgoing ?: (i % 2 == 1)
             val slot = if (active) rowHeight * 2 else rowHeight
+            if (value == "•••") {
+                if (active) {
+                    // RemoteViews are snapshots. Never run an animation ticker for them.
+                    paint.color = textColor
+                    val r = minOf(size * 0.17f, slot * 0.2f)
+                    for (dot in -1..1) canvas.drawCircle(pad + contentWidth / 2f + dot * 3.2f * r,
+                        y + slot / 2, r, paint)
+                }
+                y += slot
+                return@forEachIndexed
+            }
             val color = when {
                 chat -> Color.WHITE
                 fisheye && active -> LyricStyle.ink(textColor)
@@ -132,10 +143,11 @@ object LyricsBitmapRenderer {
             val maxWidth = if (chat) (contentWidth * 0.87f).toInt() - 36 else contentWidth - 26 - iconSpace.toInt()
             val limit = if (active) 2 else 1
             val target = (if (active) size else size * 0.82f).coerceAtMost(slot * 0.64f)
-            var text = layout(value, color, target, maxWidth, limit, fisheye)
+            val styled = com.lyrq.orbit.LyricInk.style(value)
+            var text = layout(styled, color, target, maxWidth, limit, fisheye)
             // Fit both wrapped lyrics and fonts with large ascent/descent metrics.
             if (text.height > slot - 17) {
-                text = layout(value, color, target * (slot - 17) / text.height, maxWidth, limit, fisheye)
+                text = layout(styled, color, target * (slot - 17) / text.height, maxWidth, limit, fisheye)
             }
             var x = pad.toFloat() + 13
             if (fisheye) {

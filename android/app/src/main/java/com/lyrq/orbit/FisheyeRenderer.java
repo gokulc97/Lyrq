@@ -153,9 +153,10 @@ final class FisheyeRenderer {
             canvas.drawPath(strip, paper);
         }
         boolean dark = light != (highlight > 0.5f);
-        ink.setColorFilter(dark ? darkInk : null);
+        ink.setColorFilter(dark && tile.darkGlyphs == null ? darkInk : null);
         ink.setAlpha(Math.round(alpha * (192f + 63f * highlight)));
-        canvas.drawBitmapMesh(tile.glyphs, COLS, ROWS, mesh, 0, null, 0, ink);
+        Bitmap bitmap = dark && tile.darkGlyphs != null ? tile.darkGlyphs : tile.glyphs;
+        canvas.drawBitmapMesh(bitmap, COLS, ROWS, mesh, 0, null, 0, ink);
 
         if (tile.symbol != null) {
             float ix = sign * (width * 0.5f + gap + iconWidth * 0.5f);
@@ -169,11 +170,11 @@ final class FisheyeRenderer {
         strip.lineTo(mesh[i], mesh[i + 1]);
     }
 
-    /** One small, tightly cropped white glyph texture per visible cue. */
+    /** Only multicolor tiles need a second raster for inverted highlight strips. */
     private static final class Tile {
         final int index;
         final LyricSymbol symbol;
-        final Bitmap glyphs;
+        final Bitmap glyphs, darkGlyphs;
         final float em, tilt, offset, fit;
 
         Tile(int index, String text, Typeface face, int w, float size, float pitch,
@@ -194,7 +195,8 @@ final class FisheyeRenderer {
             float wanted = Layout.getDesiredWidth(text, paint);
             if (!line && wanted > room) paint.setTextSize(Math.max(1f, size * room / wanted));
             int layoutWidth = Math.max(1, (int) Math.ceil(room + 2));
-            StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, layoutWidth)
+            CharSequence styled = LyricInk.style(text);
+            StaticLayout layout = StaticLayout.Builder.obtain(styled, 0, text.length(), paint, layoutWidth)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setIncludePad(true)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
@@ -219,6 +221,16 @@ final class FisheyeRenderer {
             target.scale(raster, raster);
             target.translate(pad - left, pad - top);
             layout.draw(target);
+            if (styled == text) {
+                darkGlyphs = null;
+            } else {
+                darkGlyphs = Bitmap.createBitmap(glyphs.getWidth(), glyphs.getHeight(), Bitmap.Config.ARGB_8888);
+                Canvas inverse = new Canvas(darkGlyphs);
+                inverse.scale(raster, raster);
+                inverse.translate(pad - left, pad - top);
+                layout.getPaint().setColor(0xFF101114);
+                layout.draw(inverse);
+            }
             fit = Math.min(1f, Math.min(room / width, pitch * 1.02f / height)) / raster;
             em = paint.getTextSize() * fit * raster;
             float slack = (room - fit * glyphs.getWidth()) * 0.5f;

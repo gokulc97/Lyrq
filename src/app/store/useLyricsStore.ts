@@ -81,7 +81,7 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
     orbitWords: fisheyeCues(doc, 'word'),
     lines: doc.lines.map((l, i) => ({
       outgoing: bubbles[i]?.side === 'right',
-      text: l.text,
+      text: l.isInstrumental ? '♪' : l.text,
       startMs: l.startTimeMs,
       endMs: l.endTimeMs,
       translation: l.translation ?? null,

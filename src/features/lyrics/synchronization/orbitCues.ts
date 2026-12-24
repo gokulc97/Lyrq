@@ -1,3 +1,4 @@
+import {isInterlude} from './interlude';
 import type {LyricsDisplayMode} from '@/core/types';
 import type {LyricWord, LyricsDocument} from '../models/lyrics';
 import {resolveLyricsHierarchyForDisplay} from './lyricsHierarchyResolver';
@@ -32,11 +33,12 @@ function collect(doc: LyricsDocument, level: Track): OrbitCue[] {
   const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, level === 'fisheye' ? 'syllable' : level);
   if (resolvedDoc && doc.syncLevel !== 'plain') {
     for (const line of resolvedDoc.lines) {
-      const parts: LyricWord[] = level !== 'line' && !line.isInstrumental && line.words?.length
+      const silent = isInterlude(line);
+      const parts: LyricWord[] = level !== 'line' && !silent && line.words?.length
         ? line.words : [line];
       let first = true;
       for (const part of parts) {
-        const text = part.text.trim();
+        const text = silent && !/[♪♫♬♩🎵🎶]/u.test(part.text) ? '♪' : part.text.trim();
         if (!text || !Number.isFinite(part.startTimeMs) || !Number.isFinite(part.endTimeMs) ||
             part.endTimeMs <= Math.max(0, part.startTimeMs)) continue;
         const cue: OrbitCue = {text, startMs: Math.max(0, part.startTimeMs), endMs: part.endTimeMs};

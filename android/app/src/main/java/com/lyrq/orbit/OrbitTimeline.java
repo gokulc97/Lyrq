@@ -2,9 +2,23 @@ package com.lyrq.orbit;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** One continuous depth coordinate. Integer positions are stationary, in-focus cues. */
 public final class OrbitTimeline {
+    private static final Pattern INTERLUDE = Pattern.compile(
+        "[\\s♪♫♬♩🎵🎶\uFE0F.…•–—-]*|\\s*[\\[(]?\\s*(?:instrumental|interlude)\\s*[\\])]?\\s*",
+        Pattern.CASE_INSENSITIVE);
+
+    public static boolean isInterlude(String text) {
+        return INTERLUDE.matcher(text).matches();
+    }
+
+    public static boolean inGap(long end, Long next, long now) {
+        return next == null ? now >= end + 180
+            : next - end > 850 && now >= end + 120 && now < next;
+    }
+
     public static final class Cue {
         public final String text;
         final long start, end;
@@ -16,7 +30,7 @@ public final class OrbitTimeline {
         }
 
         public Cue(String text, long startMs, long endMs, boolean phraseStart, long[] beats) {
-            this.text = text;
+            this.text = isInterlude(text) ? "" : text;
             this.start = startMs;
             this.end = endMs;
             this.phraseStart = phraseStart;
@@ -29,23 +43,24 @@ public final class OrbitTimeline {
     public OrbitTimeline(List<Cue> ordered) {
         Cue last = null;
         for (Cue cue : ordered) {
-            if (cue.end <= cue.start || cue.text.isEmpty()) continue;
+            if (cue.end <= cue.start) continue;
             // Move the last lyric out of the way during an instrumental break.
-            if (last != null && cue.start - last.end > 850) {
+            if (last != null && !last.text.isEmpty() && cue.start - last.end > 850) {
                 cues.add(new Cue("", last.end + 120, cue.start));
             }
             if (last != null && cue.start == last.start) {
+                if (cue.text.isEmpty()) continue;
                 // Simultaneous voices share one stop rather than a zero-duration flash.
                 cues.remove(cues.size() - 1);
-                String text = last.text.equals(cue.text) ? cue.text : last.text + "\n" + cue.text;
-                last = new Cue(text, cue.start, Math.max(last.end, cue.end),
+                String text = last.text.isEmpty() || last.text.equals(cue.text) ? cue.text : last.text + "\n" + cue.text;
+                last = new Cue(text, cue.start, last.text.isEmpty() ? cue.end : Math.max(last.end, cue.end),
                     last.phraseStart || cue.phraseStart, last.beats);
             } else {
                 last = cue;
             }
             cues.add(last);
         }
-        if (last != null) cues.add(new Cue("", last.end + 180, Long.MAX_VALUE));
+        if (last != null && !last.text.isEmpty()) cues.add(new Cue("", last.end + 180, Long.MAX_VALUE));
     }
 
     int indexAt(long position) {

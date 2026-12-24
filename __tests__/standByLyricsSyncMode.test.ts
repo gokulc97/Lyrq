@@ -10,6 +10,7 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: (val: any) => ({value: val}),
     withTiming: (val: any) => val,
     withRepeat: (val: any) => val,
+    cancelAnimation: () => {},
     Easing: {
       inOut: (fn: any) => fn,
       sin: (x: number) => x,
@@ -53,6 +54,8 @@ import {lyricsPlaybackSynchronizer} from '@/features/lyrics/synchronization/lyri
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {allocateProportionalTimings} from '@/features/lyrics/synchronization/timingAllocator';
 import {fisheyeCues, orbitCues} from '@/features/lyrics/synchronization/orbitCues';
+import {isInterlude, showInterlude} from '@/features/lyrics/synchronization/interlude';
+import {lyricInks} from '@/features/lyrics/components/LyricColors';
 
 describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
   const sampleLineDoc: LyricsDocument = {
@@ -85,6 +88,74 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
 
   it('defaults StandBy lyrics display mode to WORD', () => {
     expect(useSettingsStore.getState().lyricsDisplayMode).toBe('word');
+  });
+
+  it('distinguishes long instrumental breaks from short breaths and seeks', () => {
+    const doc: LyricsDocument = {...sampleLineDoc, lines: [
+      {index: 0, text: 'A', startTimeMs: 39000, endTimeMs: 40092},
+      {index: 1, text: 'B', startTimeMs: 71650, endTimeMs: 72700},
+      {index: 2, text: 'C', startTimeMs: 73100, endTimeMs: 74000},
+    ]};
+    const wave = (ms: number) => showInterlude(doc, computeSyncState(doc, ms).lineIndex, ms);
+    expect(wave(0)).toBe(true);
+    expect(wave(40095)).toBe(false);
+    expect(wave(63000)).toBe(true);
+    expect(wave(71650)).toBe(false);
+    expect(wave(73000)).toBe(false);
+    expect(wave(75000)).toBe(true);
+    expect(wave(39500)).toBe(false);
+    expect(showInterlude({...doc, syncLevel: 'plain'}, -1, 0)).toBe(false);
+    for (const text of ['♪', '♪ ♪', '♫', '🎵', '...', '[Instrumental]', '']) {
+      expect(isInterlude({text})).toBe(true);
+    }
+    expect(isInterlude({text: '♪ Music ♪'})).toBe(false);
+    expect(isInterlude({text: 'Music'})).toBe(false);
+    expect(isInterlude({text: 'இசை'})).toBe(false);
+  });
+
+  it('keeps color matches on whole words and preserves Tamil character offsets', () => {
+    const phrase = 'Black and YELLOW! scared, red, மஞ்சள் நீலம் blueberry';
+    const hits = lyricInks(phrase);
+    expect(hits.map(hit => phrase.slice(hit.start, hit.end))).toEqual(
+      ['Black', 'YELLOW', 'red', 'மஞ்சள்', 'நீலம்'],
+    );
+    expect(hits[1]!.ink.color).toBe('#FFDE21');
+    expect(hits[3]!.ink.color).toBe(hits[1]!.ink.color);
+    expect(hits[0]!.ink.textShadowRadius).toBeGreaterThan(0);
+  });
+
+  it('replaces a musical cue with three dots and leaves it out of the chat history', () => {
+    const document: LyricsDocument = {...sampleLineDoc, lines: [
+      {...sampleLineDoc.lines[0]!, text: 'Hello'},
+      {...sampleLineDoc.lines[1]!, text: '♪'},
+      {...sampleLineDoc.lines[2]!, text: 'Goodbye'},
+    ]};
+    useMusicStore.getState().setSession(null);
+    useLyricsStore.getState().setDocument(document, 'word');
+    useLyricsStore.getState().updatePosition(6000, 'word');
+    for (const presentation of ['chat_messages', 'active_word', 'poster', 'apple_music',
+      'classic_karaoke', 'fullscreen_immersive', 'minimal_centered'] as const) {
+      let tree: renderer.ReactTestRenderer;
+      act(() => {
+        tree = renderer.create(React.createElement(SynchronizedLyricsView, {
+          document, styleSettings: DEFAULT_LYRICS_STYLE, presentation, displayMode: 'word',
+        }));
+      });
+      try {
+        const wave = tree!.root.findByProps({testID: 'lyric-wave'});
+        expect(React.Children.count(wave.props.children)).toBe(3);
+        if (presentation === 'chat_messages') {
+          const list = () => tree!.root.findByType(FlatList).props.data;
+          expect(list().map((item: {lineIndex: number}) => item.lineIndex)).toEqual([0]);
+          act(() => useLyricsStore.getState().updatePosition(9200, 'word'));
+          expect(list().map((item: {lineIndex: number}) => item.lineIndex)).toEqual([2, 0]);
+          expect(tree!.root.findAllByProps({testID: 'lyric-wave'})).toHaveLength(0);
+          act(() => useLyricsStore.getState().updatePosition(6000, 'word'));
+        }
+      } finally {
+        act(() => tree!.unmount());
+      }
+    }
   });
 
   it('uses whole lines or one shared word timeline for all finer Orbit modes', () => {

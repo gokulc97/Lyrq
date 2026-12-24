@@ -1,3 +1,4 @@
+import {coloredLyricText} from './LyricColors';
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {LyricPhoneme, LyricWord} from '../models/lyrics';
@@ -103,7 +104,7 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
               textShadowRadius: enableGlow && isActiveWord ? 8 : 0,
             },
           ]}>
-          {word.text}
+          {coloredLyricText(word.text)}
         </Text>
       </View>
     );
@@ -200,7 +201,7 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
             opacity: isActiveWord ? 0.92 : isCompletedWordInLine ? 0.85 : 0.45,
           },
         ]}>
-        {word.text}
+        {coloredLyricText(word.text)}
       </Text>
     </View>
   );

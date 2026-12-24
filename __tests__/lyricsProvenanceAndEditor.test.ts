@@ -10,6 +10,7 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: (val: any) => ({value: val}),
     withTiming: (val: any) => val,
     withRepeat: (val: any) => val,
+    cancelAnimation: () => {},
     Easing: {
       inOut: (fn: any) => fn,
       sin: (x: number) => x,

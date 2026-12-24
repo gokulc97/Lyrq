@@ -8,6 +8,7 @@ import android.graphics.Path;
 public final class SymbolArt {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    private final Path[] outlines = new Path[LyricSymbol.values().length];
 
     public SymbolArt() {
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -255,6 +256,11 @@ public final class SymbolArt {
                 stroke(3); c.drawLine(12, 3, 12, 21, paint);
                 path.moveTo(4, 11); path.lineTo(12, 3); path.lineTo(20, 11); trace(c);
                 break;
+            default:
+                stroke(2f);
+                int index = symbol.ordinal();
+                if (outlines[index] == null) outlines[index] = SymbolOutlines.make(symbol);
+                c.drawPath(outlines[index], paint);
         }
         c.restore();
     }

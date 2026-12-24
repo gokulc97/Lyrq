@@ -24,6 +24,7 @@ internal object KaraokeTextLayoutHelper {
     private val uploadedFontCache = ConcurrentHashMap<String, Typeface>()
 
     fun init(context: Context) {
+        com.lyrq.orbit.LyricInk.init(context)
         if (appAssets == null) {
             appAssets = context.applicationContext?.assets ?: context.assets
         }
@@ -155,7 +156,7 @@ internal object KaraokeTextLayoutHelper {
         val safeWidth = widthPx.coerceAtLeast(1)
         val safeSpacing = lineSpacingMult.coerceIn(0.9f, 2.2f)
         return StaticLayout.Builder
-            .obtain(text, 0, text.length, paint, safeWidth)
+            .obtain(com.lyrq.orbit.LyricInk.style(text), 0, text.length, paint, safeWidth)
             .setAlignment(buildAlignment(textAlign))
             .setLineSpacing(0f, safeSpacing)
             .setIncludePad(false)

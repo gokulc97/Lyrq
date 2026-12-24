@@ -1,3 +1,6 @@
+import {isInterlude, showInterlude} from '../synchronization/interlude';
+import {WavingDots} from './WavingDots';
+import {coloredLyricText} from './LyricColors';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import Animated, {useAnimatedStyle, withTiming} from 'react-native-reanimated';
@@ -271,19 +274,19 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
               textShadowRadius: enableGlow && isActive ? 9 : 0,
             }}
           >
-            {line.text}
+            {coloredLyricText(line.text)}
           </Text>
         )}
       </Pressable>
       {styleSettings.showRomanized && line.romanized ? (
         <Text style={[styles.subText, {color: poster && isActive ? ink : mutedColor}, apple && {textAlign: align, maxWidth: '91%'}]}>
-          {line.romanized}
+          {coloredLyricText(line.romanized)}
         </Text>
       ) : null}
 
       {styleSettings.showTranslation && line.translation ? (
         <Text style={[styles.subText, {color: poster && isActive ? ink : accentColor}, apple && {textAlign: align, maxWidth: '91%'}]}>
-          {line.translation}
+          {coloredLyricText(line.translation)}
         </Text>
       ) : null}
     </Animated.View>
@@ -327,7 +330,16 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
   return !next.isActive || prev.syncState === next.syncState;
 });
 
+function InstrumentalTrack() {
+  const playing = useMusicStore(s => !!s.session?.isPlaying);
+  const theme = useTheme();
+  return <View style={styles.centerBox}><WavingDots playing={playing} color={theme.textPrimary} /></View>;
+}
+
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (props) => {
+  if (!props.isLoading && props.document?.isInstrumental && !props.document.lines.length) {
+    return <InstrumentalTrack />;
+  }
   if (isCanvasPresentation(props.presentation) && props.document && !props.isLoading) {
     const mode = props.displayMode ?? 'word';
     const track = props.presentation === 'orbit' ? orbitCues : fisheyeCues;
@@ -408,6 +420,9 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     [document, displayMode, isFocusMode],
   );
   const activeDoc = resolved.resolvedDoc;
+  const gapIndex = useLyricsStore(s =>
+    !isFocusMode && showInterlude(activeDoc, lineIndex, s.lastPositionMs) ? Math.max(0, lineIndex) : -1,
+  );
   const sides = useMemo(() => apple && activeDoc
     ? appleLyricSides(activeDoc.lines, styleSettings.textAlign === 'right' ? 'right' : 'left')
     : undefined, [apple, activeDoc, styleSettings.textAlign]);
@@ -578,7 +593,20 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {activeDoc.lines.map((line, idx) => (
-        <AnimatedLyricLine
+        isInterlude(line) || idx === gapIndex ? (
+          <View
+            key={`break-${idx}`}
+            style={{opacity: idx === gapIndex ? 1 : 0.4}}
+            onLayout={event => {
+              const {y, height} = event.nativeEvent.layout;
+              handleMeasureLayout(idx, y, height);
+            }}>
+            <WavingDots
+              playing={isPlaying && idx === gapIndex}
+              color={solidThemeTextColor ?? theme.textPrimary}
+            />
+          </View>
+        ) : <AnimatedLyricLine
           key={`${line.id ?? idx}-${line.startTimeMs}`}
           line={line}
           side={sides?.[idx]}
