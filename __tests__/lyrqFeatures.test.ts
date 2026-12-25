@@ -58,7 +58,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
     useLyricsStore.getState().clear();
     lyricsCacheRepository.clearAll();
     lyricsHistoryService.clearSearchHistory();
-    lyricsHistoryService.clearDownloadHistory();
+    for (const entry of lyricsHistoryService.getDownloadHistory()) {
+      lyricsHistoryService.removeDownloadEntry(entry.filePath);
+    }
   });
 
   it('uses Primary as background and Secondary as text by default, swaps cleanly, and adds custom color pairs', () => {
@@ -201,7 +203,6 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       },
     ]);
     jest.spyOn(lyricsDiscoveryEngine.lyricsOvhProvider, 'search').mockResolvedValue([]);
-    jest.spyOn(lyricsDiscoveryEngine.embeddedProvider, 'search').mockResolvedValue([]);
 
     const result = await lyricsDiscoveryEngine.discover(
       {title: 'Starlight', artist: 'Muse', durationMs: 240_000},
@@ -1331,7 +1332,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       });
     });
 
-    const afterInitialLib = await lyricsLocalStorageService.findBestForTrack('Echo', 'Neon Nights');
+    const afterInitialLib = (await lyricsLocalStorageService.findAllForTrack('Echo', 'Neon Nights'))[0];
     expect(afterInitialLib).not.toBeNull();
     expect(afterInitialLib?.indexItem.autoDownloaded).toBe(true);
     expect(afterInitialLib?.indexItem.sourceFilePath).toContain('.lrc');
@@ -1359,7 +1360,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
     expect(discoverSpy).toHaveBeenCalledTimes(2);
     expect(useLyricsStore.getState().document?.syncLevel).toBe('word');
     expect(useSettingsStore.getState().lyricsDisplayMode).toBe('word');
-    const afterUpgradeLib = await lyricsLocalStorageService.findBestForTrack('Echo', 'Neon Nights');
+    const afterUpgradeLib = (await lyricsLocalStorageService.findAllForTrack('Echo', 'Neon Nights'))[0];
     expect(afterUpgradeLib?.canonical.processing.conversionSummary?.analyzedSourceLevel).toBe('word');
 
     // 3. Manual / Created entry in Library must NEVER be overwritten by background online search

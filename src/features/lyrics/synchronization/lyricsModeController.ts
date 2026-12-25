@@ -1,7 +1,7 @@
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
-import {CanvasPresentation, isCanvasPresentation, LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
+import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
 import {lyricsPlaybackSynchronizer} from './lyricsPlaybackSynchronizer';
 
 export const SYNC_MODE_CYCLE: readonly LyricsDisplayMode[] = [
@@ -28,28 +28,7 @@ export function normalizePresentationDisplayMode(
   return 'word';
 }
 
-export type FullScreenPresentationStyle =
-  | 'poster'
-  | 'apple_music'
-  | CanvasPresentation
-  | 'minimal_centered'
-  | 'fullscreen_immersive'
-  | 'active_word'
-  | 'chat_messages';
-
-export const FULLSCREEN_STYLE_CYCLE: readonly FullScreenPresentationStyle[] = [
-  'apple_music',
-  'orbit',
-  'fisheye',
-  'fisheye_visual',
-  'minimal_centered',
-  'fullscreen_immersive',
-  'active_word',
-  'chat_messages',
-  'poster',
-];
-
-const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
+const FULLSCREEN_STYLE_LABELS: Record<LyricsPresentationStyle, string> = {
   poster: 'POSTER',
   apple_music: 'APPLE',
   orbit: 'ORBIT',
@@ -61,34 +40,8 @@ const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
   chat_messages: 'CHAT',
 };
 
-export function normalizeFullScreenStyle(
-  current: LyricsPresentationStyle,
-): FullScreenPresentationStyle {
-  if (
-    current === 'poster' ||
-    current === 'apple_music' ||
-    isCanvasPresentation(current) ||
-    current === 'minimal_centered' ||
-    current === 'fullscreen_immersive' ||
-    current === 'active_word' ||
-    current === 'chat_messages'
-  ) {
-    return current;
-  }
-  return 'apple_music';
-}
-
 export function getFullScreenStyleLabel(current: LyricsPresentationStyle): string {
-  return FULLSCREEN_STYLE_LABELS[normalizeFullScreenStyle(current)];
-}
-
-export function cycleNextPresentationStyle(
-  current: LyricsPresentationStyle,
-): FullScreenPresentationStyle {
-  const normalized = normalizeFullScreenStyle(current);
-  const idx = FULLSCREEN_STYLE_CYCLE.indexOf(normalized);
-  const nextIdx = (idx + 1) % FULLSCREEN_STYLE_CYCLE.length;
-  return FULLSCREEN_STYLE_CYCLE[nextIdx]!;
+  return FULLSCREEN_STYLE_LABELS[current];
 }
 
 export function cycleNextSyncMode(current: LyricsDisplayMode): LyricsDisplayMode {
@@ -99,7 +52,7 @@ export function cycleNextSyncMode(current: LyricsDisplayMode): LyricsDisplayMode
 }
 
 /**
- * Shared mode switcher used across the home player, expanded lyrics, and full-screen view.
+ * Shared mode switcher used across the home player and expanded lyrics.
  * Persists user preference, reads the latest underlying playback position, and immediately
  * recomputes highlighting without interrupting or resetting audio playback.
  */
@@ -122,6 +75,5 @@ export function switchLyricsDisplayMode(nextMode: LyricsDisplayMode): void {
       })
     : undefined;
 
-  lyricsPlaybackSynchronizer.reset();
   useLyricsStore.getState().recomputeForMode(safeMode, livePositionMs);
 }

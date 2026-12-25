@@ -176,14 +176,6 @@ function candidatesFor(artist: string, title: string, album?: string, durationMs
   return found;
 }
 
-function rankLoadedMatches(
-  matches: LibraryTrackMatch[],
-  preferredLanguage?: string,
-): LibraryTrackMatch {
-  const sorted = sortLoadedMatches(matches, preferredLanguage);
-  return sorted[0]!;
-}
-
 function sortLoadedMatches(
   matches: LibraryTrackMatch[],
   preferredLanguage?: string,
@@ -234,23 +226,6 @@ export const lyricsLocalStorageService = {
       });
     }
     return sortLoadedMatches(matches, preferredLanguage);
-  },
-
-  findBestCachedForTrackSync(
-    artist: string,
-    title: string,
-    album?: string,
-    durationMs?: number,
-    preferredLanguage?: string,
-  ): LibraryTrackMatch | null {
-    const all = this.findAllCachedForTrackSync(
-      artist,
-      title,
-      album,
-      durationMs,
-      preferredLanguage,
-    );
-    return all.length > 0 ? all[0]! : null;
   },
 
   async saveDocument(
@@ -428,25 +403,6 @@ export const lyricsLocalStorageService = {
       lyricsHistoryService.removeDownloadEntry(previous.filePath);
     }
     return saved;
-  },
-
-  async findBestForTrack(
-    artist: string,
-    title: string,
-    album?: string,
-    durationMs?: number,
-    preferredLanguage?: string,
-  ): Promise<LibraryTrackMatch | null> {
-    const loadedMatches = await this.findAllForTrack(
-      artist,
-      title,
-      album,
-      durationMs,
-      preferredLanguage,
-    );
-    return loadedMatches.length > 0
-      ? rankLoadedMatches(loadedMatches, preferredLanguage)
-      : null;
   },
 
   async loadDocument(filePath: string): Promise<CanonicalLyricsDocument | null> {

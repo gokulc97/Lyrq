@@ -5,12 +5,33 @@ import com.lyrq.orbit.OrbitTimeline.Cue
 import com.lyrq.orbit.OrbitTimeline
 import org.json.JSONObject
 
+data class LyricTiming(val start: Int, val end: Int, val startMs: Long, val endMs: Long)
+
+private fun JSONObject.timing(key: String, textLength: Int): List<LyricTiming> {
+    val packed = optJSONArray(key) ?: return emptyList()
+    if (packed.length() % 4 != 0 || packed.length() / 4 > textLength) return emptyList()
+    val result = ArrayList<LyricTiming>(packed.length() / 4)
+    for (i in 0 until packed.length() step 4) {
+        val start = packed.optInt(i, -1)
+        val end = packed.optInt(i + 1, -1)
+        val startMs = packed.optLong(i + 2, -1L)
+        val endMs = packed.optLong(i + 3, -1L)
+        if (start < (result.lastOrNull()?.end ?: 0) || end <= start || end > textLength ||
+            startMs < 0 || endMs <= startMs) return emptyList()
+        result.add(LyricTiming(start, end, startMs, endMs))
+    }
+    return result
+}
+
 data class NativeLyricLine(
     val text: String,
     val startMs: Long,
     val endMs: Long,
     val outgoing: Boolean = false,
-    val translation: String? = null
+    val translation: String? = null,
+    val appleRight: Boolean = false,
+    val wordTiming: List<LyricTiming> = emptyList(),
+    val syllableTiming: List<LyricTiming> = emptyList()
 )
 
 data class ActiveLyricSnapshot(
@@ -70,6 +91,9 @@ object LyricsSyncStateManager {
                                 startMs = obj.optLong("startMs", 0L),
                                 endMs = obj.optLong("endMs", 0L),
                                 outgoing = obj.optBoolean("outgoing", false),
+                                appleRight = obj.optBoolean("appleRight", false),
+                                wordTiming = obj.timing("wordTiming", text.length),
+                                syllableTiming = obj.timing("syllableTiming", text.length),
                                 translation = obj.optString("translation", "").ifBlank { null }
                             )
                         )

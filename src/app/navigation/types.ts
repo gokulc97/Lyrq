@@ -6,8 +6,6 @@ export type RootStackParamList = {
   Splash: undefined;
   PermissionSetup: undefined;
   HomeLyrics: undefined;
-  FullScreenLyrics: undefined;
-  FullScreenMusicPlayer: undefined;
   LyricsSearch: {initialQuery?: string} | undefined;
   LyricsLibrary: undefined;
   CreateLyrics: undefined;

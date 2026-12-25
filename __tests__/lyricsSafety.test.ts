@@ -9,6 +9,7 @@ import {lyricsDiscoveryEngine} from '@/features/lyrics/engine/lyricsDiscoveryEng
 import {lyricsDocumentService} from '@/features/lyrics/services/lyricsDocumentService';
 import {lyricsDownloadService} from '@/features/lyrics/services/lyricsDownloadService';
 import {lyricsLocalStorageService as library} from '@/features/lyrics/services/lyricsLocalStorageService';
+import {lyricsSearchService} from '@/features/lyrics/services/lyricsSearchService';
 import {sameRecording} from '@/features/lyrics/services/trackSessionMatcher';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {NativeMusicSession} from '@/native/android/types';
@@ -180,4 +181,20 @@ it.each(['#FFFFFF', '#101114', '#0A84FF', '#18DD72'])('keeps color words readabl
     expect(ink.textShadowRadius).toBe(0);
     expect(ink.textShadowColor).toBe('transparent');
   }
+});
+
+it('finds saved languages through manual search offline without downloading or rewriting them', async () => {
+  const title = 'OfflineSearch';
+  const ta = await library.saveUniqueForTrackLanguage(documentFor(title, 'ta'), 'Created');
+  const en = await library.saveUniqueForTrackLanguage(documentFor(title), 'Downloads');
+  jest.spyOn(lyricsSearchService, 'getAllProviders').mockReturnValue([]);
+  const save = jest.spyOn(LyrqNative, 'saveLyricsJson');
+  const download = jest.spyOn(lyricsDownloadService, 'downloadProviderDocument');
+  const [card] = await lyricsSearchService.searchAllProviders({
+    artist, title, album: 'Studio', durationMs: 95000,
+  }, jest.fn());
+  expect(card).toMatchObject({providerId: 'library', status: 'found'});
+  expect(card!.items.map(item => item.libraryFilePath).sort()).toEqual([ta.filePath, en.filePath].sort());
+  expect(save).not.toHaveBeenCalled();
+  expect(download).not.toHaveBeenCalled();
 });

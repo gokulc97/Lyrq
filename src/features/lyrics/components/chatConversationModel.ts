@@ -1,6 +1,5 @@
 import {LyricsDisplayMode} from '@/core/types';
 import {
-  ActiveSyncState,
   LyricLine,
   LyricsDocument,
   LyricWord,
@@ -199,7 +198,6 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
   let lastRichCardSide: 'left' | 'right' = 'right';
   let lastMusicCardSide: 'left' | 'right' = 'left';
   let lastMusicPaletteIndex = -1;
-  let cardCount = 0;
   let richCardCount = 0;
   let musicCardCount = 0;
 
@@ -306,7 +304,6 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
         sessionSeparator,
       });
 
-      cardCount += 1;
       currentSide = cardSide === 'left' ? 'right' : 'left';
       currentRunCount = 0;
       bubblesSinceSpecialCard = 0;
@@ -455,71 +452,4 @@ export function getRevealedSyllableCount(
     }
   }
   return Math.max(1, revealed);
-}
-
-/**
- * Finds the next exact timeline event (line, word, syllable, phoneme, or typing gap onset)
- * so ChatLyricsView updates cleanly on exact musical boundaries without wasteful polling.
- */
-export function findNextChatBoundaryMs(
-  doc: LyricsDocument,
-  posMs: number,
-  syncState: ActiveSyncState,
-  displayMode: LyricsDisplayMode,
-): number | null {
-  let candidate: number | null = null;
-  const pick = (ms: number | undefined) => {
-    if (ms === undefined || ms <= posMs) return;
-    if (candidate === null || ms < candidate) {
-      candidate = ms;
-    }
-  };
-
-  if (syncState.lineIndex >= 0 && syncState.lineIndex < doc.lines.length) {
-    const activeLine = doc.lines[syncState.lineIndex]!;
-    pick(activeLine.endTimeMs);
-
-    if (displayMode !== 'line') {
-      const words = resolveBubbleWords(activeLine);
-      for (const word of words) {
-        pick(word.startTimeMs);
-        pick(word.endTimeMs);
-
-        if (displayMode === 'syllable' && word.syllables) {
-          for (const syl of word.syllables) {
-            pick(syl.startTimeMs);
-            pick(syl.endTimeMs);
-          }
-        }
-        if (displayMode === 'phoneme' && word.syllables) {
-          for (const syl of word.syllables) {
-            if (syl.phonemes) {
-              for (const ph of syl.phonemes) {
-                pick(ph.startTimeMs);
-                pick(ph.endTimeMs);
-              }
-            }
-          }
-        }
-      }
-    }
-
-    const nextLine = doc.lines[syncState.lineIndex + 1];
-    if (nextLine) {
-      pick(nextLine.startTimeMs);
-      if (
-        posMs >= activeLine.endTimeMs &&
-        nextLine.startTimeMs - activeLine.endTimeMs > 300
-      ) {
-        pick(activeLine.endTimeMs + 40);
-      }
-    }
-  } else {
-    const firstUpcoming = doc.lines.find(l => l.startTimeMs > posMs);
-    if (firstUpcoming) {
-      pick(firstUpcoming.startTimeMs);
-    }
-  }
-
-  return candidate;
 }

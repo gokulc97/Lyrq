@@ -249,7 +249,3 @@ export function resolveCinematicPalette(
   }
   return REFERENCE_BACKGROUND_PALETTE;
 }
-
-export function isCinematicBackground(effectType: VisualEffectType): boolean {
-  return effectType !== 'none';
-}

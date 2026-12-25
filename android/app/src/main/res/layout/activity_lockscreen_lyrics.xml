@@ -99,7 +99,7 @@
                 android:textColor="#78FFFFFF"
                 android:textSize="18sp" />
 
-            <TextView
+            <com.lyrq.native.TimedLyricTextView
                 android:id="@+id/lockscreen_active_line"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

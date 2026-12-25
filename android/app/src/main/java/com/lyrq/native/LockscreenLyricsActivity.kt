@@ -44,7 +44,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
     private lateinit var trackTitleView: TextView
     private lateinit var trackArtistView: TextView
     private lateinit var prevLineView: TextView
-    private lateinit var activeLineView: TextView
+    private lateinit var activeLineView: TimedLyricTextView
     private lateinit var nextLineView: TextView
     private lateinit var nextLine2View: TextView
     private lateinit var orbit: OrbitView
@@ -103,10 +103,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
 
         closeBtn.setOnClickListener { finish() }
         openAppBtn.setOnClickListener {
-            val launch = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra("lyrq_route", "FullScreenLyrics")
-            }
+            val launch = MainActivity.openLyrics(this)
             startActivity(launch)
             finish()
         }
@@ -140,6 +137,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         isShowing = false
+        activeLineView.sync(lastSnapshot?.positionMs ?: 0L, 0f)
         handler.removeCallbacks(tickRunnable)
     }
 
@@ -165,6 +163,8 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val canvasLyrics = (style == "orbit" || style == "fisheye" || style == "fisheye_visual") &&
             snapshot.orbitWords.isNotEmpty()
         val showCanvas = canvasLyrics || snapshot.interlude
+        val speed = if (!showCanvas && snapshot.isPlaying) session?.playbackSpeed ?: 1f else 0f
+        activeLineView.sync(snapshot.positionMs, speed)
         if (showCanvas) {
             // A seek within one line must also update the word animation.
             if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs ||
@@ -233,7 +233,9 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         nextLineView.typeface = typeface
         nextLine2View.typeface = typeface
 
-        activeLineView.textSize = baseSizeSp
+        val immersive = style == "fullscreen_immersive"
+        val apple = style == "apple_music"
+        activeLineView.textSize = if (immersive) baseSizeSp * 1.12f else baseSizeSp
         prevLineView.textSize = (baseSizeSp * 0.72f).coerceAtLeast(13f)
         nextLineView.textSize = (baseSizeSp * 0.74f).coerceAtLeast(13f)
         nextLine2View.textSize = (baseSizeSp * 0.65f).coerceAtLeast(12f)
@@ -276,22 +278,42 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val firstIndex = snapshot.activeLineIndex.coerceAtLeast(0)
         listOf(prevLineView, activeLineView, nextLineView, nextLine2View).forEachIndexed { index, view ->
             val active = index == 1
-            val outgoing = snapshot.allLines.getOrNull(firstIndex + index - 1)?.outgoing ?: (index % 2 == 0)
+            val line = snapshot.allLines.getOrNull(firstIndex + index - 1)
+            val outgoing = line?.outgoing ?: (index % 2 == 0)
             val inkBackground = when {
                 chat -> LyricStyle.bubbleColor(outgoing)
                 poster && active -> secondaryColor
                 prefs.lockscreenBackgroundMode == "solid_color" -> primaryColor
                 else -> Color.rgb(16, 17, 20)
             }
-            view.text = LyricInk.style(lines[index], inkBackground)
+            val styled = LyricInk.style(lines[index], inkBackground)
+            if (active) {
+                val timing = when {
+                    showCanvas || line == null || prefs.displayMode == "line" -> emptyList()
+                    prefs.displayMode == "syllable" -> line.syllableTiming.ifEmpty { line.wordTiming }
+                    else -> line.wordTiming
+                }
+                activeLineView.bind(styled, timing)
+            } else {
+                view.text = styled
+            }
             val params = view.layoutParams as LinearLayout.LayoutParams
             params.width = if (chat) LinearLayout.LayoutParams.WRAP_CONTENT else LinearLayout.LayoutParams.MATCH_PARENT
             params.gravity = if (chat && outgoing) Gravity.RIGHT else Gravity.LEFT
             view.layoutParams = params
             view.maxWidth = (resources.displayMetrics.widthPixels * 0.74f).toInt()
             view.visibility = if (view.text.isBlank()) View.GONE else View.VISIBLE
-            view.gravity = if (chat || poster) Gravity.START else Gravity.CENTER
-            view.alpha = if (chat && !active) 0.73f else 1f
+            view.gravity = when {
+                apple -> if (line?.appleRight == true) Gravity.RIGHT else Gravity.LEFT
+                chat || poster -> Gravity.START
+                else -> Gravity.CENTER
+            }
+            view.alpha = when {
+                active -> 1f
+                immersive -> 0.65f
+                chat -> 0.73f
+                else -> 1f
+            }
             val plate = chat || (poster && active)
             val x = if (plate) inset else 0
             view.setPadding(x, x * 2 / 3, x, x * 2 / 3)

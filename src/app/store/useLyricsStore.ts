@@ -1,4 +1,4 @@
-import {buildChatConversation} from '@/features/lyrics/components/chatConversationModel';
+import {nativeLyricsLines} from '@/features/lyrics/synchronization/nativeLyricsLines';
 import {LyricsDisplayMode} from '@/core/types';
 import {
   getEffectiveDocumentLanguage,
@@ -106,7 +106,6 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
     LyrqNative.setActiveLyricsPayload(null).catch(() => {});
     return;
   }
-  const bubbles = buildChatConversation(doc);
   const payload = {
     id: doc.id,
     title: doc.title,
@@ -117,13 +116,7 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
     language: doc.language,
     // One word track for Orbit and Fisheye, even when styles change mid-song.
     orbitWords: fisheyeCues(doc, 'word'),
-    lines: doc.lines.map((l, i) => ({
-      outgoing: bubbles[i]?.side === 'right',
-      text: l.isInstrumental ? '♪' : l.text,
-      startMs: l.startTimeMs,
-      endMs: l.endTimeMs,
-      translation: l.translation ?? null,
-    })),
+    lines: nativeLyricsLines(doc),
   };
   LyrqNative.setActiveLyricsPayload(JSON.stringify(payload)).catch(() => {});
 }

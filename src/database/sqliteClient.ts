@@ -99,7 +99,3 @@ export function getDatabase(): DatabaseAdapter {
   }
   return dbInstance;
 }
-
-export function setDatabaseForTesting(adapter: DatabaseAdapter): void {
-  dbInstance = adapter;
-}

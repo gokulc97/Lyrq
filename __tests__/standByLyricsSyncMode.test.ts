@@ -39,7 +39,7 @@ import {
 import {KaraokeLineText} from '@/features/lyrics/components/KaraokeLineText';
 import {SyllableText} from '@/features/lyrics/components/SyllableText';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
-import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
+import * as nativeBridge from '@/native/android/LyrqNative';
 import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
@@ -50,7 +50,6 @@ import {
   computeSyllableHighlightFrame,
 } from '@/features/lyrics/synchronization/karaokeLineSpec';
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
-import {lyricsPlaybackSynchronizer} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {allocateProportionalTimings} from '@/features/lyrics/synchronization/timingAllocator';
 import {fisheyeCues, orbitCues} from '@/features/lyrics/synchronization/orbitCues';
@@ -83,7 +82,6 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       lyricsDisplayMode: 'word',
       lyricsPresentation: 'apple_music',
     });
-    lyricsPlaybackSynchronizer.reset();
   });
 
   it('defaults StandBy lyrics display mode to WORD', () => {
@@ -134,7 +132,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     useLyricsStore.getState().setDocument(document, 'word');
     useLyricsStore.getState().updatePosition(6000, 'word');
     for (const presentation of ['chat_messages', 'active_word', 'poster', 'apple_music',
-      'classic_karaoke', 'fullscreen_immersive', 'minimal_centered'] as const) {
+      'fullscreen_immersive', 'minimal_centered'] as const) {
       let tree: renderer.ReactTestRenderer;
       act(() => {
         tree = renderer.create(React.createElement(SynchronizedLyricsView, {
@@ -471,47 +469,6 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       }
     }
 
-    // 3. FullScreenLyricsScreen opens icon-based top bar + Hamburger menu without phoneme sync switch
-    let fullScreenTree: renderer.ReactTestRenderer | null = null;
-    const mockFullNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
-    const mockFullRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
-    try {
-      act(() => {
-        fullScreenTree = renderer.create(
-          React.createElement(FullScreenLyricsScreen, {navigation: mockFullNav, route: mockFullRoute}),
-        );
-      });
-      const menuBtn = fullScreenTree!.root
-        .findAllByType(Pressable)
-        .find(n => n.props.testID === 'fullscreen-lyrics-menu');
-      expect(menuBtn).toBeTruthy();
-      act(() => menuBtn!.props.onPress());
-
-      const lyricsExpander = fullScreenTree!.root
-        .findAllByType(Pressable)
-        .find(n => n.props.testID === 'fullscreen-menu-lyrics-mode-expander');
-      expect(lyricsExpander).toBeTruthy();
-      expect(extractText(lyricsExpander!.children)).toContain('WORD');
-      act(() => lyricsExpander!.props.onPress());
-
-      // Tap SYLLABLE chip -> updates shared store state
-      const sylChip = fullScreenTree!.root
-        .findAllByType(Pressable)
-        .find(n => n.props.testID === 'menu-sync-mode-syllable');
-      expect(sylChip).toBeTruthy();
-      act(() => sylChip!.props.onPress());
-      expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
-
-      // PHONEME chip is removed from presentation mode selector
-      const phnChip = fullScreenTree!.root
-        .findAllByType(Pressable)
-        .find(n => n.props.testID === 'menu-sync-mode-phoneme');
-      expect(phnChip).toBeUndefined();
-    } finally {
-      if (fullScreenTree) {
-        act(() => fullScreenTree!.unmount());
-      }
-    }
   });
 
   it('highlights complete words uniformly in WORD mode, retains cumulative brightness in SYLLABLE/PHONEME, and recalculates on backward seek', () => {
@@ -948,141 +905,43 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     }
   });
 
-  it('renders icon-only Back/Search/Hamburger top bar, expandable Lyrics/Visual menu drawers, and auto-hides controls after 3s of inactivity', () => {
+  it('opens the expanded Home pane on an Android surface request and restores controls on tap', () => {
     jest.useFakeTimers();
-    const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
-    const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
-    useLyricsStore.getState().setDocument(sampleLineDoc, 'word');
-    useSettingsStore.getState().updateSettings({
-      lyricsPresentation: 'apple_music',
-      lyricsDisplayMode: 'word',
+    let open!: () => void;
+    const remove = jest.fn();
+    const bridge = jest.spyOn(nativeBridge, 'onOpenExpandedLyrics').mockImplementation(callback => {
+      open = callback;
+      return remove;
     });
-
-    const extractText = (item: any): string => {
-      if (typeof item === 'string' || typeof item === 'number') return String(item);
-      if (Array.isArray(item)) return item.map(extractText).join('');
-      if (item && item.children) return extractText(item.children);
-      return '';
-    };
-
-    let fsTree: renderer.ReactTestRenderer | null = null;
+    const navigation = {navigate: jest.fn(), isFocused: jest.fn(() => false)} as any;
+    const route = {key: 'HomeLyrics', name: 'HomeLyrics'} as any;
+    useLyricsStore.getState().setDocument(sampleLineDoc, 'word');
+    useSettingsStore.getState().updateSettings({homeControlsAutoHide: true, homeControlsAutoHideMs: 3000});
+    let tree: renderer.ReactTestRenderer | null = null;
     try {
-      act(() => {
-        fsTree = renderer.create(
-          React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
-        );
-      });
-
-      const allTexts = () =>
-        fsTree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
-      expect(allTexts()).not.toContain('Karaoke');
-      expect(allTexts()).not.toContain('Word Track');
-      expect(allTexts()).not.toContain('← Back');
-      expect(allTexts()).not.toContain('Search');
-      expect(allTexts()).not.toContain('Studio');
-
-      const findBtn = (id: string) =>
-        fsTree!.root.findAllByType(Pressable).find(n => n.props.testID === id);
-
-      const backBtn = findBtn('fullscreen-lyrics-back');
-      const searchBtn = findBtn('fullscreen-lyrics-search');
-      const menuBtn = findBtn('fullscreen-lyrics-menu');
-      expect(backBtn).toBeTruthy();
-      expect(searchBtn).toBeTruthy();
-      expect(menuBtn).toBeTruthy();
-
-      act(() => backBtn!.props.onPress());
-      expect(mockNav.goBack).toHaveBeenCalledTimes(1);
-
-      act(() => searchBtn!.props.onPress());
-      expect(mockNav.navigate).toHaveBeenCalledWith('LyricsSearch');
-
-      // Open Hamburger menu
-      act(() => menuBtn!.props.onPress());
-      const findView = (id: string) =>
-        fsTree!.root.findAll(n => n.type === View && n.props.testID === id);
-      expect(findView('fullscreen-menu-drawer')).toHaveLength(1);
-      expect(findBtn('fullscreen-menu-studio')).toBeTruthy();
-      expect(findBtn('fullscreen-lyrics-info-eye')).toBeTruthy();
-
-      // Expanders start collapsed until tapped
-      expect(findView('fullscreen-menu-lyrics-mode-content')).toHaveLength(0);
-      expect(findView('fullscreen-menu-visual-mode-content')).toHaveLength(0);
-
-      // Expand Lyrics Mode & switch style to Chat
-      act(() => findBtn('fullscreen-menu-lyrics-mode-expander')!.props.onPress());
-      expect(findView('fullscreen-menu-lyrics-mode-content')).toHaveLength(1);
-      act(() => findBtn('menu-style-chat_messages')!.props.onPress());
-      expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
-      act(() => findBtn('menu-style-orbit')!.props.onPress());
-      expect(useSettingsStore.getState().lyricsPresentation).toBe('orbit');
-      expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe('orbit');
-      for (const name of ['fisheye', 'fisheye_visual']) {
-        act(() => findBtn(`menu-style-${name}`)!.props.onPress());
-        expect(useSettingsStore.getState().lyricsPresentation).toBe(name);
-        expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe(name);
-      }
-      act(() => findBtn('menu-style-apple_music')!.props.onPress());
-      expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
-
-      // Expand Background Visuals & select the reference treatment.
-      act(() => findBtn('fullscreen-menu-visual-mode-expander')!.props.onPress());
-      expect(findView('fullscreen-menu-visual-mode-content')).toHaveLength(1);
-      act(() => findBtn('menu-visual-reference_gradient')!.props.onPress());
-      expect(useSettingsStore.getState().visualEffects.effectType).toBe('reference_gradient');
-      expect(useSettingsStore.getState().visualEffects.enabled).toBe(true);
-
-      // Navigate to Studio from menu
-      act(() => findBtn('fullscreen-menu-studio')!.props.onPress());
-      expect(mockNav.navigate).toHaveBeenCalledWith('LyricsAnimationStudio');
-      expect(findView('fullscreen-menu-drawer')).toHaveLength(0);
-
-      const findOverlay = () =>
-        fsTree!.root.find(
-          n => n.type === View && n.props.testID === 'fullscreen-lyrics-controls',
-        );
-
-      expect(findOverlay().props.pointerEvents).toBe('auto');
-
-      // After 2500ms without touch -> still visible
-      act(() => {
-        jest.advanceTimersByTime(2500);
-      });
-      expect(findOverlay().props.pointerEvents).toBe('auto');
-
-      // Touching resets the 3s timer
-      const rootCaptureView = fsTree!.root.find(
-        n => n.type === View && typeof n.props.onStartShouldSetResponderCapture === 'function',
-      );
-      act(() => {
-        const shouldCapture = rootCaptureView.props.onStartShouldSetResponderCapture();
-        expect(shouldCapture).toBe(false);
-      });
-
-      // Another 2500ms (< 3000ms since touch) -> still visible!
-      act(() => {
-        jest.advanceTimersByTime(2500);
-      });
-      expect(findOverlay().props.pointerEvents).toBe('auto');
-
-      // Reaching 3000ms with no touch -> hides all controls cleanly
-      act(() => {
-        jest.advanceTimersByTime(600);
-      });
-      expect(findOverlay().props.pointerEvents).toBe('none');
-
-      // Touching anywhere brings controls back immediately
-      act(() => {
-        rootCaptureView.props.onStartShouldSetResponderCapture();
-      });
-      expect(findOverlay().props.pointerEvents).toBe('auto');
+      act(() => { tree = renderer.create(React.createElement(HomeLyricsScreen, {navigation, route})); });
+      act(() => open());
+      expect(navigation.navigate).toHaveBeenCalledWith('HomeLyrics');
+      const controls = () => tree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'});
+      expect(controls().props.pointerEvents).toBe('none');
+      const tap = () => tree!.root.findByProps({testID: 'home-screen-root'}).props.onStartShouldSetResponderCapture();
+      act(() => { tap(); jest.advanceTimersByTime(2500); });
+      act(() => { tap(); jest.advanceTimersByTime(2500); });
+      expect(controls().props.pointerEvents).toBe('auto');
+      act(() => { jest.advanceTimersByTime(600); });
+      expect(controls().props.pointerEvents).toBe('none');
+      navigation.isFocused.mockReturnValue(true);
+      act(() => open());
+      expect(navigation.navigate).toHaveBeenCalledTimes(1);
+      act(() => tree!.root.findByProps({testID: 'home-lyrics-collapse-btn'}).props.onPress());
+      expect(tree!.root.findByProps({testID: 'home-player-card'})).toBeTruthy();
     } finally {
+      if (tree) act(() => tree!.unmount());
+      bridge.mockRestore();
       jest.clearAllTimers();
       jest.useRealTimers();
-      if (fsTree) {
-        act(() => fsTree!.unmount());
-      }
     }
+    expect(remove).toHaveBeenCalled();
   });
 
   it('scales highlighted and completed text cumulatively across LINE, WORD, SYLLABLE, and PHONEME until line completion', () => {

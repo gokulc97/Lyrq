@@ -96,7 +96,7 @@ export const MusicSourcesScreen: React.FC<Partial<Props>> = ({navigation}) => {
       <BoxySectionHeader theme={theme} label="External Lyrics Providers" withDivider />
       <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
         LRCLIB, NetEase (YRC/LRC), and Lyrics.ovh are active automatically. Configure
-        self-hosted LiriQo, forced-alignment, or Genius credentials below:
+        self-hosted LiriQo, a custom lyrics provider or Genius below.
       </Text>
 
       <BoxyCard theme={theme}>
@@ -117,7 +117,7 @@ export const MusicSourcesScreen: React.FC<Partial<Props>> = ({navigation}) => {
         <TextInput
           value={endpoint}
           onChangeText={setEndpoint}
-          placeholder="Custom Lyrics / Alignment API URL (https://...)"
+          placeholder="Custom Lyrics API URL (https://...)"
           placeholderTextColor={theme.textMuted}
           style={[
             styles.input,

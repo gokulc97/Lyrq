@@ -406,7 +406,6 @@ describe('Canonical Lyrics JSON, Storage, Multi-Provider Search & 7-Stage Editor
       jest
         .spyOn(lyricsDiscoveryEngine.lyricsOvhProvider, 'search')
         .mockRejectedValue(new Error('Simulated network failure'));
-      jest.spyOn(lyricsDiscoveryEngine.embeddedProvider, 'search').mockResolvedValue([]);
 
       const progressSnapshots: number[] = [];
       const cards = await lyricsSearchService.searchAllProviders(
@@ -418,6 +417,7 @@ describe('Canonical Lyrics JSON, Storage, Multi-Provider Search & 7-Stage Editor
       expect(cards).toHaveLength(7);
 
       const byId = Object.fromEntries(cards.map(c => [c.providerId, c]));
+      expect(byId.library!.status).toBe('not_found');
       expect(byId.lrclib!.status).toBe('found');
       expect(byId.lrclib!.items).toHaveLength(1);
       expect(byId.netease!.status).toBe('not_found');

@@ -28,7 +28,6 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {fromLyricsDocumentToCanonical} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {HomeLyricsScreen} from '@/features/lyrics/screens/HomeLyricsScreen';
-import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
 import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
 import {
   normalizeVisualEffectType,
@@ -100,34 +99,28 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     return '';
   };
 
-  it('moves Eye icon into FullScreenLyrics hamburger menu and navigates to Info preserving song & position', () => {
+  it('opens details from expanded Home lyrics without losing the song or position', () => {
     jest.useFakeTimers();
     useLyricsStore.getState().setDocument(sampleLrclibDoc, 'word');
     useLyricsStore.getState().updatePosition(3200, 'word');
 
     const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
-    const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
+    const mockRoute = {key: 'HomeLyrics', name: 'HomeLyrics'} as any;
 
     let tree: renderer.ReactTestRenderer | null = null;
     try {
       act(() => {
         tree = renderer.create(
-          React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
+          React.createElement(HomeLyricsScreen, {navigation: mockNav, route: mockRoute}),
         );
       });
 
-      // Open hamburger menu first to reveal Eye / Lyrics Information entry
-      const menuBtn = tree!.root
-        .findAllByType(Pressable)
-        .find(n => n.props.testID === 'fullscreen-lyrics-menu');
-      expect(menuBtn).toBeTruthy();
-      act(() => menuBtn!.props.onPress());
-
+      act(() => tree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress());
       const eyeBtn = tree!.root
         .findAllByType(Pressable)
-        .find(n => n.props.testID === 'fullscreen-lyrics-info-eye');
+        .find(n => n.props.testID === 'home-lyrics-details-icon');
       expect(eyeBtn).toBeTruthy();
-      expect(eyeBtn!.props.accessibilityLabel).toBe('Lyrics Information');
+      expect(eyeBtn!.props.accessibilityLabel).toBe('Lyrics details');
 
       act(() => {
         eyeBtn!.props.onPress();
@@ -953,34 +946,29 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
       if (studioBgTree) act(() => studioBgTree!.unmount());
     }
 
-    // Both HomeLyricsScreen Card AND FullScreenLyricsScreen use the same atmospheric layer.
+    // The same atmospheric layer stays mounted through Home expansion.
     useLyricsStore.getState().setDocument(sampleLrclibDoc, 'word');
     const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
     const mockHomeRoute = {key: 'HomeLyrics', name: 'HomeLyrics'} as any;
-    const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
     let cardTree: renderer.ReactTestRenderer | null = null;
-    let fsTree: renderer.ReactTestRenderer | null = null;
     try {
       act(() => {
         cardTree = renderer.create(
           React.createElement(HomeLyricsScreen, {navigation: mockNav, route: mockHomeRoute}),
         );
-        fsTree = renderer.create(
-          React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
-        );
       });
       expect(cardTree!.root.findByProps({testID: 'music-effects-card-reference_gradient'})).toBeTruthy();
-      expect(fsTree!.root.findByProps({testID: 'music-effects-fullscreen-reference_gradient'})).toBeTruthy();
+      act(() => cardTree!.root.findByProps({testID: 'home-lyrics-fullscreen-btn'}).props.onPress());
+      expect(cardTree!.root.findByProps({testID: 'home-expanded-lyrics-overlay'})).toBeTruthy();
+      expect(cardTree!.root.findByProps({testID: 'music-effects-card-reference_gradient'})).toBeTruthy();
 
       // None remains mounted as an exact black, effect-free canvas instead of exposing the theme.
       act(() => {
         useSettingsStore.getState().updateVisualEffects({effectType: 'none', enabled: true});
       });
       expect(cardTree!.root.findByProps({testID: 'music-effects-card-none'})).toBeTruthy();
-      expect(fsTree!.root.findByProps({testID: 'music-effects-fullscreen-none'})).toBeTruthy();
     } finally {
       if (cardTree) act(() => cardTree!.unmount());
-      if (fsTree) act(() => fsTree!.unmount());
       useSettingsStore.getState().updateVisualEffects({effectType: 'reference_gradient', enabled: true});
     }
   });

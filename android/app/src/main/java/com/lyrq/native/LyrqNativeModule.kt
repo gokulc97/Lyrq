@@ -621,9 +621,22 @@ class LyrqNativeModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
-    override fun onNewIntent(intent: Intent?) = Unit
+    @ReactMethod
+    fun consumeLyricsRequest(promise: Promise) {
+        reactContext.runOnUiQueueThread {
+            val activity = reactContext.currentActivity as? com.lyrq.MainActivity
+            promise.resolve(activity?.consumeLyricsRequest() == true)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        if (com.lyrq.MainActivity.requestsLyrics(intent)) emitEvent("OpenExpandedLyrics", null)
+    }
 
     override fun onHostResume() {
+        if (com.lyrq.MainActivity.requestsLyrics(reactContext.currentActivity?.intent)) {
+            emitEvent("OpenExpandedLyrics", null)
+        }
         mediaTracker.refreshActiveSessions()
     }
 

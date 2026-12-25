@@ -83,7 +83,7 @@ export const LyricsSyncEditorScreen: React.FC<Props> = ({navigation, route}) => 
     : session?.durationMs || doc?.metadata.durationMs || 180_000;
   const activeIsPlaying = hasLocalAudio ? localPlaying : Boolean(session?.isPlaying);
 
-  const lines = doc?.tracks[0]?.lines ?? [];
+  const lines = useMemo(() => doc?.tracks[0]?.lines ?? [], [doc]);
   const selectedLineIdx = Math.max(0, lines.findIndex(l => l.id === editor.selectedLineId));
   const selectedLine = lines.find(l => l.id === editor.selectedLineId) ?? lines[0];
 

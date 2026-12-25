@@ -14,7 +14,6 @@ import {
   SyncLevel,
 } from '../models/lyrics';
 import {CustomProvider} from '../providers/CustomProvider';
-import {EmbeddedLyricsProvider} from '../providers/EmbeddedLyricsProvider';
 import {GeniusProvider} from '../providers/GeniusProvider';
 import {ILyricsProvider} from '../providers/ILyricsProvider';
 import {LiriQoProvider} from '../providers/LiriQoProvider';
@@ -120,7 +119,6 @@ export function applyAutoPhonemeEnrichment(doc: LyricsDocument): LyricsDocument 
  *   phoneme > syllable > character > word > line > plain
  */
 export class LyricsDiscoveryEngine {
-  readonly embeddedProvider = new EmbeddedLyricsProvider();
   readonly liriqoProvider = new LiriQoProvider();
   readonly customProvider = new CustomProvider();
   readonly lrclibProvider = new LrclibProvider();
@@ -130,7 +128,6 @@ export class LyricsDiscoveryEngine {
 
   private getProviders(): ILyricsProvider[] {
     return [
-      this.embeddedProvider,
       this.liriqoProvider,
       this.customProvider,
       this.lrclibProvider,
@@ -469,4 +466,3 @@ export class LyricsDiscoveryEngine {
 }
 
 export const lyricsDiscoveryEngine = new LyricsDiscoveryEngine();
-export const lyricsProviderManager = lyricsDiscoveryEngine;

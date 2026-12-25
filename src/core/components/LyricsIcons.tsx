@@ -110,14 +110,6 @@ export const SearchIcon: React.FC<IconProps> = ({size = 19, color = '#FFFFFF'}) 
   );
 };
 
-export const HamburgerMenuIcon: React.FC<IconProps> = ({size = 20, color = '#FFFFFF'}) => {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path d="M4 7H20M4 12H20M4 17H20" stroke={color} strokeWidth={2.1} strokeLinecap="round" />
-    </Svg>
-  );
-};
-
 export const SettingsIcon: React.FC<IconProps> = ({size = 19, color = '#FFFFFF'}) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -126,20 +118,6 @@ export const SettingsIcon: React.FC<IconProps> = ({size = 19, color = '#FFFFFF'}
         d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
         stroke={color}
         strokeWidth={1.8}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-};
-
-export const ExpandIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M15 3H21V9M9 21H3V15M21 3L14 10M3 21L10 14"
-        stroke={color}
-        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -237,20 +215,6 @@ export const OverlayIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'})
   );
 };
 
-export const HistoryIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M3 12A9 9 0 1 0 6 5.3L3 8M3 3V8H8M12 7V12L15.5 14"
-        stroke={color}
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-};
-
 export const AppleMapsBrandIcon: React.FC<IconProps> = ({size = 12, color = '#FFFFFF'}) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -338,25 +302,6 @@ export const NextTrackIcon: React.FC<IconProps> = ({size = 22, color = '#FFFFFF'
   );
 };
 
-export const QuoteBubbleIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M4.5 6.5C4.5 5.1 5.6 4 7 4H17C18.4 4 19.5 5.1 19.5 6.5V14.5C19.5 15.9 18.4 17 17 17H10.5L6.5 20.5V17H7C5.6 17 4.5 15.9 4.5 14.5V6.5Z"
-        stroke={color}
-        strokeWidth={1.9}
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M9.5 9.5H10.5V11.2C10.5 12 9.9 12.5 9.2 12.5M13.5 9.5H14.5V11.2C14.5 12 13.9 12.5 13.2 12.5"
-        stroke={color}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-      />
-    </Svg>
-  );
-};
-
 export const PlaylistIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -392,34 +337,6 @@ export const ChevronRightIcon: React.FC<IconProps> = ({size = 14, color = '#FFFF
         strokeWidth={2.2}
         strokeLinecap="square"
         strokeLinejoin="miter"
-      />
-    </Svg>
-  );
-};
-
-export const ChevronUpIcon: React.FC<IconProps> = ({size = 20, color = '#FFFFFF'}) => {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M6 15L12 9L18 15"
-        stroke={color}
-        strokeWidth={2.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-};
-
-export const ChevronDownIcon: React.FC<IconProps> = ({size = 20, color = '#FFFFFF'}) => {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M6 9L12 15L18 9"
-        stroke={color}
-        strokeWidth={2.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
       />
     </Svg>
   );

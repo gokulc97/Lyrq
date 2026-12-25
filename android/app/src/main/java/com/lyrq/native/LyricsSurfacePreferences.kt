@@ -29,7 +29,6 @@ data class SurfacePrefsSnapshot(
     val orbitFontFamily: String = "poppins",
     val lockscreenAutoShowOnLock: Boolean = true,
     val lockscreenShowTrackHeader: Boolean = true,
-    val lockscreenVisualEffect: String = "reference_gradient",
 
     val notificationEnabled: Boolean = true,
     val notificationOnlyWhilePlaying: Boolean = true,
@@ -114,7 +113,6 @@ object LyricsSurfacePreferences {
                 orbitFontFamily = orbitFamily,
                 lockscreenAutoShowOnLock = l?.optBoolean("autoShowOnLock", true) ?: true,
                 lockscreenShowTrackHeader = l?.optBoolean("showTrackHeader", true) ?: true,
-                lockscreenVisualEffect = l?.optString("visualEffect", "reference_gradient") ?: "reference_gradient",
 
                 notificationEnabled = n?.optBoolean("enabled", true) ?: true,
                 notificationOnlyWhilePlaying = n?.optBoolean("onlyWhilePlaying", true) ?: true,

@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
@@ -31,14 +31,14 @@ export const AboutDiagnosticsScreen: React.FC<Partial<Props>> = ({navigation}) =
   const setDiagnostics = useSystemStore(s => s.setDiagnostics);
   const [cacheCount, setCacheCount] = useState(() => lyricsCacheRepository.count());
 
-  const refreshDiagnostics = async () => {
+  const refreshDiagnostics = useCallback(async () => {
     const next = await LyrqNative.getServiceDiagnostics();
     setDiagnostics(next);
-  };
+  }, [setDiagnostics]);
 
   useEffect(() => {
     refreshDiagnostics().catch(() => {});
-  }, []);
+  }, [refreshDiagnostics]);
 
   const handleClearCache = () => {
     lyricsCacheRepository.clearAll();

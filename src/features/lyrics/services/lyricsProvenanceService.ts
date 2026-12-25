@@ -181,8 +181,8 @@ export function getProviderCapabilitiesCatalog(): ProviderCapabilityEntry[] {
       notes: 'Supplies unsynchronized plain lyrics only',
     },
     {
-      id: 'embedded',
-      name: 'Embedded / Local',
+      id: 'library',
+      name: 'Local Library',
       configured: true,
       requiresConfiguration: false,
       lyricsSupport: 'Supported (if present)',
@@ -190,8 +190,8 @@ export function getProviderCapabilitiesCatalog(): ProviderCapabilityEntry[] {
       word: 'conditional',
       syllable: 'conditional',
       phoneme: 'not_provided',
-      formats: 'Local LRC / TTML / JSON',
-      notes: 'Capabilities depend on the local or embedded lyrics file',
+      formats: 'Saved Lyrq JSON',
+      notes: 'Timing depends on the saved lyrics for each language',
     },
     {
       id: 'custom',
@@ -204,7 +204,7 @@ export function getProviderCapabilitiesCatalog(): ProviderCapabilityEntry[] {
       syllable: 'unknown',
       phoneme: 'unknown',
       formats: 'Custom JSON API',
-      notes: 'Capabilities depend on the user-configured alignment or API endpoint',
+      notes: 'Capabilities depend on the user-configured lyrics endpoint',
     },
   ];
 }

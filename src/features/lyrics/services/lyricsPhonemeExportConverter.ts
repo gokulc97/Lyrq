@@ -507,8 +507,6 @@ export function buildLyrqPhonemeDownloadDocument(
   return result;
 }
 
-export const buildDashLockPhonemeDownloadDocument = buildLyrqPhonemeDownloadDocument;
-
 export function buildSuggestedPhonemeJsonFilename(doc: CanonicalLyricsDocument): string {
   const safeArtist = sanitizeFilenamePart(doc.metadata.artist, 'Artist');
   const safeTitle = sanitizeFilenamePart(doc.metadata.title, 'Song');

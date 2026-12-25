@@ -48,7 +48,7 @@ import {LyrqMark, SignalSleeve} from '@/core/components/LyrqMark';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {computeContrastRatio, hexWithAlpha, normalizeHexColor} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {isCanvasPresentation} from '@/core/types';
+import {isCanvasPresentation, LYRICS_PRESENTATIONS} from '@/core/types';
 import {formatDurationMs} from '@/core/utils/formatTime';
 import {getEffectiveDocumentLanguage} from '@/core/utils/syllabifier';
 import {LyricsBackgroundPopup} from '@/features/lyrics/components/LyricsBackgroundPopup';
@@ -61,9 +61,7 @@ import {
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 import {
   cycleNextSyncMode,
-  FULLSCREEN_STYLE_CYCLE,
   getFullScreenStyleLabel,
-  normalizeFullScreenStyle,
   normalizePresentationDisplayMode,
   switchLyricsDisplayMode,
 } from '@/features/lyrics/synchronization/lyricsModeController';
@@ -73,7 +71,7 @@ import {MusicInfoPanel} from '@/features/music/components/MusicInfoPanel';
 import {PlaybackControls} from '@/features/music/components/PlaybackControls';
 import {MusicVisualEffectsLayer} from '@/features/visuals/components/MusicVisualEffectsLayer';
 import {normalizeVisualEffectType} from '@/features/visuals/utils/lyricsEnergy';
-import {getPlayerCutout, LyrqNative, PlayerCutout} from '@/native/android/LyrqNative';
+import {getPlayerCutout, LyrqNative, onOpenExpandedLyrics, PlayerCutout} from '@/native/android/LyrqNative';
 import {playerEdges} from '../components/playerEdges';
 import {startPreview, stopPreview} from '../services/previewTrack';
 
@@ -326,6 +324,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     runGpuTransition(isLandscape ? 16 : 0, isLandscape ? 0 : 16);
   }, [clearHideTimer, isLandscape, runGpuTransition]);
 
+  const openRequestedLyrics = useRef(expandLyricsPane);
+  openRequestedLyrics.current = expandLyricsPane;
+  useEffect(() => onOpenExpandedLyrics(() => {
+    if (!navigation.isFocused()) navigation.navigate('HomeLyrics');
+    openRequestedLyrics.current();
+  }), [navigation]);
+
   const expandPlayerPane = useCallback(() => {
     setStylesOpen(false);
     setBgStudioOpen(false);
@@ -349,6 +354,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navigation.isFocused?.() === false) return false;
       if (bgStudioOpen) {
         setBgStudioOpen(false);
         return true;
@@ -364,14 +370,13 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       return false;
     });
     return () => sub.remove();
-  }, [bgStudioOpen, stylesOpen, expandedPane, collapseToSplit]);
+  }, [bgStudioOpen, stylesOpen, expandedPane, collapseToSplit, navigation]);
 
   const stageTransitionStyle = useAnimatedStyle(() => ({
     opacity: paneOpacity.value,
     transform: [{translateX: paneShiftX.value}, {translateY: paneShiftY.value}],
   }));
 
-  const effectivePresentation = normalizeFullScreenStyle(presentation);
   const displayMode = normalizePresentationDisplayMode(rawDisplayMode);
   const syncLetter =
     displayMode === 'line' ? 'L' : displayMode === 'syllable' ? 'S' : 'W';
@@ -408,7 +413,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     : '';
   const canSwitchLanguage = availableLanguages.length > 1;
   const activeLyricsFontId = normalizeLyricsFontFamily(
-    isCanvasPresentation(effectivePresentation) ? appFont.fontFamily : lyricsStyle.fontFamily,
+    isCanvasPresentation(presentation) ? appFont.fontFamily : lyricsStyle.fontFamily,
     customFonts,
   );
   const activeLyricsFontOption =
@@ -830,7 +835,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     <SynchronizedLyricsView
       document={document}
       styleSettings={lyricsStyle}
-      presentation={effectivePresentation}
+      presentation={presentation}
       displayMode={document?.syncLevel === 'plain' ? 'line' : displayMode}
       isLoading={isLoading && !document}
       error={error}
@@ -1350,8 +1355,8 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 </Pressable>
               </View>
               <View style={styles.pickerGrid}>
-                {FULLSCREEN_STYLE_CYCLE.map(id => {
-                  const active = id === effectivePresentation;
+                {LYRICS_PRESENTATIONS.map(id => {
+                  const active = id === presentation;
                   return (
                     <Pressable
                       key={id}

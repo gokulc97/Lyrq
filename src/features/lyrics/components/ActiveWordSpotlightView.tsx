@@ -49,7 +49,6 @@ interface FocusWordSlotProps {
   activeColor: string;
   completedColor: string;
   upcomingColor: string;
-  glowColor: string;
   basePositionMs: number;
   baseUpdatedAtMs: number;
   isPlaying: boolean;
@@ -65,7 +64,6 @@ const FocusWordSlot: React.FC<FocusWordSlotProps> = ({
   activeColor,
   completedColor,
   upcomingColor,
-  glowColor,
   basePositionMs,
   baseUpdatedAtMs,
   isPlaying,
@@ -411,7 +409,6 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
               activeColor={resolvedColors.activeColor}
               completedColor={resolvedColors.completedColor}
               upcomingColor={resolvedColors.upcomingColor}
-              glowColor={resolvedColors.glowColor}
               basePositionMs={basePositionMs}
               baseUpdatedAtMs={baseUpdatedAtMs}
               isPlaying={isPlaying}

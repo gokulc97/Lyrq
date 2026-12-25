@@ -1,5 +1,6 @@
 package com.lyrq
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,26 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
+
+    companion object {
+        private const val ACTION_LYRICS = "com.lyrq.action.EXPAND_LYRICS"
+
+        fun openLyrics(context: Context) = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_LYRICS
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+
+        fun requestsLyrics(intent: Intent?): Boolean =
+            intent?.action == ACTION_LYRICS || intent?.getStringExtra("lyrq_route") == "FullScreenLyrics"
+    }
+
+    // Read on the UI thread once Home is ready, including on a cold launch.
+    fun consumeLyricsRequest(): Boolean {
+        if (!requestsLyrics(intent)) return false
+        intent.removeExtra("lyrq_route")
+        if (intent.action == ACTION_LYRICS) intent.action = null
+        return true
+    }
 
     override fun getMainComponentName(): String = "Lyrq"
 
@@ -53,7 +74,7 @@ class MainActivity : ReactActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
         setIntent(intent)
+        super.onNewIntent(intent)
     }
 }

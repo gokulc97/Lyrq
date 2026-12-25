@@ -21,6 +21,8 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.lyrq.MainActivity
 import com.lyrq.R
+import com.lyrq.orbit.LyricInk
+import kotlin.math.roundToInt
 
 /**
  * Draggable Floating Lyrics Pill Overlay (SYSTEM_ALERT_WINDOW).
@@ -30,6 +32,9 @@ class FloatingLyricsOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var lastPrefs: SurfacePrefsSnapshot? = null
+    private var lastSnapshot: ActiveLyricSnapshot? = null
+    private var lastAccent: String? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -122,10 +127,7 @@ class FloatingLyricsOverlayService : Service() {
             renderOverlay()
         }
         view.findViewById<TextView>(R.id.floating_open_btn).setOnClickListener {
-            val open = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra("lyrq_route", "FullScreenLyrics")
-            }
+            val open = MainActivity.openLyrics(this)
             startActivity(open)
         }
         view.findViewById<TextView>(R.id.floating_close_btn).setOnClickListener {
@@ -144,6 +146,8 @@ class FloatingLyricsOverlayService : Service() {
         } catch (_: Exception) {
         }
         overlayView = null
+        lastPrefs = null
+        lastSnapshot = null
     }
 
     private fun renderOverlay() {
@@ -157,6 +161,19 @@ class FloatingLyricsOverlayService : Service() {
         }
         view.visibility = View.VISIBLE
 
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val previous = lastSnapshot
+        val accent = session?.artworkAccentColor ?: session?.artworkSecondaryColor
+        val params = layoutParams ?: return
+        val metrics = resources.displayMetrics
+        fun dp(value: Int) = (value * metrics.density).roundToInt()
+        val compact = prefs.floatingCompactPill
+        val width = dp(if (compact) 290 else 344).coerceAtMost((metrics.widthPixels - dp(16)).coerceAtLeast(1))
+        if (lastPrefs == prefs && previous != null && lastAccent == accent && params.width == width &&
+            previous.allLines === snapshot.allLines && previous.activeLineIndex == snapshot.activeLineIndex &&
+            previous.activeLine == snapshot.activeLine && previous.nextLine == snapshot.nextLine &&
+            previous.title == snapshot.title && previous.artist == snapshot.artist) return
+
         val root = view.findViewById<LinearLayout>(R.id.floating_root)
         val metaView = view.findViewById<TextView>(R.id.floating_track_meta)
         val activeView = view.findViewById<TextView>(R.id.floating_active_line)
@@ -165,10 +182,24 @@ class FloatingLyricsOverlayService : Service() {
         val openBtn = view.findViewById<TextView>(R.id.floating_open_btn)
         val closeBtn = view.findViewById<TextView>(R.id.floating_close_btn)
 
+        if (params.width != width || lastPrefs?.floatingCompactPill != compact) {
+            params.width = width
+            params.x = params.x.coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+            val horizontal = dp(if (compact) 14 else 18)
+            val vertical = dp(if (compact) 10 else 16)
+            root.setPadding(horizontal, vertical, horizontal, vertical)
+            activeView.maxLines = if (compact) 2 else 4
+            nextView.maxLines = if (compact) 1 else 2
+            windowManager?.updateViewLayout(view, params)
+        }
+        lastSnapshot = snapshot
+        lastPrefs = prefs
+        lastAccent = accent
+
         val primaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.parseColor("#09090E"))
         val secondaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.parseColor("#FF5E7E"))
         val artAccent = KaraokeTextLayoutHelper.parseColorCompat(
-            session?.artworkAccentColor ?: session?.artworkSecondaryColor,
+            accent,
             secondaryColor
         )
 
@@ -214,14 +245,14 @@ class FloatingLyricsOverlayService : Service() {
         openBtn.setTextColor(mainText)
         closeBtn.setTextColor(mainText)
 
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val inkBackground = if (prefs.floatingBackgroundMode == "solid_color") primaryColor else null
         metaView.text = if (snapshot.artist.isNotBlank()) "${snapshot.title} · ${snapshot.artist}" else snapshot.title
-        com.lyrq.orbit.LyricInk.init(this)
-        activeView.text = com.lyrq.orbit.LyricInk.style(snapshot.activeLine)
+        LyricInk.init(this)
+        activeView.text = LyricInk.style(snapshot.activeLine, inkBackground)
 
         if (prefs.floatingLinesCount >= 2 && !snapshot.nextLine.isNullOrBlank()) {
             nextView.visibility = View.VISIBLE
-            nextView.text = com.lyrq.orbit.LyricInk.style(snapshot.nextLine)
+            nextView.text = LyricInk.style(snapshot.nextLine, inkBackground)
         } else {
             nextView.visibility = View.GONE
         }

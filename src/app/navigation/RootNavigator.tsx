@@ -2,14 +2,12 @@ import React from 'react';
 import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {CreateLyricsScreen} from '@/features/lyrics/screens/CreateLyricsScreen';
-import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
 import {HomeLyricsScreen} from '@/features/lyrics/screens/HomeLyricsScreen';
 import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
 import {LyricsDetailsScreen} from '@/features/lyrics/screens/LyricsDetailsScreen';
 import {LyricsLibraryScreen} from '@/features/lyrics/screens/LyricsLibraryScreen';
 import {LyricsSearchScreen} from '@/features/lyrics/screens/LyricsSearchScreen';
 import {LyricsSyncEditorScreen} from '@/features/lyrics/screens/LyricsSyncEditorScreen';
-import {FullScreenMusicPlayerScreen} from '@/features/music/screens/FullScreenMusicPlayerScreen';
 import {MusicSourcesScreen} from '@/features/music/screens/MusicSourcesScreen';
 import {AboutDiagnosticsScreen} from '@/features/settings/screens/AboutDiagnosticsScreen';
 import {ColorSettingsScreen} from '@/features/settings/screens/ColorSettingsScreen';
@@ -36,8 +34,6 @@ export const RootNavigator: React.FC = () => {
         <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="PermissionSetup" component={PermissionSetupScreen} />
         <Stack.Screen name="HomeLyrics" component={HomeLyricsScreen} />
-        <Stack.Screen name="FullScreenLyrics" component={FullScreenLyricsScreen} />
-        <Stack.Screen name="FullScreenMusicPlayer" component={FullScreenMusicPlayerScreen} />
         <Stack.Screen name="LyricsSearch" component={LyricsSearchScreen} />
         <Stack.Screen name="LyricsLibrary" component={LyricsLibraryScreen} />
         <Stack.Screen name="CreateLyrics" component={CreateLyricsScreen} />

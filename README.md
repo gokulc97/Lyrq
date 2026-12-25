@@ -14,10 +14,10 @@ Lyrq connects to Android's system `MediaSession` API to detect what is currently
 - **Audio Output & Codec Inspection (`AudioOutputMonitor`)**: Tracks route changes across **USB DAC**, **Bluetooth (A2DP / BLE)**, **Wired Headphones**, **HDMI/Line External**, and **Phone Speaker**, reading negotiated Bluetooth codecs (`SBC`, `AAC`, `aptX`, `aptX HD`, `LDAC`, `LC3`, `Opus`), sample rates (`44.1–192 kHz`), and bit depths (`16 / 24 / 32-bit`) when exposed by Android.
 
 ### Multi-Provider Lyrics Discovery & Parsing
-- **7 Concurrent Provider Adapters (`LyricsDiscoveryEngine`)**:
-  - `EmbeddedLyricsProvider` — Local / pre-registered lyrics
+- **Manual search** checks the local Library and six provider adapters in parallel.
+  - **Local Library** opens the matching saved JSON for each language, including edits and timing. Automatic playback also checks saved files and the cache.
   - `LiriQoProvider` — Self-hosted LiriQo adapter supporting native `TTML` XML and structured syllable/word JSON (e.g., Apple Music lyrics)
-  - `CustomProvider` — User-configured external / forced-alignment REST endpoint
+  - `CustomProvider` connects to a user-configured lyrics endpoint.
   - `LrclibProvider` — Public `lrclib.net` `/api/get` & `/api/search` supporting `Lyricsfile YAML` (`1.0`), `LRC`, Enhanced `ELRC`, and plain lyrics
   - `NeteaseProvider` — NetEase Cloud Music (`music.163.com`) supporting karaoke `YRC`, `Klyric`, `LRC`, translations (`tlyric`), and romanized (`romalrc`) tracks
   - `LyricsOvhProvider` — Plain lyrics fallback (`api.lyrics.ovh`)
@@ -42,7 +42,7 @@ Switchable inside the app (and mirrored across lock screen / surface styles):
 2. **Apple Music Inspired (`apple_music`)** — Alternating left/right singer & background-vocal alignment (`appleLyricSides`), pre-scroll lookahead, and smooth gradient word sweeps.
 3. **Orbit (`orbit`)** — Native 3D perspective camera (`OrbitView.java`, `OrbitCamera.java`, `OrbitStars.java`, `OrbitTimeline.java`) flying past fixed lyric planes and `136` perspective stars with velocity-based shutter trail blur.
 4. **Minimal Lyrics (`minimal_centered`)** — Centered distraction-free typography without glow.
-5. **Immersive Visual (`fullscreen_immersive`)** — Full-bleed shader backgrounds paired with high-contrast luminous highlights.
+5. **Immersive Visual (`fullscreen_immersive`)** keeps the active lyric centered over the selected background.
 6. **Word Focus (`active_word`)** — Each word expands from the center, settles, then shrinks and fades while the next one arrives. The animation adapts to the word duration and playback speed.
 7. **Chat (`chat_messages`)** — Inverted virtualized messaging feed featuring iMessage-style incoming/outgoing bubbles with curved SVG tails, animated vocal-gap typing indicators (`• • •`), vector Apple Maps lyric cards, radial-gradient music share cards with jump-to-line playback buttons, and live word pop-in animations.
 
@@ -59,14 +59,14 @@ English and Tamil color words use the shared palette in `android/app/src/main/as
 - **Raw Original Source Preview & Download (`extractSourceRawFile`)**: Inspect and save raw `.ttml`, `.yrc`, `.yaml`, `.lrc` / Enhanced `.lrc`, `.json`, or `.txt` files directly via Android Storage Access Framework (`SAF`), reconstructing Enhanced LRC cleanly when cached raw source strings are absent.
 - **Canonical Master JSON (`schemaVersion: "1.0.0"`)**: Hierarchical `tracks -> lines -> words -> syllables -> phonemes` JSON format preserving an untouched `originalImportedSnapshot`, validated against 11 timing/sequence/text integrity rules (`validateCanonicalDocument`).
 - **Phoneme Enrichment Converter (`buildLyrqPhonemeDownloadDocument`)**: Preserves all provider/aligned/verified timings at `confidence: 1` (`100%`) and generates missing child levels down to IPA phonemes at `confidence: 0` (`0%`) using multilingual script-aware syllabification (Tamil/Hindi/Malayalam/Telugu/Kannada Aksharas, Japanese Morae, Hangul/Hanzi, English/Latin) and G2P mapping, exporting downloadable `*_Phoneme_Lyrq.json` files.
-- **Authoring & 4-Stage Sync Editor (`useLyricsEditorStore` + `LocalAudioEngine`)**: Create lyrics from scratch, load local device audio via SAF with `MediaCodec`/`MediaExtractor` `80`-bar waveform peak analysis and `0.5x–2.0x` variable speed playback, refine timing at `Line`, `Word`, `Syllable`, and `Phoneme` stages with `30`-step undo/redo and auto-save, or connect a forced-alignment backend (`POST /align`).
+- **Authoring & 4-Stage Sync Editor (`useLyricsEditorStore` + `LocalAudioEngine`)**: Create lyrics from scratch, load local device audio via SAF with `MediaCodec`/`MediaExtractor` `80`-bar waveform peak analysis and `0.5x–2.0x` variable speed playback, refine timing at `Line`, `Word`, `Syllable`, and `Phoneme` stages with `30`-step undo/redo and auto-save.
 
 ### Android System Surfaces & Personalization
 - **Background Foreground Service (`LyrqLyricsService`)**: Drives external surfaces strictly while audio is playing (configurable per surface), rendering with your chosen lyrics font and `Transparent`, `With Background`, or `Solid Color` themes:
-  - **Lockscreen (`LockscreenLyricsActivity` + `ScreenLockMonitor`)**: Auto-displays on locked screen wake; supports standard lines, `Orbit`, `Poster`, and `Chat` bubble styles plus transport controls.
+  - **Lock screen** follows the player style by default. Apple Scroll uses singer alignment and Immersive centers the active line. Line mode lights the whole line. Word and Syllable use the player’s timing and fall back to whole lines when timing is unavailable.
   - **Home Screen Widget (`LyrqWidgetProvider`)**: Bitmap-rendered `RemoteViews` (`1–3` lines, optional header, play/pause toggle).
   - **Notification Panel (`LyricsNotificationManager`)**: Expanded and compact custom lyric cards with `Prev` / `Play-Pause` / `Next` broadcast controls and quick lockscreen launch.
-  - **Floating Lyrics Pill (`FloatingLyricsOverlayService`)**: Draggable `SYSTEM_ALERT_WINDOW` pill over any app.
+  - **Floating Lyrics Pill** is draggable and supports one or two lyrics. Turn off Compact Pill Layout for a wider panel and extra wrapping.
 - **Fonts, Color Pairs & Backdrops**: Built-in `Poppins-Bold` and `Raybees-Regular` OTFs, Android system fonts, SAF `.ttf`/`.otf` custom font upload (`CustomFontStorageManager`), separate App UI vs. Lyrics-Only font settings, `11` built-in curated duotone color pairs (plus custom hex pairs with WCAG contrast readout and instant Primary <-> Secondary swap), and `5` GPU/SVG backdrop treatments (`Solid Color`, `Reference Gradient`, `Album Art Generated`, `Random`, `None`) with edge-to-edge immersive notch/cutout layout handling (`playerEdges.ts`).
 
 ---
@@ -90,7 +90,7 @@ Lyrq/
 │   └── res/                         # Layouts for widget, notification (expanded/compact), lockscreen, overlay
 └── src/
     ├── app/
-    │   ├── navigation/              # Native stack navigator (19 screens across player, search, editor, settings)
+    │   ├── navigation/              # Native stack navigator (17 screens across player, search, editor, settings)
     │   ├── providers/               # GestureHandler, SafeArea, ThemeProvider
     │   └── store/                   # Zustand stores (Music, Lyrics, Settings, System)
     ├── core/                        # Color pairs, defaults, known music apps, themes, syllabifier, tokens
@@ -101,8 +101,8 @@ Lyrq/
     │   │   ├── components/          # SynchronizedLyricsView, ChatLyricsView, OrbitLyricsView, KaraokeLineText,
     │   │   │                        # ActiveWordSpotlightView, SyllableText, chatConversationModel
     │   │   ├── engine/              # Discovery engine, matcher, alignment validator & LRC/TTML/YRC/YAML parsers
-    │   │   ├── providers/           # LiriQo, LRCLIB, NetEase, Lyrics.ovh, Genius, Embedded, Custom adapters
-    │   │   ├── screens/             # HomeLyrics, FullScreenLyrics, Search, Library, Create, SyncEditor, Studio, Details
+    │   │   ├── providers/           # LiriQo, LRCLIB, NetEase, Lyrics.ovh, Genius, Custom adapters
+    │   │   ├── screens/             # HomeLyrics, Search, Library, Create, SyncEditor, Studio, Details
     │   │   ├── services/            # Download, Export, Phoneme Enrichment, Provenance, G2P, Syllabification
     │   │   └── synchronization/     # Hierarchy resolver, syncEngine, karaokeLineSpec, Orbit cues, font/color resolvers
     │   ├── music/                   # Audio output badge, audio quality panel, player session bridge
@@ -117,7 +117,7 @@ Lyrq/
 ## Navigation Flows
 
 Defined in [RootNavigator.tsx](src/app/navigation/RootNavigator.tsx):
-- **Core Playback**: `Splash` -> `PermissionSetup` -> `HomeLyrics` <-> `FullScreenLyrics` / `FullScreenMusicPlayer`
+- **Playback** starts at `Splash` and opens `PermissionSetup` when needed. `HomeLyrics` contains the expanded player and lyrics views. The widget, notification, lock screen and floating pill can open expanded lyrics directly. Back collapses the view.
 - **Discovery & Library**: `LyricsSearch`, `LyricsLibrary`, `LyricsDetails`
 - **Authoring & Timing**: `CreateLyrics`, `LyricsSyncEditor`
 - **Customization & Setup**: `SettingsHub` -> `FontSettings`, `ColorSettings`, `LyricsSettings`, `SurfaceCustomization` (`widget` / `lockscreen` / `notification` / `floatingOverlay`), `LyricsSyncSettings`, `LyricsAnimationStudio`, `MusicSources`, `AboutDiagnostics`
@@ -152,11 +152,11 @@ npm install
 # Run strict TypeScript typechecking
 npm run typecheck
 
-# Run all 12 Jest test suites (86 tests)
+# Run the regression suite
 npm test -- --runInBand
 
-# Run ESLint
-npm run lint
+# Check for lint errors using the React Native configuration
+npm run lint -- --quiet
 ```
 
 ### Running & Building on Android
@@ -171,6 +171,13 @@ gradle -p android assembleRelease --no-daemon
 The release APK is generated at `android/app/build/outputs/apk/release/app-release.apk`.
 
 ---
+
+### Android regression checks
+
+- With the app closed, open lyrics from a widget or notification. Repeat from Settings while playback is running. Confirm that Home expands once, Back collapses it and a normal launch stays collapsed.
+- Switch the lock screen between Apple Scroll, Immersive, Poster, Chat and the canvas styles. Check Line, Word and Syllable, then pause, seek within a line and resume. Check an instrumental gap and a Tamil line with repeated words.
+- Switch Compact Pill Layout on and off in both orientations. Drag the panel, try one and two lines, and check playback and dismiss controls.
+- Save two languages for one recording, search offline and open each saved file. Check that timings and sources are intact. Verify that an older install retains its customized colors.
 
 ## CI / GitHub Actions Release Signing
 

@@ -14,12 +14,3 @@ export const radii = {
   xl: 0,
   pill: 0,
 } as const;
-
-export const typography = {
-  heroClock: 76,
-  display: 34,
-  headline: 24,
-  title: 18,
-  body: 15,
-  caption: 12,
-} as const;

@@ -365,8 +365,14 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   const handleUseSavedFile = async (filePath: string) => {
     const isCurrent = capturePlayback();
     const canonical = await lyricsLocalStorageService.loadDocument(filePath);
-    if (!canonical || !isCurrent()) return;
-    setDocument(fromCanonicalToLyricsDocument(canonical));
+    if (!isCurrent()) return;
+    if (!canonical) {
+      Alert.alert('File Missing', 'Could not read saved file.');
+      return;
+    }
+    useLyricsStore.getState().setReplacedTrackDocument(
+      fromCanonicalToLyricsDocument(canonical), canonical, filePath,
+    );
     navigation.navigate('HomeLyrics');
   };
 
@@ -571,17 +577,18 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                     item.document.album,
                     item.document.durationMs,
                   );
-                  const isAdded = localFiles.some(f =>
+                  const isAdded = Boolean(item.libraryFilePath) || localFiles.some(f =>
                     doesSearchResultMatchLibraryItem(f, item.document),
                   );
                   const isBestForLanguage = bestDocIdsByLanguage.has(item.document.id);
-                  const isResultExpanded = Boolean(expandedResults[item.document.id]);
+                  const resultKey = item.libraryFilePath ?? item.document.id;
+                  const isResultExpanded = Boolean(expandedResults[resultKey]);
                   const langShort = (item.document.language || 'und').trim().toUpperCase();
                   const formatLabel = (item.document.originalFormat ?? 'LRC').toUpperCase();
 
                   return (
                     <View
-                      key={item.document.id}
+                      key={resultKey}
                       testID={`search-result-card-${item.document.id}`}
                       style={[
                         styles.itemBox,
@@ -596,7 +603,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                       <Pressable
                         testID={`search-result-expander-${item.document.id}`}
                         accessibilityRole="button"
-                        onPress={() => toggleResult(item.document.id)}
+                        onPress={() => toggleResult(resultKey)}
                         style={styles.resultHeaderBtn}>
                         <View style={styles.resultTopRow}>
                           <Text
@@ -658,7 +665,9 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                             {matchesPlayingSong ? (
                               <Pressable
                                 testID={`search-use-now-${item.document.id}`}
-                                onPress={() => handleUseNowDoc(item.document)}
+                                onPress={() => item.libraryFilePath
+                                  ? handleUseSavedFile(item.libraryFilePath)
+                                  : handleUseNowDoc(item.document)}
                                 style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
                                 <Text style={{color: theme.onAccent, fontSize: 12, fontWeight: '800'}}>
                                   Use Now
@@ -684,7 +693,9 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                             ) : null}
                             <Pressable
                               testID={`search-lyrq-json-${item.document.id}`}
-                              onPress={() => handleDownloadLyrqJson(item.document)}
+                              onPress={() => item.libraryFilePath
+                                ? exportSavedFileLyrqJson(item.libraryFilePath)
+                                : handleDownloadLyrqJson(item.document)}
                               style={[
                                 styles.actionBtn,
                                 {
@@ -699,7 +710,9 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                             </Pressable>
                             <Pressable
                               testID={`search-source-file-${item.document.id}`}
-                              onPress={() => setSourcePreviewDesc(extractSourceRawFile(item.document))}
+                              onPress={() => item.libraryFilePath
+                                ? openSavedFileSource(item.libraryFilePath)
+                                : setSourcePreviewDesc(extractSourceRawFile(item.document))}
                               style={[
                                 styles.actionBtn,
                                 {
@@ -714,7 +727,9 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                             </Pressable>
                             <Pressable
                               testID={`search-export-source-${item.document.id}`}
-                              onPress={() => handleExportSourceDoc(item.document)}
+                              onPress={() => item.libraryFilePath
+                                ? exportSavedFileSource(item.libraryFilePath)
+                                : handleExportSourceDoc(item.document)}
                               style={[
                                 styles.actionBtn,
                                 {

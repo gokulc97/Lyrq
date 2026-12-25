@@ -7,7 +7,7 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
-import {isCanvasPresentation, LyricsDisplayMode} from '@/core/types';
+import {isCanvasPresentation, LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
 import {
   BOXY_MONO_FONT,
   BoxyCard,
@@ -32,13 +32,9 @@ import {
   normalizeLyricsFontFamily,
   resolveLyricsFontFamily,
 } from '../synchronization/lyricsFontResolver';
-import {
-  FullScreenPresentationStyle,
-  normalizeFullScreenStyle,
-} from '../synchronization/lyricsModeController';
 
 const PRESENTATION_MODES: Array<{
-  id: FullScreenPresentationStyle;
+  id: LyricsPresentationStyle;
   label: string;
   desc: string;
 }> = [
@@ -118,12 +114,11 @@ export const LyricsAnimationStudioScreen: React.FC<
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
   const regenerateRandomBackground = useSettingsStore(s => s.regenerateRandomBackground);
 
-  const effectivePresentation = normalizeFullScreenStyle(presentation);
   const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
   const activeEffectOption =
     VISUAL_EFFECT_OPTIONS.find(o => o.id === activeEffectType) ?? VISUAL_EFFECT_OPTIONS[0]!;
   const allFontOptions = getAllFontOptions(customFonts);
-  const usesAppFont = isCanvasPresentation(effectivePresentation);
+  const usesAppFont = isCanvasPresentation(presentation);
   const activeFontId = normalizeLyricsFontFamily(usesAppFont ? appFamily : lyricsStyle.fontFamily, customFonts);
   const activeFontOption =
     allFontOptions.find(o => o.id === activeFontId) ?? allFontOptions[0]!;
@@ -187,7 +182,7 @@ export const LyricsAnimationStudioScreen: React.FC<
       <BoxySectionHeader theme={theme} label="PRESENTATION" />
       <View style={styles.list}>
         {PRESENTATION_MODES.map(m => {
-          const active = effectivePresentation === m.id;
+          const active = presentation === m.id;
           return (
             <Pressable
               key={m.id}

@@ -1,7 +1,6 @@
 import {DEFAULT_COLOR_PAIRS} from '@/core/constants/colorPairs';
 import {
   DEFAULT_APP_FONT,
-  DEFAULT_LYRICS_STYLE,
   DEFAULT_SURFACES_SETTINGS,
 } from '@/core/constants/defaults';
 import {normalizeHexColor} from '@/core/theme/themes';
@@ -27,10 +26,8 @@ import {
 } from '@/features/visuals/utils/backgroundPalette';
 import {normalizeVisualEffectType} from '@/features/visuals/utils/lyricsEnergy';
 import {LyrqNative} from '@/native/android/LyrqNative';
-import {
-  formatLyricsLanguageLabel,
-  normalizeLanguageCode,
-} from '@/core/utils/syllabifier';
+import {normalizeLanguageCode} from '@/core/utils/syllabifier';
+import {restoreLyricsStyle, restorePresentation} from '@/core/utils/lyricsSettingsMigration';
 import {readJsonStorage, writeJsonStorage} from '@/services/storage/mmkvStorage';
 import {create} from 'zustand';
 
@@ -111,19 +108,31 @@ const normalizeStoredDisplayMode = (
   mode?: LyricsDisplayMode,
 ): LyricsDisplayMode => (mode === 'phoneme' ? 'syllable' : mode ?? 'word');
 
+const initialPresentation = restorePresentation(rawInitial.lyricsPresentation);
+const savedLockscreen: Partial<LockscreenSurfaceConfig> & {visualEffect?: string} = {
+  ...rawInitial.surfaces?.lockscreen,
+};
+delete savedLockscreen.visualEffect;
+const widgetLines = rawInitial.surfaces?.widget?.linesCount;
+
 const initialSurfaces: SurfacesSettings = {
   inAppAutoRotate:
     rawInitial.surfaces?.inAppAutoRotate ?? DEFAULT_SURFACES_SETTINGS.inAppAutoRotate,
   inAppKeepScreenAwake:
     rawInitial.surfaces?.inAppKeepScreenAwake ?? DEFAULT_SURFACES_SETTINGS.inAppKeepScreenAwake,
-  widget: {...DEFAULT_SURFACES_SETTINGS.widget, ...(rawInitial.surfaces?.widget ?? {})},
+  widget: {
+    ...DEFAULT_SURFACES_SETTINGS.widget,
+    ...rawInitial.surfaces?.widget,
+    linesCount: widgetLines === 1 || widgetLines === 2 ? widgetLines : 3,
+  },
   lockscreen: {
     ...DEFAULT_SURFACES_SETTINGS.lockscreen,
-    ...(rawInitial.surfaces?.lockscreen ?? {}),
-    displayMode: normalizeStoredSyncPref(rawInitial.surfaces?.lockscreen?.displayMode),
-    ...(rawInitial.surfaces?.lockscreen?.followPlayerStyle === false ? {} : {
-      followPlayerStyle: true, presentation: rawInitial.lyricsPresentation ?? 'poster',
-    }),
+    ...savedLockscreen,
+    displayMode: normalizeStoredSyncPref(savedLockscreen.displayMode),
+    followPlayerStyle: savedLockscreen.followPlayerStyle !== false,
+    presentation: savedLockscreen.followPlayerStyle === false
+      ? restorePresentation(savedLockscreen.presentation)
+      : initialPresentation,
   },
   notification: {
     ...DEFAULT_SURFACES_SETTINGS.notification,
@@ -131,7 +140,8 @@ const initialSurfaces: SurfacesSettings = {
   },
   floatingOverlay: {
     ...DEFAULT_SURFACES_SETTINGS.floatingOverlay,
-    ...(rawInitial.surfaces?.floatingOverlay ?? {}),
+    ...rawInitial.surfaces?.floatingOverlay,
+    linesCount: rawInitial.surfaces?.floatingOverlay?.linesCount === 1 ? 1 : 2,
   },
 };
 
@@ -158,8 +168,8 @@ const initialPersisted: PersistedSettings = {
   swapColors: rawInitial.swapColors ?? false,
   appFont: {...DEFAULT_APP_FONT, ...(rawInitial.appFont ?? {})},
   customFonts: Array.isArray(rawInitial.customFonts) ? rawInitial.customFonts : [],
-  lyricsStyle: {...DEFAULT_LYRICS_STYLE, ...(rawInitial.lyricsStyle ?? {})},
-  lyricsPresentation: rawInitial.lyricsPresentation ?? 'poster',
+  lyricsStyle: restoreLyricsStyle(rawInitial.lyricsStyle),
+  lyricsPresentation: initialPresentation,
   lyricsDisplayMode: normalizeStoredDisplayMode(rawInitial.lyricsDisplayMode),
   visualEffects: initialVisualEffects,
   surfaces: initialSurfaces,

@@ -86,7 +86,7 @@ describe('musicSession, audioOutput & lyricsCache', () => {
       retrievedAt: Date.now(),
     });
 
-    const hit = lyricsCacheRepository.findBestByTrack('Muse', 'Starlight');
+    const hit = lyricsCacheRepository.findBestByTrackPerLanguage('Muse', 'Starlight').en ?? null;
     expect(hit).not.toBeNull();
     expect(hit?.syncLevel).toBe('line');
     expect(lyricsCacheRepository.count()).toBe(1);

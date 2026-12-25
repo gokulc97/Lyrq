@@ -67,8 +67,4 @@ export const lyricsHistoryService = {
     writeJsonStorage(DOWNLOAD_HISTORY_KEY, next);
     return next;
   },
-
-  clearDownloadHistory(): void {
-    writeJsonStorage(DOWNLOAD_HISTORY_KEY, []);
-  },
 };

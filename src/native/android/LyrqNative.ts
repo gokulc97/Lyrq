@@ -18,6 +18,7 @@ export interface PlayerCutout {
 
 const nativeModule = NativeModules.LyrqNative as
   | (LyrqNativeInterface & {
+      consumeLyricsRequest?: () => Promise<boolean>;
       getPlayerCutout?: () => Promise<PlayerCutout | null>;
       addListener: (eventName: string) => void;
       removeListeners: (count: number) => void;
@@ -29,6 +30,24 @@ const emitter = isNativeAvailable && nativeModule ? new NativeEventEmitter(nativ
 
 export function getPlayerCutout(): Promise<PlayerCutout | null> {
   return nativeModule?.getPlayerCutout?.() ?? Promise.resolve(null);
+}
+
+// Install the listener before checking for a pending cold-start request.
+// The activity consumes each request once even if resume and new-intent both fire.
+export function onOpenExpandedLyrics(open: () => void): () => void {
+  if (!emitter || !nativeModule?.consumeLyricsRequest) return () => {};
+  let mounted = true;
+  const check = () => {
+    nativeModule.consumeLyricsRequest!().then(pending => {
+      if (mounted && pending) open();
+    }).catch(() => {});
+  };
+  const subscription = emitter.addListener('OpenExpandedLyrics', check);
+  check();
+  return () => {
+    mounted = false;
+    subscription.remove();
+  };
 }
 
 export const mockBridge = new MockLyrqNativeBridge();

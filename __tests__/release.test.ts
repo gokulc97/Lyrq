@@ -1,5 +1,7 @@
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {restoreLyricsStyle, restorePresentation} from '@/core/utils/lyricsSettingsMigration';
+import {nativeLyricsLines} from '@/features/lyrics/synchronization/nativeLyricsLines';
 import {buildTrackKey} from '@/core/utils/textNormalize';
 import {buildChatConversation} from '@/features/lyrics/components/chatConversationModel';
 import {parseLrc} from '@/features/lyrics/engine/lrcParser';
@@ -153,4 +155,50 @@ it('shares the selected presentation and deterministic chat sides with Android',
   );
   useSettingsStore.getState().updateSettings({lyricsPresentation: 'poster'});
   expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe('poster');
+});
+
+it('migrates retired style IDs and keeps current colors ahead of old overrides', () => {
+  expect(restorePresentation('classic_karaoke')).toBe('apple_music');
+  expect(restorePresentation('floating')).toBe('apple_music');
+  expect(restorePresentation('fisheye_visual')).toBe('fisheye_visual');
+  expect(restorePresentation(undefined)).toBe('poster');
+  const saved = {
+    fontSize: 32, inactiveOpacity: 0.36, backgroundOpacity: 0.8,
+    activeWordColor: '#FF1122', activeSyllableColor: '#225588', completedSyllableColor: '#558899',
+    modeColors: {word: {activeColor: '#112233'}},
+  };
+  const style = restoreLyricsStyle(saved);
+  expect(style.modeColors).toEqual({
+    word: {activeColor: '#112233'},
+    syllable: {activeColor: '#225588', completedColor: '#558899'},
+  });
+  expect(style.fontSize).toBe(32);
+  expect(style).not.toHaveProperty('backgroundOpacity');
+  expect(style).not.toHaveProperty('inactiveOpacity');
+  expect(style).not.toHaveProperty('activeWordColor');
+  expect(restoreLyricsStyle(style)).toEqual(style);
+  expect(restoreLyricsStyle({activeWordColor: '#FFFFFF', activeSyllableColor: '#ff5e7e',
+    completedSyllableColor: '#E2E8F0'}).modeColors).toBeUndefined();
+});
+
+it('preserves exact word and syllable boundaries and singer sides for Android', () => {
+  const first = doc.lines[0]!;
+  const [line, pause] = nativeLyricsLines({...doc, lines: [
+    {...first, textAlign: 'right'},
+    {...first, text: '♪', startTimeMs: 3000, endTimeMs: 5000},
+  ]});
+  expect(line?.appleRight).toBe(true);
+  expect(line?.wordTiming).toEqual([0, 5, 1000, 2000, 6, 10, 2000, 2800]);
+  expect(line?.syllableTiming).toEqual([0, 2, 1000, 1400, 2, 5, 1400, 2000, 6, 10, 2000, 2800]);
+  expect(pause?.wordTiming).toBeUndefined();
+  expect(nativeLyricsLines({...doc, syncLevel: 'plain'})[0]?.syllableTiming).toBeUndefined();
+});
+
+it('maps repeated Tamil words back onto the original spacing using UTF-16 offsets', () => {
+  const [line] = nativeLyricsLines({...doc, language: 'ta', syncLevel: 'word', lines: [{
+    ...doc.lines[0]!, text: '  தமிழ்   தமிழ்  ',
+    words: doc.lines[0]!.words!.map(word => ({...word, text: 'தமிழ்', syllables: undefined})),
+  }]});
+  expect(line?.text).toBe('தமிழ்   தமிழ்');
+  expect(line?.wordTiming).toEqual([0, 5, 1000, 2000, 8, 13, 2000, 2800]);
 });

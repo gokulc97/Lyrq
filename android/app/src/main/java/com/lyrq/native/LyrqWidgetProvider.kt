@@ -72,10 +72,7 @@ class LyrqWidgetProvider : AppWidgetProvider() {
                 accentHex = session?.artworkAccentColor ?: session?.artworkSecondaryColor
             )
 
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra("lyrq_route", "FullScreenLyrics")
-            }
+            val openIntent = MainActivity.openLyrics(context)
             val openPending = PendingIntent.getActivity(
                 context,
                 2101,

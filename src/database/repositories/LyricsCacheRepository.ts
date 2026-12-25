@@ -179,27 +179,6 @@ export class LyricsCacheRepository {
     return byLang;
   }
 
-  findBestByTrack(
-    artist: string,
-    title: string,
-    preferredLanguage?: string,
-  ): LyricsDocument | null {
-    const byLang = this.findBestByTrackPerLanguage(artist, title);
-    const entries = Object.values(byLang);
-    if (entries.length === 0) return null;
-    if (preferredLanguage) {
-      const pref = preferredLanguage.trim().toLowerCase();
-      if (byLang[pref]) return byLang[pref]!;
-    }
-    return (
-      [...entries].sort(
-        (a, b) =>
-          (CACHE_SYNC_RANK[b.syncLevel] ?? 1) - (CACHE_SYNC_RANK[a.syncLevel] ?? 1) ||
-          b.confidence - a.confidence,
-      )[0] ?? null
-    );
-  }
-
   count(): number {
     this.ensureInit();
     const res = getDatabase().execute(`SELECT COUNT(*) AS cnt FROM lyrics_cache`);

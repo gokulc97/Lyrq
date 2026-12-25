@@ -1,15 +1,16 @@
-export type LyricsPresentationStyle =
-  | 'classic_karaoke'
-  | 'poster'
-  | 'apple_music'
-  | 'orbit'
-  | 'fisheye'
-  | 'fisheye_visual'
-  | 'minimal_centered'
-  | 'floating'
-  | 'fullscreen_immersive'
-  | 'active_word'
-  | 'chat_messages';
+export const LYRICS_PRESENTATIONS = [
+  'apple_music',
+  'orbit',
+  'fisheye',
+  'fisheye_visual',
+  'minimal_centered',
+  'fullscreen_immersive',
+  'active_word',
+  'chat_messages',
+  'poster',
+] as const;
+
+export type LyricsPresentationStyle = (typeof LYRICS_PRESENTATIONS)[number];
 
 export type LyricsDisplayMode = 'line' | 'word' | 'syllable' | 'phoneme';
 
@@ -67,16 +68,11 @@ export interface LyricsStyleSettings {
   fontSize: number;
   lineSpacing: number;
   fontFamily: LyricsFontFamily;
-  activeSyllableColor: string;
-  activeWordColor: string;
-  completedSyllableColor: string;
   modeColors?: Partial<Record<LyricsDisplayMode, ModeLyricsColors>>;
-  inactiveOpacity: number;
   textAlign: 'left' | 'center' | 'right';
   showTranslation: boolean;
   showRomanized: boolean;
   scrollSpeedMs: number;
-  backgroundOpacity: number;
 }
 
 export type VisualEffectType =
@@ -115,12 +111,11 @@ export interface LockscreenSurfaceConfig extends BaseSurfaceConfig {
   displayMode: SyncPreferenceMode;
   autoShowOnLock: boolean;
   showTrackHeader: boolean;
-  visualEffect: VisualEffectType;
 }
 
 export interface WidgetSurfaceConfig extends BaseSurfaceConfig {
   showTrackHeader: boolean;
-  linesCount: 1 | 2 | 3 | 5;
+  linesCount: 1 | 2 | 3;
 }
 
 export interface NotificationSurfaceConfig extends BaseSurfaceConfig {
@@ -130,7 +125,7 @@ export interface NotificationSurfaceConfig extends BaseSurfaceConfig {
 
 export interface FloatingOverlaySurfaceConfig extends BaseSurfaceConfig {
   compactPill: boolean;
-  linesCount: 1 | 2 | 3;
+  linesCount: 1 | 2;
 }
 
 export interface SurfacesSettings {

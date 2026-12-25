@@ -94,7 +94,6 @@ interface LyricsEditorStore {
   splitSyllableInWord: (lineId: string, wordId: string, index: number) => void;
   reorderSyllableInWord: (lineId: string, wordId: string, index: number, delta: -1 | 1) => void;
   generatePhonemesForSyllable: (lineId: string, wordId: string, syllableId: string) => void;
-  generatePhonemesForLine: (lineId: string) => void;
   editPhonemeTime: (
     lineId: string,
     wordId: string,
@@ -917,30 +916,6 @@ export const useLyricsEditorStore = create<LyricsEditorStore>((set, get) => ({
                       ),
                     },
               ),
-            },
-      ),
-    }));
-    get().commitChange(finalizeDocumentUpdate({...doc, tracks}, false));
-  },
-
-  generatePhonemesForLine: lineId => {
-    const doc = get().document;
-    if (!doc) return;
-    const lang = doc.metadata.language;
-    const tracks = doc.tracks.map(t => ({
-      ...t,
-      lines: t.lines.map(l =>
-        l.id !== lineId
-          ? l
-          : {
-              ...l,
-              words: l.words.map(w => ({
-                ...w,
-                syllables: w.syllables.map(s => ({
-                  ...s,
-                  phonemes: generateEstimatedPhonemes(s, lang),
-                })),
-              })),
             },
       ),
     }));

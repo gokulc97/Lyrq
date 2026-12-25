@@ -70,8 +70,6 @@ export const BUILTIN_FONT_OPTIONS: readonly LyricsFontOption[] = [
   },
 ];
 
-export const LYRICS_FONT_OPTIONS = BUILTIN_FONT_OPTIONS;
-
 const EXPLICIT_NON_ENGLISH_LATIN_LANGS = new Set([
   'es',
   'fr',

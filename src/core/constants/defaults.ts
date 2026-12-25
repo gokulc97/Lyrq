@@ -15,15 +15,10 @@ export const DEFAULT_LYRICS_STYLE: LyricsStyleSettings = {
   fontSize: 28,
   lineSpacing: 1.35,
   fontFamily: 'poppins',
-  activeSyllableColor: '#FF5E7E',
-  activeWordColor: '#FFFFFF',
-  completedSyllableColor: '#E2E8F0',
-  inactiveOpacity: 0.36,
   textAlign: 'center',
   showTranslation: true,
   showRomanized: false,
   scrollSpeedMs: 320,
-  backgroundOpacity: 0.85,
 };
 
 export const DEFAULT_SURFACES_SETTINGS: SurfacesSettings = {
@@ -48,7 +43,6 @@ export const DEFAULT_SURFACES_SETTINGS: SurfacesSettings = {
     displayMode: 'auto_best',
     autoShowOnLock: true,
     showTrackHeader: true,
-    visualEffect: 'reference_gradient',
   },
   notification: {
     enabled: true,

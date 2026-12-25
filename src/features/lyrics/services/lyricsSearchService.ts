@@ -1,3 +1,5 @@
+import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
+import {lyricsLocalStorageService, getLibraryItemEffectiveLanguage} from './lyricsLocalStorageService';
 import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {lyricsDiscoveryEngine, SYNC_PRIORITY} from '../engine/lyricsDiscoveryEngine';
 import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
@@ -14,6 +16,7 @@ export type ProviderSearchStatus =
 
 export interface ProviderSearchItem {
   candidate: LyricsProviderCandidate;
+  libraryFilePath?: string;
   document: LyricsDocument;
   confidence: number;
 }
@@ -70,7 +73,6 @@ export class LyricsSearchService {
         provider: lyricsDiscoveryEngine.geniusProvider,
         authNote: 'Requires Genius API token in Music Sources',
       },
-      {provider: lyricsDiscoveryEngine.embeddedProvider},
     ];
   }
 
@@ -100,10 +102,41 @@ export class LyricsSearchService {
       };
     });
 
+    // Read saved versions directly, without reparsing a provider payload or
+    // feeding edited lyrics back into automatic online upgrades.
+    const localIndex = cards.length;
+    const library = {providerId: 'library', providerName: 'Local Library'};
+    cards.push({...library, status: 'searching', statusMessage: 'Checking Library…', items: []});
     onProgress([...cards]);
 
-    await Promise.allSettled(
-      descriptors.map(async ({provider}, idx) => {
+    const local = lyricsLocalStorageService.findAllForTrack(
+      query.artist, query.title, query.album, query.durationMs,
+    ).then(matches => {
+      if (signal?.aborted) return;
+      const seen = new Set<string>();
+      const items: ProviderSearchItem[] = [];
+      for (const {indexItem, canonical} of matches) {
+        const language = getLibraryItemEffectiveLanguage(indexItem, canonical);
+        if (seen.has(language)) continue;
+        seen.add(language);
+        const doc = fromCanonicalToLyricsDocument(canonical);
+        items.push({
+          candidate: doc, document: doc, confidence: doc.confidence, libraryFilePath: indexItem.filePath,
+        });
+      }
+      cards[localIndex] = {
+        ...library, items, status: items.length ? 'found' : 'not_found',
+        statusMessage: items.length ? `Saved (${items.length})` : 'Not in your Library',
+      };
+    }).catch(() => {
+      cards[localIndex] = {...library, items: [], status: 'unsupported', statusMessage: 'Library unavailable'};
+    }).finally(() => {
+      if (!signal?.aborted) onProgress([...cards]);
+    });
+
+    await Promise.allSettled([
+      local,
+      ...descriptors.map(async ({provider}, idx) => {
         if (!provider.isConfigured()) return;
 
         const controller = new AbortController();
@@ -175,7 +208,7 @@ export class LyricsSearchService {
           }
         }
       }),
-    );
+    ]);
 
     return cards;
   }
