@@ -1,7 +1,17 @@
+import {getEffectiveDocumentLanguage} from '@/core/utils/syllabifier';
 import {buildTrackKey} from '@/core/utils/textNormalize';
 import {LyricLine, LyricsDocument, SyncLevel} from '@/features/lyrics/models/lyrics';
 import {getDatabase} from '../sqliteClient';
 import {runInitialMigrations} from '../migrations/001_initial';
+
+const CACHE_SYNC_RANK: Record<SyncLevel, number> = {
+  phoneme: 6,
+  syllable: 5,
+  character: 4,
+  word: 3,
+  line: 2,
+  plain: 1,
+};
 
 export class LyricsCacheRepository {
   private initialized = false;
@@ -45,36 +55,33 @@ export class LyricsCacheRepository {
     );
   }
 
-  findBestByTrack(artist: string, title: string): LyricsDocument | null {
+  /**
+   * Replaces cached entries matching the same track + effective language so
+   * a manual "Use Now" selection sticks cleanly on future replays.
+   */
+  replaceTrackLanguageCache(doc: LyricsDocument): void {
     this.ensureInit();
     const db = getDatabase();
-    const trackKey = buildTrackKey(artist, title);
-    const res = db.execute(
-      `SELECT * FROM lyrics_cache WHERE track_key = ? ORDER BY confidence DESC LIMIT 5`,
+    const trackKey = buildTrackKey(doc.artist, doc.title);
+    const targetLang = getEffectiveDocumentLanguage(doc);
+    const existing = db.execute(
+      `SELECT id, language, plain_lyrics FROM lyrics_cache WHERE track_key = ?`,
       [trackKey],
     );
+    const rows = existing.rows?._array ?? [];
+    for (const row of rows) {
+      const rowLang = getEffectiveDocumentLanguage({
+        language: row.language ? String(row.language) : undefined,
+        plainLyrics: row.plain_lyrics ? String(row.plain_lyrics) : undefined,
+      });
+      if (rowLang === targetLang && String(row.id) !== doc.id) {
+        db.execute(`DELETE FROM lyrics_cache WHERE id = ?`, [row.id]);
+      }
+    }
+    this.save(doc);
+  }
 
-    const rows = res.rows?._array ?? [];
-    if (rows.length === 0) return null;
-
-    // Prefer higher syncLevel if confidence is high
-  const syncRank: Record<SyncLevel, number> = {
-      phoneme: 6,
-      syllable: 5,
-      character: 4,
-      word: 3,
-      line: 2,
-      plain: 1,
-    };
-
-    const sorted = [...rows].sort((a, b) => {
-      const sA = syncRank[(a.sync_level as SyncLevel) ?? 'plain'] ?? 1;
-      const sB = syncRank[(b.sync_level as SyncLevel) ?? 'plain'] ?? 1;
-      if (sA !== sB) return sB - sA;
-      return Number(b.confidence) - Number(a.confidence);
-    });
-
-    const row = sorted[0]!;
+  private mapRowToDocument(row: Record<string, unknown>): LyricsDocument {
     let lines: LyricLine[] = [];
     try {
       lines = JSON.parse(String(row.lines_json ?? '[]')) as LyricLine[];
@@ -128,6 +135,53 @@ export class LyricsCacheRepository {
       retrievedAt: Number(row.retrieved_at),
       updatedAt: Number(row.retrieved_at),
     };
+  }
+
+  findBestByTrackPerLanguage(artist: string, title: string): Record<string, LyricsDocument> {
+    this.ensureInit();
+    const db = getDatabase();
+    const trackKey = buildTrackKey(artist, title);
+    const res = db.execute(
+      `SELECT * FROM lyrics_cache WHERE track_key = ? ORDER BY confidence DESC LIMIT 20`,
+      [trackKey],
+    );
+    const rows = res.rows?._array ?? [];
+    const byLang: Record<string, LyricsDocument> = {};
+    const sorted = [...rows].sort((a, b) => {
+      const sA = CACHE_SYNC_RANK[(a.sync_level as SyncLevel) ?? 'plain'] ?? 1;
+      const sB = CACHE_SYNC_RANK[(b.sync_level as SyncLevel) ?? 'plain'] ?? 1;
+      if (sA !== sB) return sB - sA;
+      return Number(b.confidence) - Number(a.confidence);
+    });
+    for (const row of sorted) {
+      const mapped = this.mapRowToDocument(row);
+      const lang = getEffectiveDocumentLanguage(mapped);
+      if (!byLang[lang]) {
+        byLang[lang] = mapped;
+      }
+    }
+    return byLang;
+  }
+
+  findBestByTrack(
+    artist: string,
+    title: string,
+    preferredLanguage?: string,
+  ): LyricsDocument | null {
+    const byLang = this.findBestByTrackPerLanguage(artist, title);
+    const entries = Object.values(byLang);
+    if (entries.length === 0) return null;
+    if (preferredLanguage) {
+      const pref = preferredLanguage.trim().toLowerCase();
+      if (byLang[pref]) return byLang[pref]!;
+    }
+    return (
+      [...entries].sort(
+        (a, b) =>
+          (CACHE_SYNC_RANK[b.syncLevel] ?? 1) - (CACHE_SYNC_RANK[a.syncLevel] ?? 1) ||
+          b.confidence - a.confidence,
+      )[0] ?? null
+    );
   }
 
   count(): number {

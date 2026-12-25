@@ -1,5 +1,9 @@
 import {LyricsDisplayMode, SyncPreferenceMode} from '@/core/types';
-import {detectLyricsLanguage} from '@/core/utils/syllabifier';
+import {
+  detectLyricsLanguage,
+  getEffectiveDocumentLanguage,
+  normalizeLanguageCode,
+} from '@/core/utils/syllabifier';
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {fromLyricsDocumentToCanonical} from '../canonical/lyricsJsonParser';
 import {getEffectiveSourceSyncLevel} from '../services/trackSessionMatcher';
@@ -41,14 +45,37 @@ export interface DiscoveryOptions {
   signal?: AbortSignal;
   autoSelectBestSync?: boolean;
   preferredSyncMode?: SyncPreferenceMode;
+  preferredLanguage?: string;
   autoConvertToPhoneme?: boolean;
 }
 
 export interface DiscoveryResult {
   document: LyricsDocument | null;
+  documentsByLanguage?: Record<string, LyricsDocument>;
   fromCache: boolean;
   candidatesChecked: number;
   error?: string;
+}
+
+function compareDiscoveryDocs(
+  a: LyricsDocument,
+  b: LyricsDocument,
+  autoSelectBest: boolean,
+  preferredMode: SyncPreferenceMode,
+): number {
+  if (autoSelectBest || preferredMode === 'auto_best') {
+    const sDiff = SYNC_PRIORITY[b.syncLevel] - SYNC_PRIORITY[a.syncLevel];
+    if (sDiff !== 0) return sDiff;
+  } else {
+    const targetRank = SYNC_PRIORITY[preferredMode as SyncLevel] ?? 3;
+    const distA = Math.abs(SYNC_PRIORITY[a.syncLevel] - targetRank);
+    const distB = Math.abs(SYNC_PRIORITY[b.syncLevel] - targetRank);
+    if (distA !== distB) return distA - distB;
+  }
+  const srcA = a.timingSource === 'native' ? 2 : a.timingSource === 'aligned' ? 1 : 0;
+  const srcB = b.timingSource === 'native' ? 2 : b.timingSource === 'aligned' ? 1 : 0;
+  if (srcA !== srcB) return srcB - srcA;
+  return b.confidence - a.confidence;
 }
 
 export function resolveEffectiveDisplayMode(
@@ -120,78 +147,132 @@ export class LyricsDiscoveryEngine {
     options: DiscoveryOptions = {},
   ): Promise<DiscoveryResult> {
     if (!query.title.trim() || !query.artist.trim()) {
-      return {document: null, fromCache: false, candidatesChecked: 0};
+      return {document: null, documentsByLanguage: {}, fromCache: false, candidatesChecked: 0};
     }
 
-    const cancelled = {document: null, fromCache: false, candidatesChecked: 0};
+    const cancelled: DiscoveryResult = {
+      document: null,
+      documentsByLanguage: {},
+      fromCache: false,
+      candidatesChecked: 0,
+    };
     if (options.signal?.aborted) return cancelled;
-    const cached = options.bypassCache ? null : lyricsCacheRepository.findBestByTrack(query.artist, query.title);
+
+    const autoSelectBest = options.autoSelectBestSync ?? true;
+    const preferredMode = options.preferredSyncMode ?? 'auto_best';
+    const prefLang = normalizeLanguageCode(options.preferredLanguage);
+    const cachedByLang = options.bypassCache
+      ? {}
+      : lyricsCacheRepository.findBestByTrackPerLanguage(query.artist, query.title);
+    const cachedDocs = Object.values(cachedByLang).filter(
+      d => d.lines.length > 0 && scoreLyricsCandidate(query, d).accepted,
+    );
+    cachedDocs.sort((a, b) => compareDiscoveryDocs(a, b, autoSelectBest, preferredMode));
+    const cachedPreferred =
+      prefLang && prefLang !== 'und'
+        ? cachedDocs.find(d => getEffectiveDocumentLanguage(d) === prefLang)
+        : undefined;
+    const cached = cachedPreferred ?? cachedDocs[0] ?? null;
+
     const acceptedDocs: LyricsDocument[] = [];
     let candidatesChecked = 0;
     let shownRank = 0;
-    if (cached?.lines.length && scoreLyricsCandidate(query, cached).accepted) {
-      // Keep offline playback immediate. Periodically retry lower tiers for newly timed files.
-      if (SYNC_PRIORITY[cached.syncLevel] >= SYNC_PRIORITY.syllable ||
-          Date.now() - cached.retrievedAt < 24 * 3600000) {
-        return {document: options.autoConvertToPhoneme ? applyAutoPhonemeEnrichment(cached) : cached,
-          fromCache: true, candidatesChecked: 0};
+    if (cached && cached.lines.length > 0) {
+      // Keep offline playback immediate when all cached languages are fresh (<24h) or syllable-timed.
+      const allFreshOrSyllable = cachedDocs.every(
+        c =>
+          SYNC_PRIORITY[c.syncLevel] >= SYNC_PRIORITY.syllable ||
+          Date.now() - c.retrievedAt < 24 * 3600000,
+      );
+      if (allFreshOrSyllable) {
+        const docsMap: Record<string, LyricsDocument> = {};
+        for (const c of cachedDocs) {
+          const lang = getEffectiveDocumentLanguage(c);
+          docsMap[lang] = options.autoConvertToPhoneme ? applyAutoPhonemeEnrichment(c) : c;
+        }
+        const bestCached =
+          docsMap[getEffectiveDocumentLanguage(cached)] ?? Object.values(docsMap)[0] ?? null;
+        return {
+          document: bestCached,
+          documentsByLanguage: docsMap,
+          fromCache: true,
+          candidatesChecked: 0,
+        };
       }
-      acceptedDocs.push(cached);
+      acceptedDocs.push(...cachedDocs);
       shownRank = SYNC_PRIORITY[cached.syncLevel];
       options.onProgress?.(cached);
     }
 
-    await Promise.allSettled(this.getProviders().map(async provider => {
-      const candidates = await this.searchWithRetryAndTimeout(provider, query, options.signal);
-      if (options.signal?.aborted) return;
-      for (const candidate of candidates) {
-        candidatesChecked++;
-        try {
-          const match = scoreLyricsCandidate(query, candidate);
-          if (!match.accepted) continue;
-          const doc = this.materializeAndValidate(candidate, match.score, query.durationMs ?? 0);
-          if (!doc) continue;
-          acceptedDocs.push(doc);
-          const rank = SYNC_PRIORITY[doc.syncLevel];
-          if (rank > shownRank && rank >= SYNC_PRIORITY.line) {
-            shownRank = rank;
-            options.onProgress?.(doc);
+    await Promise.allSettled(
+      this.getProviders().map(async provider => {
+        const candidates = await this.searchWithRetryAndTimeout(provider, query, options.signal);
+        if (options.signal?.aborted) return;
+        for (const candidate of candidates) {
+          candidatesChecked++;
+          try {
+            const match = scoreLyricsCandidate(query, candidate);
+            if (!match.accepted) continue;
+            const doc = this.materializeAndValidate(candidate, match.score, query.durationMs ?? 0);
+            if (!doc) continue;
+            acceptedDocs.push(doc);
+            const rank = SYNC_PRIORITY[doc.syncLevel];
+            if (rank > shownRank && rank >= SYNC_PRIORITY.line) {
+              shownRank = rank;
+              options.onProgress?.(doc);
+            }
+          } catch {
+            // A malformed response must not discard another provider's timed match.
           }
-        } catch {
-          // A malformed response must not discard another provider's timed match.
         }
-      }
-    }));
+      }),
+    );
     if (options.signal?.aborted) return cancelled;
     if (!acceptedDocs.length) return {...cancelled, candidatesChecked};
 
-    const autoSelectBest = options.autoSelectBestSync ?? true;
-    const preferredMode = options.preferredSyncMode ?? 'auto_best';
+    // Group accepted docs by normalized language and select the richest sync file PER language
+    const docsByLangBucket = new Map<string, LyricsDocument[]>();
+    for (const doc of acceptedDocs) {
+      const lang = getEffectiveDocumentLanguage(doc);
+      const list = docsByLangBucket.get(lang);
+      if (list) list.push(doc);
+      else docsByLangBucket.set(lang, [doc]);
+    }
 
-    acceptedDocs.sort((a, b) => {
-      if (autoSelectBest || preferredMode === 'auto_best') {
-        const sDiff = SYNC_PRIORITY[b.syncLevel] - SYNC_PRIORITY[a.syncLevel];
-        if (sDiff !== 0) return sDiff;
-      } else {
-        const targetRank = SYNC_PRIORITY[preferredMode as SyncLevel] ?? 3;
-        const distA = Math.abs(SYNC_PRIORITY[a.syncLevel] - targetRank);
-        const distB = Math.abs(SYNC_PRIORITY[b.syncLevel] - targetRank);
-        if (distA !== distB) return distA - distB;
+    const winnersRaw: LyricsDocument[] = [];
+    const rawByLanguage: Record<string, LyricsDocument> = {};
+    docsByLangBucket.forEach((group, lang) => {
+      group.sort((a, b) => compareDiscoveryDocs(a, b, autoSelectBest, preferredMode));
+      const top = group[0]!;
+      rawByLanguage[lang] = top;
+      winnersRaw.push(top);
+      if (!cachedDocs.some(c => c.id === top.id)) {
+        lyricsCacheRepository.save(top);
       }
-      const srcA = a.timingSource === 'native' ? 2 : a.timingSource === 'aligned' ? 1 : 0;
-      const srcB = b.timingSource === 'native' ? 2 : b.timingSource === 'aligned' ? 1 : 0;
-      if (srcA !== srcB) return srcB - srcA;
-      return b.confidence - a.confidence;
     });
 
-    const bestRaw = acceptedDocs[0]!;
-    if (bestRaw !== cached) lyricsCacheRepository.save(bestRaw);
+    winnersRaw.sort((a, b) => compareDiscoveryDocs(a, b, autoSelectBest, preferredMode));
+    const bestRaw =
+      (prefLang && prefLang !== 'und' ? rawByLanguage[prefLang] : undefined) ??
+      winnersRaw[0]!;
 
-    const best = options.autoConvertToPhoneme
-      ? applyAutoPhonemeEnrichment(bestRaw)
-      : bestRaw;
+    const documentsByLanguage: Record<string, LyricsDocument> = {};
+    for (const [lang, rawDoc] of Object.entries(rawByLanguage)) {
+      documentsByLanguage[lang] = options.autoConvertToPhoneme
+        ? applyAutoPhonemeEnrichment(rawDoc)
+        : rawDoc;
+    }
 
-    return {document: best, fromCache: bestRaw === cached, candidatesChecked};
+    const best =
+      documentsByLanguage[getEffectiveDocumentLanguage(bestRaw)] ??
+      (options.autoConvertToPhoneme ? applyAutoPhonemeEnrichment(bestRaw) : bestRaw);
+
+    return {
+      document: best,
+      documentsByLanguage,
+      fromCache: Boolean(cached && bestRaw.id === cached.id),
+      candidatesChecked,
+    };
   }
 
   private async searchWithRetryAndTimeout(

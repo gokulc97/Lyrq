@@ -43,6 +43,43 @@ const LANGUAGE_NAMES: Record<string, string> = {
   und: 'Unknown',
 };
 
+export const SUPPORTED_LYRICS_LANGUAGES: ReadonlyArray<{
+  code: string;
+  name: string;
+}> = [
+  {code: 'en', name: 'English'},
+  {code: 'ta', name: 'Tamil'},
+  {code: 'hi', name: 'Hindi'},
+  {code: 'ml', name: 'Malayalam'},
+  {code: 'te', name: 'Telugu'},
+  {code: 'kn', name: 'Kannada'},
+  {code: 'ja', name: 'Japanese'},
+  {code: 'ko', name: 'Korean'},
+  {code: 'zh', name: 'Chinese'},
+  {code: 'es', name: 'Spanish'},
+  {code: 'fr', name: 'French'},
+  {code: 'de', name: 'German'},
+  {code: 'pt', name: 'Portuguese'},
+];
+
+export function normalizeLanguageCode(code?: string | null): string {
+  const raw = (code ?? '').trim();
+  if (!raw) return 'und';
+  return raw.split(/[-_]/)[0]!.toLowerCase() || 'und';
+}
+
+export function getEffectiveDocumentLanguage(doc: {
+  language?: string | null;
+  plainLyrics?: string;
+}): string {
+  const normalized = normalizeLanguageCode(doc.language);
+  if (normalized && normalized !== 'und') return normalized;
+  if (doc.plainLyrics?.trim()) {
+    return detectLyricsLanguage(doc.plainLyrics);
+  }
+  return 'en';
+}
+
 export function formatLyricsLanguageLabel(code?: string | null): string {
   const raw = (code ?? '').trim();
   if (!raw) return 'UND (Unknown)';

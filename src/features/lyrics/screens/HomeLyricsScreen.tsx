@@ -48,8 +48,9 @@ import {LyrqMark, SignalSleeve} from '@/core/components/LyrqMark';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {computeContrastRatio, hexWithAlpha, normalizeHexColor} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
-import {formatDurationMs} from '@/core/utils/formatTime';
 import {isCanvasPresentation} from '@/core/types';
+import {formatDurationMs} from '@/core/utils/formatTime';
+import {getEffectiveDocumentLanguage} from '@/core/utils/syllabifier';
 import {LyricsBackgroundPopup} from '@/features/lyrics/components/LyricsBackgroundPopup';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
 import {
@@ -213,6 +214,9 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const showOutput = useSettingsStore(s => s.showAudioOutputIndicator);
   const sendAction = useMusicStore(s => s.sendAction);
   const document = useLyricsStore(s => s.document);
+  const documentsByLanguage = useLyricsStore(s => s.documentsByLanguage);
+  const activeLanguage = useLyricsStore(s => s.activeLanguage);
+  const switchActiveLanguage = useLyricsStore(s => s.switchActiveLanguage);
   const isLoading = useLyricsStore(s => s.isLoading);
   const error = useLyricsStore(s => s.error);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
@@ -390,6 +394,18 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     : SYNC_ESTIMATED_DOT_COLOR;
 
   const fontOptions = getAllFontOptions(customFonts);
+  const availableLanguages = useMemo(() => {
+    const keys = Object.keys(documentsByLanguage);
+    if (keys.length > 0) return keys;
+    if (document) return [getEffectiveDocumentLanguage(document)];
+    return [];
+  }, [documentsByLanguage, document]);
+  const currentLanguageCode =
+    activeLanguage ?? (document ? getEffectiveDocumentLanguage(document) : null);
+  const shortLangLabel = currentLanguageCode
+    ? currentLanguageCode.slice(0, 2).toUpperCase()
+    : '';
+  const canSwitchLanguage = availableLanguages.length > 1;
   const activeLyricsFontId = normalizeLyricsFontFamily(
     isCanvasPresentation(effectivePresentation) ? appFont.fontFamily : lyricsStyle.fontFamily,
     customFonts,
@@ -429,6 +445,44 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
     audioOutput.deviceName || audioOutput.connectionType || 'Speaker';
 
   const openSearch = () => navigation.navigate('LyricsSearch');
+
+  const handleCycleLanguage = () => {
+    revealControls();
+    if (!canSwitchLanguage || !currentLanguageCode) return;
+    const idx = availableLanguages.indexOf(currentLanguageCode);
+    const nextLang = availableLanguages[(idx + 1) % availableLanguages.length]!;
+    switchActiveLanguage(nextLang);
+  };
+
+  const renderLanguageBadgeBox = (boxPx = 36) => {
+    if (!document || !shortLangLabel) return null;
+    return (
+      <Pressable
+        testID="home-lyrics-language-pill"
+        accessibilityRole="button"
+        accessibilityLabel={`Lyrics language ${shortLangLabel}${
+          canSwitchLanguage ? '. Tap to switch language' : ''
+        }`}
+        onPress={handleCycleLanguage}
+        style={({pressed}) => [
+          styles.controlBox,
+          {
+            minWidth: boxPx,
+            height: boxPx,
+            paddingHorizontal: 8,
+            backgroundColor: controlBackground,
+            borderColor: canSwitchLanguage ? accent : rule,
+            opacity: pressed ? 0.65 : 1,
+          },
+        ]}>
+        <Text
+          testID="home-lyrics-language-code"
+          style={[styles.languageCodeText, {color: canSwitchLanguage ? accent : fg}]}>
+          {shortLangLabel}
+        </Text>
+      </Pressable>
+    );
+  };
 
   const compactTransport = isLandscape && playerWidth < 340;
   const toolBoxSize = compactTransport ? 28 : 34;
@@ -1013,6 +1067,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                         )}
                       </Pressable>
                       {renderLeftBoxes(expandedBoxSize, expandedBoxGap)}
+                      {renderLanguageBadgeBox(expandedBoxSize)}
                       <Pressable
                         testID="home-expanded-lyrics-search-btn"
                         accessibilityRole="button"
@@ -1174,6 +1229,16 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 },
               ]}>
               {lyricsBodyContent}
+              {document ? (
+                <View
+                  pointerEvents="box-none"
+                  style={[
+                    styles.languageCornerWrap,
+                    {left: isLandscape && controlsVisible ? 58 : 12},
+                  ]}>
+                  {renderLanguageBadgeBox(38)}
+                </View>
+              ) : null}
               {appFont.previewOnLyricsPage && (
                 <View style={{paddingHorizontal: 20, paddingVertical: 8}}>
                   <Text style={[styles.mode, {color: muted}]}>
@@ -1196,7 +1261,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                       style={[
                         styles.controlBox,
                         styles.previewEndBox,
-                        {backgroundColor: controlBackground, borderColor: rule},
+                        {
+                          backgroundColor: controlBackground,
+                          borderColor: rule,
+                          marginLeft: document && !isLandscape ? 50 : 0,
+                        },
                       ]}>
                       <Text style={[styles.mode, {color: fg}]}>END PREVIEW</Text>
                     </Pressable>
@@ -1445,6 +1514,18 @@ const styles = StyleSheet.create({
   previewEndBox: {
     paddingHorizontal: 10,
     height: 38,
+  },
+  languageCornerWrap: {
+    position: 'absolute',
+    top: 8,
+    left: 12,
+    zIndex: 7,
+  },
+  languageCodeText: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    includeFontPadding: false,
   },
   picker: {
     width: '100%',

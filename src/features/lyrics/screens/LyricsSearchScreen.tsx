@@ -223,8 +223,20 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
-  const handleUseNowDoc = (doc: LyricsDocument) => {
-    setDocument(doc);
+  const handleUseNowDoc = async (doc: LyricsDocument) => {
+    try {
+      const saved = await lyricsDownloadService.downloadProviderDocument(doc, {
+        autoDownloaded: false,
+        userSelected: true,
+        replaceExistingMatches: true,
+      });
+      useLyricsStore
+        .getState()
+        .setReplacedTrackDocument(doc, saved.canonical, saved.filePath);
+      await loadHistoryAndDownloads();
+    } catch {
+      setDocument(doc);
+    }
     navigation.navigate('HomeLyrics');
   };
 

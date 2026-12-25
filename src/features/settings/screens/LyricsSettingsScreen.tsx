@@ -18,6 +18,10 @@ import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {
+  formatLyricsLanguageLabel,
+  SUPPORTED_LYRICS_LANGUAGES,
+} from '@/core/utils/syllabifier';
+import {
   BOXY_MONO_FONT,
   BoxyCard,
   BoxyIconFrame,
@@ -42,6 +46,7 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
   const surfaces = useSettingsStore(s => s.surfaces);
   const autoLyricsSearch = useSettingsStore(s => s.autoLyricsSearch);
   const foregroundServiceEnabled = useSettingsStore(s => s.foregroundServiceEnabled);
+  const defaultLyricsLanguage = useSettingsStore(s => s.defaultLyricsLanguage);
   const preferredSyncMode = useSettingsStore(s => s.preferredSyncMode);
   const homeControlsAutoHide = useSettingsStore(s => s.homeControlsAutoHide);
   const homeControlsAutoHideMs = useSettingsStore(s => s.homeControlsAutoHideMs);
@@ -245,6 +250,47 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
             </View>
           </View>
         ) : null}
+      </BoxyCard>
+
+      <BoxySectionHeader theme={theme} label="Default Lyrics Language" withDivider />
+      <BoxyCard theme={theme}>
+        <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+          Active default:{' '}
+          <Text style={{color: theme.accent, fontWeight: '800'}}>
+            {formatLyricsLanguageLabel(defaultLyricsLanguage)}
+          </Text>
+          . Preferred when multiple languages exist for the same track.
+        </Text>
+        <View style={styles.delayRow}>
+          {SUPPORTED_LYRICS_LANGUAGES.map(lang => {
+            const active = defaultLyricsLanguage === lang.code;
+            return (
+              <Pressable
+                key={lang.code}
+                testID={`settings-default-lang-${lang.code}`}
+                onPress={() => updateSettings({defaultLyricsLanguage: lang.code})}
+                style={[
+                  styles.delayChip,
+                  {
+                    backgroundColor: active
+                      ? theme.accent
+                      : hexWithAlpha(theme.textPrimary, 0.03),
+                    borderColor: active ? theme.accent : theme.cardBorder,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    color: active ? theme.onAccent : theme.textPrimary,
+                    fontFamily: BOXY_MONO_FONT,
+                    fontSize: 11,
+                    fontWeight: '800',
+                  }}>
+                  {lang.code.toUpperCase()} · {lang.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </BoxyCard>
 
       <BoxySectionHeader theme={theme} label="Search, Sync & Studio" withDivider />

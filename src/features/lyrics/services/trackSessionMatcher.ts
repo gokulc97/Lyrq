@@ -228,6 +228,7 @@ export function isUserProtectedLibraryCanonical(
   if (!canonical) return false;
   if (category === 'Created') return true;
   if (canonical.metadata.sourceType === 'created') return true;
+  if (canonical.metadata.userSelected === true) return true;
   if (canonical.sync.timingSource === 'manually_verified') return true;
   if ((canonical.processing.manualCorrectionsCount ?? 0) > 0) return true;
   return false;

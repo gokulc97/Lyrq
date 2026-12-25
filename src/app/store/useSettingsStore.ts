@@ -27,6 +27,10 @@ import {
 } from '@/features/visuals/utils/backgroundPalette';
 import {normalizeVisualEffectType} from '@/features/visuals/utils/lyricsEnergy';
 import {LyrqNative} from '@/native/android/LyrqNative';
+import {
+  formatLyricsLanguageLabel,
+  normalizeLanguageCode,
+} from '@/core/utils/syllabifier';
 import {readJsonStorage, writeJsonStorage} from '@/services/storage/mmkvStorage';
 import {create} from 'zustand';
 
@@ -42,6 +46,7 @@ export const DEFAULT_VISUAL_EFFECTS: VisualEffectsSettings = {
 
 interface PersistedSettings {
   onboardingCompleted: boolean;
+  defaultLyricsLanguage: string;
   foregroundServiceEnabled: boolean;
   autoLyricsSearch: boolean;
   autoSelectBestSync: boolean;
@@ -132,6 +137,10 @@ const initialSurfaces: SurfacesSettings = {
 
 const initialPersisted: PersistedSettings = {
   onboardingCompleted: rawInitial.onboardingCompleted ?? false,
+  defaultLyricsLanguage:
+    normalizeLanguageCode(rawInitial.defaultLyricsLanguage) !== 'und'
+      ? normalizeLanguageCode(rawInitial.defaultLyricsLanguage)
+      : 'en',
   foregroundServiceEnabled: rawInitial.foregroundServiceEnabled ?? true,
   autoLyricsSearch: rawInitial.autoLyricsSearch ?? true,
   autoSelectBestSync: rawInitial.autoSelectBestSync ?? true,
@@ -185,6 +194,10 @@ interface SettingsStore extends PersistedSettings {
 function extractPersisted(s: SettingsStore): PersistedSettings {
   return {
     onboardingCompleted: s.onboardingCompleted,
+    defaultLyricsLanguage:
+      normalizeLanguageCode(s.defaultLyricsLanguage) !== 'und'
+        ? normalizeLanguageCode(s.defaultLyricsLanguage)
+        : 'en',
     foregroundServiceEnabled: s.foregroundServiceEnabled,
     autoLyricsSearch: s.autoLyricsSearch,
     autoSelectBestSync: s.autoSelectBestSync,

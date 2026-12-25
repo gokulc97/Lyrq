@@ -16,9 +16,9 @@ export const SplashScreen: React.FC<Props> = ({navigation}) => {
   useEffect(() => {
     let active = true;
     const boot = async () => {
-      const perms = await permissionService.getStatus().catch(() => null);
+      await permissionService.getStatus().catch(() => null);
       if (!active) return;
-      if (!onboardingCompleted && !perms?.notificationListener) {
+      if (!onboardingCompleted) {
         navigation.replace('PermissionSetup');
       } else {
         navigation.replace('HomeLyrics');

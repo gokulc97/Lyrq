@@ -15,6 +15,10 @@ import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {hexWithAlpha} from '@/core/theme/themes';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
+import {
+  formatLyricsLanguageLabel,
+  SUPPORTED_LYRICS_LANGUAGES,
+} from '@/core/utils/syllabifier';
 import {permissionService} from '@/services/permissions/permissionService';
 import {
   BOXY_MONO_FONT,
@@ -30,6 +34,7 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
   const insets = useSafeInsets();
   const perms = useSystemStore(s => s.permissions);
   const setPermissions = useSystemStore(s => s.setPermissions);
+  const defaultLyricsLanguage = useSettingsStore(s => s.defaultLyricsLanguage);
   const updateSettings = useSettingsStore(s => s.updateSettings);
 
   const refresh = useCallback(async () => {
@@ -86,7 +91,11 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
   const canGoBack = navigation.canGoBack();
 
   const handleContinue = () => {
-    updateSettings({onboardingCompleted: true});
+    const resolvedLang = defaultLyricsLanguage?.trim() || 'en';
+    updateSettings({
+      defaultLyricsLanguage: resolvedLang,
+      onboardingCompleted: true,
+    });
     if (canGoBack) {
       navigation.goBack();
     } else {
@@ -223,6 +232,50 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
         </Pressable>
       ))}
 
+      <BoxySectionHeader theme={theme} label="Default Lyrics Language (Required)" withDivider />
+      <View
+        style={[
+          styles.langCard,
+          {backgroundColor: theme.surface, borderColor: theme.cardBorder},
+        ]}>
+        <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+          Selected default:{' '}
+          <Text style={{color: theme.accent, fontWeight: '800'}}>
+            {formatLyricsLanguageLabel(defaultLyricsLanguage)}
+          </Text>
+          . When a song offers multiple languages, Lyrq selects this language first and auto-downloads all available languages. You can change this anytime in Settings → Lyrics.
+        </Text>
+        <View style={styles.langGrid}>
+          {SUPPORTED_LYRICS_LANGUAGES.map(lang => {
+            const active = defaultLyricsLanguage === lang.code;
+            return (
+              <Pressable
+                key={lang.code}
+                testID={`setup-lang-${lang.code}`}
+                accessibilityRole="button"
+                onPress={() => updateSettings({defaultLyricsLanguage: lang.code})}
+                style={[
+                  styles.langChip,
+                  {
+                    backgroundColor: active ? theme.accent : theme.surfaceElevated,
+                    borderColor: active ? theme.accent : theme.cardBorder,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    color: active ? theme.onAccent : theme.textPrimary,
+                    fontFamily: BOXY_MONO_FONT,
+                    fontSize: 11,
+                    fontWeight: '800',
+                  }}>
+                  {lang.code.toUpperCase()} · {lang.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
       <View style={styles.footerRow}>
         <Pressable
           onPress={refresh}
@@ -304,6 +357,23 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 11.5, lineHeight: 16},
+  langCard: {
+    borderRadius: 0,
+    borderWidth: 1,
+    padding: 13,
+    gap: 10,
+  },
+  langGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  langChip: {
+    borderRadius: 0,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
   footerRow: {flexDirection: 'row', gap: 10, marginTop: 8},
   secondaryBtn: {
     flex: 1,

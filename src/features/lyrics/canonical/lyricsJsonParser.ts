@@ -396,6 +396,10 @@ export function parseCanonicalLyricsJson(jsonString: string): CanonicalLyricsDoc
         typeof parsed.metadata.autoDownloaded === 'boolean'
           ? parsed.metadata.autoDownloaded
           : undefined,
+      userSelected:
+        typeof parsed.metadata.userSelected === 'boolean'
+          ? parsed.metadata.userSelected
+          : undefined,
       sourceTrackId: parsed.metadata.sourceTrackId,
       sourceUrl: parsed.metadata.sourceUrl,
       originalFormat: parsed.metadata.originalFormat,

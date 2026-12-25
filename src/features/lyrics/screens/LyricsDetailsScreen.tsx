@@ -20,7 +20,12 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {hexWithAlpha} from '@/core/theme/themes';
 import {spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
-import {formatLyricsLanguageLabel} from '@/core/utils/syllabifier';
+import {
+  formatLyricsLanguageLabel,
+  getEffectiveDocumentLanguage,
+  normalizeLanguageCode,
+} from '@/core/utils/syllabifier';
+import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {
   BOXY_MONO_FONT,
   BoxyScreenHeader,
@@ -30,6 +35,7 @@ import {CanonicalLyricsDocument} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
 import {ConvertedLyricsPreviewModal} from '../components/ConvertedLyricsPreviewModal';
 import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
+import {LyricsDocument} from '../models/lyrics';
 import {lyricsDownloadService} from '../services/lyricsDownloadService';
 import {lyricsHistoryService} from '../services/lyricsHistoryService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
@@ -47,12 +53,20 @@ import {
 import {
   doesLyricsMatchActiveSession,
   formatLibraryOriginLabel,
+  getEffectiveSourceSyncLevel,
   getLibraryOriginType,
 } from '../services/trackSessionMatcher';
 import {useLyricsEditorStore} from '../store/useLyricsEditorStore';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsDetails'>;
 type DetailsTab = 'source' | 'lyrq';
+
+interface LanguageVariantEntry {
+  lang: string;
+  lyricsDoc: LyricsDocument;
+  canonicalDoc: CanonicalLyricsDocument | null;
+  filePath: string | null;
+}
 
 function formatTimestampIso(iso: string): string {
   const ms = Date.parse(iso);
@@ -62,29 +76,31 @@ function formatTimestampIso(iso: string): string {
 }
 
 /**
- * Revamped Boxy Lyrics Information Page:
- * Top Common Sections: Song Information, Document Actions (Use Now / Rename / Delete),
- * Lyrq Conversion Information, and Provider Capabilities.
- * Below: Segregated two tabs (`SOURCE (<SYNC_LEVEL>)` and `LYRQ`), each with its own
- * format metadata, preview, download/export, and Lyrq-only Edit Sync control.
+ * Boxy Lyrics Information Page:
+ * 1. Song Information Card (pure song identity metadata only)
+ * 2. Language Tabs when a song has one or multiple language lyrics files saved/available
+ * 3. Per-Language File Details, Document Actions (Use Now / Rename / Delete),
+ *    Collapsible Conversion & Capabilities Info, and Source / Lyrq Tabs.
  */
 export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
   const storeDoc = useLyricsStore(s => s.document);
   const storeCanonical = useLyricsStore(s => s.canonicalDocument);
+  const storeDocsByLang = useLyricsStore(s => s.documentsByLanguage);
+  const storeCanonicalByLang = useLyricsStore(s => s.canonicalByLanguage);
+  const storePathsByLang = useLyricsStore(s => s.libraryFilePathsByLanguage);
+  const storeActiveLang = useLyricsStore(s => s.activeLanguage);
   const storeLibraryFilePath = useLyricsStore(s => s.libraryFilePath);
   const setDocument = useLyricsStore(s => s.setDocument);
+  const switchActiveLanguage = useLyricsStore(s => s.switchActiveLanguage);
   const fromCache = useLyricsStore(s => s.fromCache);
   const session = useMusicStore(s => s.session);
   const activeDisplayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const loadIntoEditor = useLyricsEditorStore(s => s.loadDocument);
 
-  const initialFilePath = route?.params?.filePath ?? storeLibraryFilePath ?? null;
-  const [managedFilePath, setManagedFilePath] = useState<string | null>(initialFilePath);
-  const [routeCanonical, setRouteCanonical] = useState<CanonicalLyricsDocument | null>(
-    route?.params?.canonicalDocument ?? null,
-  );
+  const [diskVariants, setDiskVariants] = useState<LanguageVariantEntry[]>([]);
+  const [selectedLang, setSelectedLang] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailsTab>('source');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sourceCodeOpen, setSourceCodeOpen] = useState(false);
@@ -96,34 +112,193 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const [capabilitiesExpanded, setCapabilitiesExpanded] = useState(false);
   const [conversionExpanded, setConversionExpanded] = useState(false);
 
-  useEffect(() => {
-    const nextPath = route?.params?.filePath ?? storeLibraryFilePath ?? null;
-    setManagedFilePath(nextPath);
-  }, [route?.params?.filePath, storeLibraryFilePath]);
+  const routeFilePath = route?.params?.filePath ?? null;
+  const routeParamCanonical = route?.params?.canonicalDocument ?? null;
 
-  const reloadManagedDocument = useCallback(() => {
-    if (!managedFilePath) return;
-    lyricsLocalStorageService
-      .loadDocument(managedFilePath)
-      .then(loaded => {
-        if (loaded) setRouteCanonical(loaded);
-      })
-      .catch(() => {});
-  }, [managedFilePath]);
+  const loadVariants = useCallback(async () => {
+    try {
+      const targetPath = routeFilePath ?? storeLibraryFilePath ?? null;
+      let anchorDoc: LyricsDocument | null = null;
+      let anchorCanonical: CanonicalLyricsDocument | null = routeParamCanonical;
+      let anchorLang: string | null = null;
+
+      if (targetPath) {
+        const loaded = await lyricsLocalStorageService.loadDocument(targetPath).catch(() => null);
+        if (loaded) {
+          anchorCanonical = loaded;
+          anchorDoc = fromCanonicalToLyricsDocument(loaded);
+          anchorLang = getEffectiveDocumentLanguage(anchorDoc);
+        }
+      } else if (anchorCanonical) {
+        anchorDoc = fromCanonicalToLyricsDocument(anchorCanonical);
+        anchorLang = getEffectiveDocumentLanguage(anchorDoc);
+      } else if (storeDoc) {
+        anchorDoc = storeDoc;
+        anchorCanonical = storeCanonical;
+        anchorLang = storeActiveLang ?? getEffectiveDocumentLanguage(storeDoc);
+      }
+
+      if (!anchorDoc) {
+        setDiskVariants([]);
+        return;
+      }
+
+      const matches = await lyricsLocalStorageService
+        .findAllForTrack(
+          anchorDoc.artist,
+          anchorDoc.title,
+          anchorDoc.album,
+          anchorDoc.durationMs,
+        )
+        .catch(() => []);
+
+      const byLang = new Map<string, LanguageVariantEntry>();
+
+      // Ensure anchor variant stays mapped to its explicit filePath first
+      if (anchorLang) {
+        byLang.set(anchorLang, {
+          lang: anchorLang,
+          lyricsDoc: anchorDoc,
+          canonicalDoc: anchorCanonical,
+          filePath: targetPath,
+        });
+      }
+
+      for (const m of matches) {
+        const doc = fromCanonicalToLyricsDocument(m.canonical);
+        const lang = getEffectiveDocumentLanguage(doc);
+        const existing = byLang.get(lang);
+        if (!existing || (!existing.filePath && m.indexItem.filePath)) {
+          byLang.set(lang, {
+            lang,
+            lyricsDoc: doc,
+            canonicalDoc: m.canonical,
+            filePath: m.indexItem.filePath,
+          });
+        }
+      }
+
+      // Include any in-memory active track languages if viewing the currently playing song
+      const anchorNormTitle = normalizeForMatching(anchorDoc.title);
+      const anchorNormArtist = normalizeForMatching(anchorDoc.artist);
+      if (
+        !routeFilePath &&
+        !routeParamCanonical &&
+        storeDoc &&
+        normalizeForMatching(storeDoc.title) === anchorNormTitle &&
+        normalizeForMatching(storeDoc.artist) === anchorNormArtist
+      ) {
+        for (const [k, memDoc] of Object.entries(storeDocsByLang)) {
+          const lang = normalizeLanguageCode(k);
+          if (!byLang.has(lang)) {
+            byLang.set(lang, {
+              lang,
+              lyricsDoc: memDoc,
+              canonicalDoc: storeCanonicalByLang[lang] ?? memDoc.canonicalSource ?? null,
+              filePath: storePathsByLang[lang] ?? null,
+            });
+          }
+        }
+      }
+
+      const collected = Array.from(byLang.values());
+      setDiskVariants(collected);
+      setSelectedLang(prev => {
+        if (prev && byLang.has(prev)) return prev;
+        if (anchorLang && byLang.has(anchorLang)) return anchorLang;
+        return collected[0]?.lang ?? null;
+      });
+    } catch {
+      // Retain synchronous fallback below
+    }
+  }, [
+    routeFilePath,
+    routeParamCanonical,
+    storeLibraryFilePath,
+    storeDoc,
+    storeCanonical,
+    storeActiveLang,
+    storeDocsByLang,
+    storeCanonicalByLang,
+    storePathsByLang,
+  ]);
 
   useEffect(() => {
-    reloadManagedDocument();
-    const unsub = navigation.addListener?.('focus', reloadManagedDocument);
+    loadVariants();
+    const unsub = navigation.addListener?.('focus', loadVariants);
     return () => {
       if (typeof unsub === 'function') unsub();
     };
-  }, [navigation, reloadManagedDocument]);
+  }, [navigation, loadVariants]);
 
-  const effectiveCanonical = routeCanonical ?? storeCanonical;
-  const effectiveLyricsDoc = useMemo(() => {
-    if (routeCanonical) return fromCanonicalToLyricsDocument(routeCanonical);
-    return storeDoc;
-  }, [routeCanonical, storeDoc]);
+  const variants: LanguageVariantEntry[] = useMemo(() => {
+    if (diskVariants.length > 0) return diskVariants;
+    if (routeParamCanonical) {
+      const d = fromCanonicalToLyricsDocument(routeParamCanonical);
+      return [
+        {
+          lang: getEffectiveDocumentLanguage(d),
+          lyricsDoc: d,
+          canonicalDoc: routeParamCanonical,
+          filePath: routeFilePath,
+        },
+      ];
+    }
+    const storeKeys = Object.keys(storeDocsByLang);
+    if (!routeFilePath && storeKeys.length > 0 && storeDoc) {
+      const anchorNorm = normalizeForMatching(storeDoc.title);
+      const out: LanguageVariantEntry[] = [];
+      for (const k of storeKeys) {
+        const d = storeDocsByLang[k]!;
+        if (normalizeForMatching(d.title) === anchorNorm) {
+          out.push({
+            lang: normalizeLanguageCode(k),
+            lyricsDoc: d,
+            canonicalDoc: storeCanonicalByLang[k] ?? d.canonicalSource ?? null,
+            filePath: storePathsByLang[k] ?? null,
+          });
+        }
+      }
+      if (out.length > 0) return out;
+    }
+    if (storeDoc && !routeFilePath) {
+      return [
+        {
+          lang: storeActiveLang ?? getEffectiveDocumentLanguage(storeDoc),
+          lyricsDoc: storeDoc,
+          canonicalDoc: storeCanonical,
+          filePath: storeLibraryFilePath ?? null,
+        },
+      ];
+    }
+    return [];
+  }, [
+    diskVariants,
+    routeParamCanonical,
+    routeFilePath,
+    storeDocsByLang,
+    storeDoc,
+    storeCanonicalByLang,
+    storePathsByLang,
+    storeActiveLang,
+    storeCanonical,
+    storeLibraryFilePath,
+  ]);
+
+  const activeVariant = useMemo(() => {
+    if (variants.length === 0) return null;
+    if (selectedLang) {
+      const found = variants.find(v => v.lang === selectedLang);
+      if (found) return found;
+    }
+    return variants[0]!;
+  }, [variants, selectedLang]);
+
+  const effectiveLyricsDoc = activeVariant?.lyricsDoc ?? null;
+  const effectiveCanonical = activeVariant?.canonicalDoc ?? null;
+  const managedFilePath = activeVariant?.filePath ?? null;
+
+  const songAnchorDoc = variants[0]?.lyricsDoc ?? effectiveLyricsDoc;
 
   const provenance = useMemo(() => {
     if (!effectiveLyricsDoc) return null;
@@ -199,12 +374,15 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
+  const handleSelectLanguage = (lang: string) => {
+    setSelectedLang(lang);
+    setRenameOpen(false);
+    setActionFeedback(null);
+  };
+
   const handleOpenEditor = () => {
     if (!provenance) return;
-    loadIntoEditor(
-      provenance.convertedCanonical,
-      managedFilePath ?? null,
-    );
+    loadIntoEditor(provenance.convertedCanonical, managedFilePath ?? null);
     navigation.navigate('LyricsSyncEditor', {
       filePath: managedFilePath ?? undefined,
     });
@@ -212,7 +390,12 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleUseNow = () => {
     if (!effectiveLyricsDoc) return;
-    setDocument(effectiveLyricsDoc);
+    const lang = activeVariant?.lang ?? getEffectiveDocumentLanguage(effectiveLyricsDoc);
+    if (storeDocsByLang[lang]) {
+      switchActiveLanguage(lang);
+    } else {
+      setDocument(effectiveLyricsDoc);
+    }
     navigation.navigate('HomeLyrics');
   };
 
@@ -220,7 +403,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     if (!provenance) return;
     setDownloadingPhonemeJson(true);
     try {
-      // Export to user Downloads/SAF folder only — never create a duplicate Offline Library entry.
       const res = await lyricsDownloadService.downloadConvertedPhonemeJson(
         effectiveLyricsDoc,
         provenance.convertedCanonical,
@@ -290,7 +472,11 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         Alert.alert('Rename Failed', 'Could not rename the saved lyrics document.');
         return;
       }
-      setManagedFilePath(renamed.filePath);
+      setDiskVariants(prev =>
+        prev.map(v =>
+          v.filePath === managedFilePath ? {...v, filePath: renamed.filePath} : v,
+        ),
+      );
       setRenameOpen(false);
       setActionFeedback(`Renamed to ${renamed.filename}`);
     } catch (e) {
@@ -302,16 +488,24 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     if (!managedFilePath || !effectiveLyricsDoc) return;
     Alert.alert(
       'Delete Lyrics',
-      `Delete "${effectiveLyricsDoc.title}" and its saved Source + Lyrq JSON files?`,
+      `Delete "${effectiveLyricsDoc.title}" (${(activeVariant?.lang ?? 'und').toUpperCase()}) and its saved Source + Lyrq JSON files?`,
       [
         {text: 'Cancel', style: 'cancel'},
         {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
-            await lyricsLocalStorageService.deleteDocument(managedFilePath);
-            lyricsHistoryService.removeDownloadEntry(managedFilePath);
-            navigation.goBack();
+            const removedPath = managedFilePath;
+            await lyricsLocalStorageService.deleteDocument(removedPath);
+            lyricsHistoryService.removeDownloadEntry(removedPath);
+            const remaining = diskVariants.filter(v => v.filePath !== removedPath);
+            if (remaining.length > 0) {
+              setDiskVariants(remaining);
+              setSelectedLang(remaining[0]!.lang);
+              setActionFeedback(`Deleted ${removedPath.split(/[\\/]/).pop()}`);
+            } else {
+              navigation.goBack();
+            }
           },
         },
       ],
@@ -322,17 +516,18 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const sourceFilenameDisplay = managedFilePath
     ? managedFilePath.split(/[\\/]/).pop() ?? managedFilePath
     : null;
-  const originTag = managedFilePath || effectiveCanonical
-    ? formatLibraryOriginLabel(
-        getLibraryOriginType({
-          category: /[\\/]Created[\\/]/i.test(managedFilePath ?? '') ? 'Created' : undefined,
-          sourceType: effectiveCanonical?.metadata.sourceType,
-          autoDownloaded: effectiveCanonical?.metadata.autoDownloaded,
-        }),
-      )
-    : fromCache
-    ? 'CACHED'
-    : 'LIVE';
+  const originTag =
+    managedFilePath || effectiveCanonical
+      ? formatLibraryOriginLabel(
+          getLibraryOriginType({
+            category: /[\\/]Created[\\/]/i.test(managedFilePath ?? '') ? 'Created' : undefined,
+            sourceType: effectiveCanonical?.metadata.sourceType,
+            autoDownloaded: effectiveCanonical?.metadata.autoDownloaded,
+          }),
+        )
+      : fromCache
+      ? 'CACHED'
+      : 'LIVE';
 
   const hasDocumentActions = sessionMatchesTrack || Boolean(managedFilePath);
 
@@ -370,13 +565,13 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         backLabel="Back"
         onBack={() => navigation.goBack()}
         subtitle={
-          provenance
-            ? `${provenance.providerName} · ${provenance.originalFormat} · ${provenance.originalSyncLevel.toUpperCase()}`
-            : 'Song metadata, conversion info, Source & Lyrq tabs'
+          songAnchorDoc
+            ? `${songAnchorDoc.title} · ${songAnchorDoc.artist}`
+            : 'Song metadata & lyrics files'
         }
       />
 
-      {!effectiveLyricsDoc || !provenance ? (
+      {!effectiveLyricsDoc || !provenance || !songAnchorDoc ? (
         <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
           <Text style={{color: theme.textSecondary, fontFamily: BOXY_MONO_FONT, fontSize: 12}}>
             No lyrics currently loaded. Play a song, pick a document in Library, or search lyrics first.
@@ -384,7 +579,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         </View>
       ) : (
         <>
-          {/* COMMON · SONG INFORMATION */}
+          {/* 1. SONG INFORMATION CARD (Pure song identity only) */}
           <BoxySectionHeader theme={theme} label="SONG INFORMATION" />
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.songHero}>
@@ -401,19 +596,88 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
               )}
               <View style={{flex: 1, gap: 3}}>
                 <Text style={[styles.songTitle, {color: theme.textPrimary}]} numberOfLines={2}>
-                  {effectiveLyricsDoc.title}
+                  {songAnchorDoc.title}
                 </Text>
                 <Text style={[styles.monoSub, {color: theme.textSecondary}]} numberOfLines={1}>
-                  {effectiveLyricsDoc.artist}
+                  {songAnchorDoc.artist}
                 </Text>
-                {effectiveLyricsDoc.album ? (
+                {songAnchorDoc.album ? (
                   <Text style={[styles.monoSub, {color: theme.textMuted}]} numberOfLines={1}>
-                    {effectiveLyricsDoc.album}
+                    {songAnchorDoc.album}
                   </Text>
                 ) : null}
               </View>
             </View>
 
+            <View style={[styles.divider, {backgroundColor: theme.cardBorder}]} />
+            <InfoRow
+              label="Duration"
+              value={
+                songAnchorDoc.durationMs > 0
+                  ? formatDurationMs(songAnchorDoc.durationMs)
+                  : '—'
+              }
+            />
+            {sessionMatchesTrack && session?.displayAppName ? (
+              <InfoRow label="Music Player" value={session.displayAppName} />
+            ) : null}
+            <InfoRow
+              label="Available Languages"
+              value={
+                variants.length > 0
+                  ? variants.map(v => v.lang.toUpperCase()).join(' · ')
+                  : '—'
+              }
+            />
+          </View>
+
+          {/* 2. LANGUAGE SWITCHER TABS BELOW SONG INFORMATION */}
+          {variants.length > 0 ? (
+            <>
+              <BoxySectionHeader theme={theme} label="LYRICS BY LANGUAGE" withDivider />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{flexGrow: 0}}
+                contentContainerStyle={styles.langTabRow}>
+                {variants.map(v => {
+                  const selected = v.lang === activeVariant?.lang;
+                  const syncLvl = getEffectiveSourceSyncLevel(v.lyricsDoc).toUpperCase();
+                  return (
+                    <Pressable
+                      key={v.lang}
+                      testID={`details-lang-tab-${v.lang}`}
+                      accessibilityRole="tab"
+                      accessibilityState={{selected}}
+                      onPress={() => handleSelectLanguage(v.lang)}
+                      style={[
+                        styles.langTabBtn,
+                        {
+                          backgroundColor: selected ? theme.accent : theme.surface,
+                          borderColor: selected ? theme.accent : theme.cardBorder,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.langTabText,
+                          {color: selected ? theme.onAccent : theme.textPrimary},
+                        ]}>
+                        {formatLyricsLanguageLabel(v.lang).toUpperCase()} · {syncLvl}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </>
+          ) : null}
+
+          {/* SELECTED LANGUAGE · FILE METADATA SUMMARY */}
+          <BoxySectionHeader
+            theme={theme}
+            label={`LYRICS FILE DETAILS (${formatLyricsLanguageLabel(activeVariant?.lang).toUpperCase()})`}
+            withDivider
+          />
+          <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.badgeRow}>
               <View
                 style={[
@@ -452,14 +716,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             </View>
 
             <View style={[styles.divider, {backgroundColor: theme.cardBorder}]} />
-            <InfoRow
-              label="Duration"
-              value={
-                effectiveLyricsDoc.durationMs > 0
-                  ? formatDurationMs(effectiveLyricsDoc.durationMs)
-                  : '—'
-              }
-            />
             <InfoRow label="Document ID" value={provenance.documentId} />
             <InfoRow label="Document Version" value={`v${provenance.documentVersion}`} />
             <InfoRow label="Last Updated" value={formatTimestampIso(provenance.updatedAtIso)} />
@@ -472,7 +728,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             ) : null}
           </View>
 
-          {/* COMMON · DOCUMENT ACTIONS (USE NOW · RENAME · DELETE ONLY) */}
+          {/* DOCUMENT ACTIONS FOR SELECTED LANGUAGE (USE NOW · RENAME · DELETE ONLY) */}
           {hasDocumentActions ? (
             <>
               <BoxySectionHeader theme={theme} label="DOCUMENT ACTIONS" withDivider />
@@ -571,7 +827,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             </View>
           ) : null}
 
-          {/* COMMON · LYRQ CONVERSION INFORMATION */}
+          {/* COMMON FOR SELECTED LANGUAGE · LYRQ CONVERSION INFORMATION (DEFAULT COLLAPSED) */}
           <Pressable
             testID="details-conversion-toggle"
             onPress={() => setConversionExpanded(v => !v)}
@@ -646,7 +902,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             </View>
           )}
 
-          {/* COMMON · PROVIDER SYNCHRONIZATION CAPABILITIES */}
+          {/* PROVIDER SYNCHRONIZATION CAPABILITIES (DEFAULT COLLAPSED) */}
           <Pressable
             testID="details-capabilities-toggle"
             onPress={() => setCapabilitiesExpanded(v => !v)}
@@ -719,7 +975,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             </View>
           )}
 
-          {/* SEGREGATED TABS · SOURCE (<SYNC_LEVEL>) & LYRQ */}
+          {/* SEGREGATED FORMAT TABS · SOURCE (<SYNC_LEVEL>) & LYRQ */}
           <BoxySectionHeader theme={theme} label="FORMAT DETAILS & TOOLS" withDivider />
           <View style={styles.tabBar}>
             <Pressable
@@ -767,7 +1023,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
 
           {activeTab === 'source' ? (
             <View testID="details-source-pane" style={styles.tabPane}>
-              {/* Source Actions: Preview + Download only (Edit belongs to Lyrq tab only) */}
               <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
                 <Text style={[styles.monoSub, {color: theme.textSecondary, fontWeight: '800'}]}>
                   SOURCE FILE ACTIONS
@@ -818,7 +1073,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 </View>
               </View>
 
-              {/* Source Provider Information */}
               <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
                 <View style={styles.providerHeader}>
                   <View style={[styles.providerBadge, {backgroundColor: theme.accent}]}>
@@ -848,7 +1102,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 <InfoRow
                   label="Delivery Source"
                   value={
-                    routeCanonical
+                    managedFilePath
                       ? 'Local Canonical JSON'
                       : fromCache
                       ? 'Offline SQLite Cache'
@@ -857,7 +1111,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 />
               </View>
 
-              {/* Original Source Synchronization Level */}
               <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
                 <Text style={[styles.monoSub, {color: theme.textSecondary, fontWeight: '800'}]}>
                   ORIGINAL SYNCHRONIZATION SUPPLY
@@ -888,7 +1141,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
             </View>
           ) : (
             <View testID="details-lyrq-pane" style={styles.tabPane}>
-              {/* Lyrq Actions: Edit Sync + Preview + Download (Exports without duplicating Library) */}
               <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
                 <Text style={[styles.monoSub, {color: theme.textSecondary, fontWeight: '800'}]}>
                   LYRQ JSON ACTIONS
@@ -938,7 +1190,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 </View>
               </View>
 
-              {/* Lyrq JSON Summary & Converted Breakdown */}
               <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
                 <Text style={[styles.convertedHeading, {color: theme.textPrimary}]}>
                   Converted Lyrics (Lyrq JSON)
@@ -1094,7 +1345,15 @@ const styles = StyleSheet.create({
   },
   songTitle: {fontSize: 17, fontWeight: '900'},
   monoSub: {fontFamily: BOXY_MONO_FONT, fontSize: 12},
-  badgeRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2},
+  langTabRow: {flexDirection: 'row', gap: 8, paddingVertical: 2},
+  langTabBtn: {
+    borderWidth: 1,
+    borderRadius: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  langTabText: {fontFamily: BOXY_MONO_FONT, fontSize: 11, fontWeight: '900', letterSpacing: 0.6},
+  badgeRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
   statusTag: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 8, paddingVertical: 3},
   statusTagText: {fontFamily: BOXY_MONO_FONT, fontSize: 10, fontWeight: '800', letterSpacing: 0.6},
   actionsGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},

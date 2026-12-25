@@ -1,3 +1,5 @@
+import {getEffectiveDocumentLanguage} from '@/core/utils/syllabifier';
+import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {CanonicalLyricsDocument} from '../canonical/canonicalSchema';
 import {fromLyricsDocumentToCanonical} from '../canonical/lyricsJsonParser';
 import {validateCanonicalDocument} from '../canonical/lyricsJsonValidator';
@@ -33,6 +35,8 @@ export interface DownloadSourceFileResult {
 export interface SaveLibraryBundleOptions {
   autoDownloaded?: boolean;
   existingFilePath?: string | null;
+  userSelected?: boolean;
+  replaceExistingMatches?: boolean;
   recordHistory?: boolean;
 }
 
@@ -72,23 +76,70 @@ export const lyricsDownloadService = {
     const baseCanonical =
       doc.canonicalSource ?? fromLyricsDocumentToCanonical(doc, 'downloaded');
     const enriched = buildLyrqPhonemeDownloadDocument(doc, baseCanonical);
+    const lang = getEffectiveDocumentLanguage(doc);
     const toSave: CanonicalLyricsDocument = {
       ...enriched,
       metadata: {
         ...enriched.metadata,
+        language: lang,
         sourceType: 'downloaded',
         autoDownloaded: Boolean(options.autoDownloaded),
+        ...(options.userSelected !== undefined ? {userSelected: options.userSelected} : {}),
       },
     };
-    const customFilename = options.existingFilePath
+
+    const existingMatches = await lyricsLocalStorageService
+      .findAllForTrack(doc.artist, doc.title, doc.album, doc.durationMs, lang)
+      .catch(() => []);
+    const sameLangDownloads = existingMatches.filter(
+      m =>
+        m.indexItem.category !== 'Created' &&
+        m.canonical.metadata.sourceType !== 'imported' &&
+        getEffectiveDocumentLanguage({
+          language: m.canonical.metadata.language,
+          plainLyrics: m.canonical.tracks[0]?.lines.map(l => l.text).join('\n'),
+        }) === lang,
+    );
+
+    let customFilename: string | null = options.existingFilePath
       ? options.existingFilePath.split(/[\\/]/).pop() ?? null
       : null;
+
+    const obsoleteSameLangPaths: string[] = [];
+    if (!customFilename) {
+      if (sameLangDownloads.length > 0) {
+        customFilename = sameLangDownloads[0]!.indexItem.filename;
+        for (const extra of sameLangDownloads.slice(1)) {
+          if (extra.indexItem.filePath) {
+            obsoleteSameLangPaths.push(extra.indexItem.filePath);
+          }
+        }
+      } else if (existingMatches.length > 0) {
+        const cleanStem =
+          doc.title.trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').slice(0, 64) ||
+          'Untitled';
+        customFilename = `${cleanStem}_${lang.toUpperCase()}.json`;
+      }
+    }
 
     const saved = await lyricsLocalStorageService.saveDocument(
       toSave,
       'Downloads',
       customFilename,
     );
+    for (const oldPath of obsoleteSameLangPaths) {
+      if (oldPath !== saved.filePath) {
+        await lyricsLocalStorageService.deleteDocument(oldPath).catch(() => false);
+        lyricsHistoryService.removeDownloadEntry(oldPath);
+      }
+    }
+    if (options.replaceExistingMatches) {
+      try {
+        lyricsCacheRepository.replaceTrackLanguageCache(doc);
+      } catch {
+        // Ignore if cache DB is uninitialized
+      }
+    }
     const sourceFilePath = await saveCompanionSourceFile(
       'Downloads',
       doc,

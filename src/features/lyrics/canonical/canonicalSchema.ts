@@ -96,6 +96,7 @@ export interface CanonicalLyricsMetadata {
   provider: string;
   sourceType: 'downloaded' | 'created' | 'imported';
   autoDownloaded?: boolean;
+  userSelected?: boolean;
   sourceTrackId?: string;
   sourceUrl?: string;
   originalFormat?: string;

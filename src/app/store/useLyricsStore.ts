@@ -1,5 +1,9 @@
 import {buildChatConversation} from '@/features/lyrics/components/chatConversationModel';
 import {LyricsDisplayMode} from '@/core/types';
+import {
+  getEffectiveDocumentLanguage,
+  normalizeLanguageCode,
+} from '@/core/utils/syllabifier';
 import {CanonicalLyricsDocument} from '@/features/lyrics/canonical/canonicalSchema';
 import {
   fromCanonicalToLyricsDocument,
@@ -13,7 +17,10 @@ import {
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {ActiveSyncState, LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {lyricsDownloadService} from '@/features/lyrics/services/lyricsDownloadService';
-import {lyricsLocalStorageService} from '@/features/lyrics/services/lyricsLocalStorageService';
+import {
+  LibraryTrackMatch,
+  lyricsLocalStorageService,
+} from '@/features/lyrics/services/lyricsLocalStorageService';
 import {isStrictlyBetterLyrics} from '@/features/lyrics/services/trackSessionMatcher';
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
@@ -33,6 +40,10 @@ export type LyricsSearchStatus =
 interface LyricsStore {
   document: LyricsDocument | null;
   canonicalDocument: CanonicalLyricsDocument | null;
+  documentsByLanguage: Record<string, LyricsDocument>;
+  canonicalByLanguage: Record<string, CanonicalLyricsDocument>;
+  libraryFilePathsByLanguage: Record<string, string>;
+  activeLanguage: string | null;
   isLoading: boolean;
   searchStatus: LyricsSearchStatus;
   candidatesChecked: number;
@@ -51,6 +62,12 @@ interface LyricsStore {
   }) => Promise<void>;
   updatePosition: (positionMs: number, mode?: LyricsDisplayMode) => void;
   recomputeForMode: (mode: LyricsDisplayMode, overridePositionMs?: number) => void;
+  switchActiveLanguage: (languageCode: string) => void;
+  setReplacedTrackDocument: (
+    doc: LyricsDocument,
+    canonical: CanonicalLyricsDocument,
+    filePath: string | null,
+  ) => void;
   setDocument: (doc: LyricsDocument | null, mode?: LyricsDisplayMode) => void;
   applyEditedCanonical: (canonical: CanonicalLyricsDocument) => void;
   clear: () => void;
@@ -99,9 +116,53 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
   LyrqNative.setActiveLyricsPayload(JSON.stringify(payload)).catch(() => {});
 }
 
+interface HydratedLibraryMaps {
+  docsByLang: Record<string, LyricsDocument>;
+  canonicalByLang: Record<string, CanonicalLyricsDocument>;
+  pathsByLang: Record<string, string>;
+  protectedByLang: Record<string, boolean>;
+  primaryLang: string;
+}
+
+function hydrateLibraryMatches(
+  matches: LibraryTrackMatch[],
+  autoConvertToPhoneme: boolean,
+  preferredLanguage?: string,
+): HydratedLibraryMaps | null {
+  if (!matches.length) return null;
+  const docsByLang: Record<string, LyricsDocument> = {};
+  const canonicalByLang: Record<string, CanonicalLyricsDocument> = {};
+  const pathsByLang: Record<string, string> = {};
+  const protectedByLang: Record<string, boolean> = {};
+
+  for (const m of matches) {
+    const baseDoc = fromCanonicalToLyricsDocument(m.canonical);
+    const enrichedDoc = autoConvertToPhoneme
+      ? applyAutoPhonemeEnrichment(baseDoc)
+      : baseDoc;
+    const lang = getEffectiveDocumentLanguage(enrichedDoc);
+    if (!docsByLang[lang]) {
+      docsByLang[lang] = enrichedDoc;
+      canonicalByLang[lang] = m.canonical;
+      pathsByLang[lang] = m.indexItem.filePath;
+      protectedByLang[lang] = m.userProtected;
+    }
+  }
+
+  const langs = Object.keys(docsByLang);
+  if (!langs.length) return null;
+  const pref = preferredLanguage ? normalizeLanguageCode(preferredLanguage) : '';
+  const primaryLang = pref && docsByLang[pref] ? pref : langs[0]!;
+  return {docsByLang, canonicalByLang, pathsByLang, protectedByLang, primaryLang};
+}
+
 export const useLyricsStore = create<LyricsStore>((set, get) => ({
   document: null,
   canonicalDocument: null,
+  documentsByLanguage: {},
+  canonicalByLanguage: {},
+  libraryFilePathsByLanguage: {},
+  activeLanguage: null,
   isLoading: false,
   searchStatus: 'idle',
   candidatesChecked: 0,
@@ -134,6 +195,10 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         ? {
             document: null,
             canonicalDocument: null,
+            documentsByLanguage: {},
+            canonicalByLanguage: {},
+            libraryFilePathsByLanguage: {},
+            activeLanguage: null,
             libraryFilePath: null,
             syncState: EMPTY_SYNC,
             fromCache: false,
@@ -144,12 +209,9 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
 
     const settings = useSettingsStore.getState();
 
-    // Helper: runs online discovery in the background when a local Library match exists,
-    // upgrading local Source + Lyrq JSON files + active display if strictly higher sync arrives.
-    const startBackgroundUpgradeCheck = (
-      localDoc: LyricsDocument,
-      existingFilePath: string | null,
-    ) => {
+    // Runs online discovery in the background when Library matches exist:
+    // upgrades existing AUTO entries if strictly better sync arrives AND saves newly discovered languages.
+    const startBackgroundUpgradeCheck = (initialLib: HydratedLibraryMaps | null) => {
       const lastChecked = backgroundCheckedAt.get(sig) ?? 0;
       if (!bypassCache && Date.now() - lastChecked < BACKGROUND_UPGRADE_COOLDOWN_MS) {
         return;
@@ -157,6 +219,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       backgroundCheckedAt.set(sig, Date.now());
       const bgController = new AbortController();
       backgroundAbortController = bgController;
+      const latestBefore = useSettingsStore.getState();
 
       lyricsDiscoveryEngine
         .discover(
@@ -164,47 +227,89 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           {
             bypassCache: true,
             signal: bgController.signal,
-            autoSelectBestSync: useSettingsStore.getState().autoSelectBestSync,
-            preferredSyncMode: useSettingsStore.getState().preferredSyncMode,
-            autoConvertToPhoneme: useSettingsStore.getState().autoConvertToPhoneme,
+            autoSelectBestSync: latestBefore.autoSelectBestSync,
+            preferredSyncMode: latestBefore.preferredSyncMode,
+            preferredLanguage: latestBefore.defaultLyricsLanguage,
+            autoConvertToPhoneme: latestBefore.autoConvertToPhoneme,
           },
         )
         .then(async onlineResult => {
           if (bgController.signal.aborted || !onlineResult.document) return;
-          if (!isStrictlyBetterLyrics(onlineResult.document, localDoc)) return;
+          const onlineByLang =
+            onlineResult.documentsByLanguage &&
+            Object.keys(onlineResult.documentsByLanguage).length > 0
+              ? onlineResult.documentsByLanguage
+              : {[getEffectiveDocumentLanguage(onlineResult.document)]: onlineResult.document};
 
-          const saved = await lyricsDownloadService
-            .downloadProviderDocument(onlineResult.document, {
-              autoDownloaded: true,
-              existingFilePath,
-            })
-            .catch(() => null);
-          lyricsCacheRepository.save(onlineResult.document);
+          const curDocs = {...get().documentsByLanguage};
+          const curCanon = {...get().canonicalByLanguage};
+          const curPaths = {...get().libraryFilePathsByLanguage};
+          const curActiveLang = get().activeLanguage;
+          let changed = false;
 
-          if (bgController.signal.aborted || get().lastTrackSignature !== sig) return;
+          for (const [lang, onlineDoc] of Object.entries(onlineByLang)) {
+            const existingDoc = initialLib?.docsByLang[lang] ?? curDocs[lang];
+            const existingPath = initialLib?.pathsByLang[lang] ?? curPaths[lang] ?? null;
+            const isProtected = initialLib?.protectedByLang[lang] ?? false;
+
+            if (existingDoc) {
+              if (isProtected || !isStrictlyBetterLyrics(onlineDoc, existingDoc)) {
+                continue;
+              }
+            }
+
+            const saved = await lyricsDownloadService
+              .downloadProviderDocument(onlineDoc, {
+                autoDownloaded: true,
+                existingFilePath: existingPath,
+              })
+              .catch(() => null);
+            lyricsCacheRepository.save(onlineDoc);
+
+            if (bgController.signal.aborted || get().lastTrackSignature !== sig) return;
+            curDocs[lang] = onlineDoc;
+            curCanon[lang] =
+              saved?.canonical ??
+              onlineDoc.canonicalSource ??
+              fromLyricsDocumentToCanonical(onlineDoc, 'downloaded');
+            if (saved?.filePath) {
+              curPaths[lang] = saved.filePath;
+            }
+            changed = true;
+          }
+
+          if (!changed || bgController.signal.aborted || get().lastTrackSignature !== sig) return;
+
           const latestSettings = useSettingsStore.getState();
+          const prefLang = normalizeLanguageCode(latestSettings.defaultLyricsLanguage);
+          const nextActiveLang =
+            curActiveLang && curDocs[curActiveLang]
+              ? curActiveLang
+              : prefLang && curDocs[prefLang]
+              ? prefLang
+              : Object.keys(curDocs)[0]!;
+          const activeDoc = curDocs[nextActiveLang] ?? onlineResult.document;
           const nextMode = resolveEffectiveDisplayMode(
-            onlineResult.document,
+            activeDoc,
             latestSettings.preferredSyncMode,
           );
           if (latestSettings.preferredSyncMode === 'auto_best') {
             latestSettings.updateSettings({lyricsDisplayMode: nextMode});
           }
-          const upgradedDoc = onlineResult.document;
-          const upgradedCanonical =
-            saved?.canonical ??
-            upgradedDoc.canonicalSource ??
-            fromLyricsDocumentToCanonical(upgradedDoc, 'downloaded');
-          const {resolvedDoc} = resolveLyricsHierarchyForDisplay(upgradedDoc, nextMode);
+          const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, nextMode);
           const pos = get().lastPositionMs;
-          pushNativeLyricsPayload(upgradedDoc);
+          pushNativeLyricsPayload(activeDoc);
           set({
-            document: upgradedDoc,
-            canonicalDocument: upgradedCanonical,
-            libraryFilePath: saved?.filePath ?? existingFilePath ?? null,
+            document: activeDoc,
+            canonicalDocument: curCanon[nextActiveLang] ?? null,
+            documentsByLanguage: curDocs,
+            canonicalByLanguage: curCanon,
+            libraryFilePathsByLanguage: curPaths,
+            activeLanguage: nextActiveLang,
+            libraryFilePath: curPaths[nextActiveLang] ?? null,
             fromCache: false,
             candidatesChecked: onlineResult.candidatesChecked,
-            searchStatus: upgradedDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
+            searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
             syncState: computeSyncState(resolvedDoc, pos),
           });
         })
@@ -214,77 +319,90 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     };
 
     try {
-      // 1. Zero-latency Offline Library check (auto-downloaded, added, or user-created Lyrq JSON)
-      const cachedLibMatch = !bypassCache
-        ? lyricsLocalStorageService.findBestCachedForTrackSync(artist, title, album, durationMs)
-        : null;
+      // 1. Zero-latency Offline Library check across ALL languages saved for this track
+      const cachedLibMatches = !bypassCache
+        ? lyricsLocalStorageService.findAllCachedForTrackSync(
+            artist,
+            title,
+            album,
+            durationMs,
+            settings.defaultLyricsLanguage,
+          )
+        : [];
+      const cachedHydrated = hydrateLibraryMatches(
+        cachedLibMatches,
+        settings.autoConvertToPhoneme,
+        settings.defaultLyricsLanguage,
+      );
 
-      if (cachedLibMatch) {
-        const baseDoc = fromCanonicalToLyricsDocument(cachedLibMatch.canonical);
-        const libDoc = settings.autoConvertToPhoneme
-          ? applyAutoPhonemeEnrichment(baseDoc)
-          : baseDoc;
+      if (cachedHydrated) {
         const latest = useSettingsStore.getState();
+        const activeDoc = cachedHydrated.docsByLang[cachedHydrated.primaryLang]!;
         const effectiveMode = resolveEffectiveDisplayMode(
-          libDoc,
+          activeDoc,
           latest.preferredSyncMode,
         );
         if (latest.preferredSyncMode === 'auto_best') {
           latest.updateSettings({lyricsDisplayMode: effectiveMode});
         }
         const pos = get().lastPositionMs;
-        const {resolvedDoc} = resolveLyricsHierarchyForDisplay(libDoc, effectiveMode);
-        pushNativeLyricsPayload(libDoc);
+        const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, effectiveMode);
+        pushNativeLyricsPayload(activeDoc);
         set({
-          document: libDoc,
-          canonicalDocument: cachedLibMatch.canonical,
-          libraryFilePath: cachedLibMatch.indexItem.filePath,
+          document: activeDoc,
+          canonicalDocument: cachedHydrated.canonicalByLang[cachedHydrated.primaryLang] ?? null,
+          documentsByLanguage: cachedHydrated.docsByLang,
+          canonicalByLanguage: cachedHydrated.canonicalByLang,
+          libraryFilePathsByLanguage: cachedHydrated.pathsByLang,
+          activeLanguage: cachedHydrated.primaryLang,
+          libraryFilePath: cachedHydrated.pathsByLang[cachedHydrated.primaryLang] ?? null,
           fromCache: true,
           candidatesChecked: 0,
           isLoading: false,
-          searchStatus: libDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
+          searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
           error: null,
           syncState: computeSyncState(resolvedDoc, pos),
         });
 
-        if (!cachedLibMatch.userProtected) {
-          startBackgroundUpgradeCheck(libDoc, cachedLibMatch.indexItem.filePath);
+        const hasUnprotected = Object.values(cachedHydrated.protectedByLang).some(p => !p);
+        if (hasUnprotected) {
+          startBackgroundUpgradeCheck(cachedHydrated);
         }
         return;
       }
 
-      // 2. Concurrent provider discovery + cold-disk Library check (zero await before discover)
-      const diskLibRef: {
-        current: {doc: LyricsDocument; filePath: string; userProtected: boolean} | null;
-      } = {current: null};
+      // 2. Concurrent provider discovery + cold-disk multi-language Library check
+      const diskLibRef: {current: HydratedLibraryMaps | null} = {current: null};
       const diskCheckPromise = !bypassCache
         ? lyricsLocalStorageService
-            .findBestForTrack(artist, title, album, durationMs)
-            .then(libMatch => {
-              if (!libMatch || request.signal.aborted || get().lastTrackSignature !== sig) return;
-              const baseDoc = fromCanonicalToLyricsDocument(libMatch.canonical);
-              const libDoc = useSettingsStore.getState().autoConvertToPhoneme
-                ? applyAutoPhonemeEnrichment(baseDoc)
-                : baseDoc;
-              diskLibRef.current = {
-                doc: libDoc,
-                filePath: libMatch.indexItem.filePath,
-                userProtected: libMatch.userProtected,
-              };
+            .findAllForTrack(artist, title, album, durationMs, settings.defaultLyricsLanguage)
+            .then(matches => {
+              const hydrated = hydrateLibraryMatches(
+                matches,
+                useSettingsStore.getState().autoConvertToPhoneme,
+                useSettingsStore.getState().defaultLyricsLanguage,
+              );
+              if (!hydrated || request.signal.aborted || get().lastTrackSignature !== sig) return;
+              diskLibRef.current = hydrated;
+              const activeDoc = hydrated.docsByLang[hydrated.primaryLang]!;
               const latest = useSettingsStore.getState();
-              const mode = resolveEffectiveDisplayMode(libDoc, latest.preferredSyncMode);
+              const mode = resolveEffectiveDisplayMode(activeDoc, latest.preferredSyncMode);
               if (latest.preferredSyncMode === 'auto_best') {
                 latest.updateSettings({lyricsDisplayMode: mode});
               }
-              const {resolvedDoc} = resolveLyricsHierarchyForDisplay(libDoc, mode);
-              pushNativeLyricsPayload(libDoc);
+              const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, mode);
+              pushNativeLyricsPayload(activeDoc);
               set({
-                document: libDoc,
-                canonicalDocument: libMatch.canonical,
-                libraryFilePath: libMatch.indexItem.filePath,
+                document: activeDoc,
+                canonicalDocument: hydrated.canonicalByLang[hydrated.primaryLang] ?? null,
+                documentsByLanguage: hydrated.docsByLang,
+                canonicalByLanguage: hydrated.canonicalByLang,
+                libraryFilePathsByLanguage: hydrated.pathsByLang,
+                activeLanguage: hydrated.primaryLang,
+                libraryFilePath: hydrated.pathsByLang[hydrated.primaryLang] ?? null,
                 fromCache: true,
                 isLoading: false,
-                searchStatus: libDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
+                searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
                 error: null,
                 syncState: computeSyncState(resolvedDoc, get().lastPositionMs),
               });
@@ -300,16 +418,30 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           onProgress: doc => {
             if (request.signal.aborted) return;
             const diskEntry = diskLibRef.current;
-            if (diskEntry && (diskEntry.userProtected || !isStrictlyBetterLyrics(doc, diskEntry.doc))) {
-              return;
+            const docLang = getEffectiveDocumentLanguage(doc);
+            if (diskEntry) {
+              const existingDoc = diskEntry.docsByLang[docLang];
+              const isProt = diskEntry.protectedByLang[docLang];
+              if (isProt || (existingDoc && !isStrictlyBetterLyrics(doc, existingDoc))) {
+                return;
+              }
+              if (existingDoc && docLang !== diskEntry.primaryLang) {
+                return;
+              }
             }
             const mode = useSettingsStore.getState().lyricsDisplayMode;
             const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, mode);
             pushNativeLyricsPayload(doc);
-            set({document: doc, isLoading: false, syncState: computeSyncState(resolvedDoc, get().lastPositionMs)});
+            set({
+              document: doc,
+              activeLanguage: docLang,
+              isLoading: false,
+              syncState: computeSyncState(resolvedDoc, get().lastPositionMs),
+            });
           },
           autoSelectBestSync: settings.autoSelectBestSync,
           preferredSyncMode: settings.preferredSyncMode,
+          preferredLanguage: settings.defaultLyricsLanguage,
           autoConvertToPhoneme: settings.autoConvertToPhoneme,
         },
       );
@@ -317,70 +449,131 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       if (request.signal.aborted) return;
 
       const diskEntry = diskLibRef.current;
-      // If Library already had a user-created or strictly higher/equal sync document, preserve it
-      if (
-        diskEntry &&
-        (diskEntry.userProtected ||
-          !result.document ||
-          !isStrictlyBetterLyrics(result.document, diskEntry.doc))
-      ) {
-        if (!diskEntry.userProtected && (!result.document || result.fromCache)) {
-          startBackgroundUpgradeCheck(diskEntry.doc, diskEntry.filePath);
+      const onlineByLang =
+        result.documentsByLanguage && Object.keys(result.documentsByLanguage).length > 0
+          ? result.documentsByLanguage
+          : result.document
+          ? {[getEffectiveDocumentLanguage(result.document)]: result.document}
+          : {};
+
+      const mergedDocs: Record<string, LyricsDocument> = {...(diskEntry?.docsByLang ?? {})};
+      const mergedCanon: Record<string, CanonicalLyricsDocument> = {
+        ...(diskEntry?.canonicalByLang ?? {}),
+      };
+      const mergedPaths: Record<string, string> = {...(diskEntry?.pathsByLang ?? {})};
+
+      // Save EVERY discovered language's best-synced document automatically (respecting protected entries)
+      for (const [lang, onlineDoc] of Object.entries(onlineByLang)) {
+        if (!onlineDoc || onlineDoc.lines.length === 0) continue;
+        const existingDoc = diskEntry?.docsByLang[lang];
+        const existingPath = diskEntry?.pathsByLang[lang];
+        const isProtected = diskEntry?.protectedByLang[lang] ?? false;
+
+        if (existingDoc && (isProtected || !isStrictlyBetterLyrics(onlineDoc, existingDoc))) {
+          continue;
         }
-        return;
-      }
 
-      const latest = useSettingsStore.getState();
-      const effectiveMode = resolveEffectiveDisplayMode(
-        result.document,
-        latest.preferredSyncMode,
-      );
-      if (latest.preferredSyncMode === 'auto_best' && result.document) {
-        useSettingsStore.getState().updateSettings({lyricsDisplayMode: effectiveMode});
-      }
-
-      let savedCanonical: CanonicalLyricsDocument | null = null;
-      let savedLibraryPath: string | null = diskEntry?.filePath ?? null;
-      if (result.document && result.document.lines.length > 0) {
         const bundled = await lyricsDownloadService
-          .downloadProviderDocument(result.document, {
+          .downloadProviderDocument(onlineDoc, {
             autoDownloaded: true,
-            existingFilePath: diskEntry?.filePath,
+            existingFilePath: existingPath,
           })
           .catch(() => null);
         if (request.signal.aborted) return;
-        savedCanonical = bundled?.canonical ?? null;
-        savedLibraryPath = bundled?.filePath ?? savedLibraryPath;
+
+        mergedDocs[lang] = onlineDoc;
+        mergedCanon[lang] =
+          bundled?.canonical ??
+          onlineDoc.canonicalSource ??
+          fromLyricsDocumentToCanonical(onlineDoc, 'downloaded');
+        if (bundled?.filePath) {
+          mergedPaths[lang] = bundled.filePath;
+        }
+      }
+
+      if (request.signal.aborted) return;
+
+      const latest = useSettingsStore.getState();
+      const prefLang = normalizeLanguageCode(latest.defaultLyricsLanguage);
+      const finalLangs = Object.keys(mergedDocs);
+
+      if (finalLangs.length === 0) {
+        set({
+          document: null,
+          canonicalDocument: null,
+          documentsByLanguage: {},
+          canonicalByLanguage: {},
+          libraryFilePathsByLanguage: {},
+          activeLanguage: null,
+          libraryFilePath: null,
+          fromCache: false,
+          candidatesChecked: result.candidatesChecked,
+          isLoading: false,
+          searchStatus: 'unavailable',
+          error: 'Lyrics unavailable for this track',
+          syncState: EMPTY_SYNC,
+        });
+        return;
+      }
+
+      const activeLang =
+        (diskEntry && diskEntry.primaryLang && mergedDocs[diskEntry.primaryLang]
+          ? diskEntry.primaryLang
+          : null) ??
+        (prefLang && prefLang !== 'und' && mergedDocs[prefLang] ? prefLang : null) ??
+        (result.document
+          ? getEffectiveDocumentLanguage(result.document)
+          : finalLangs[0]!) ??
+        finalLangs[0]!;
+
+      const activeDoc = mergedDocs[activeLang] ?? result.document ?? Object.values(mergedDocs)[0]!;
+      const activeCanon =
+        mergedCanon[activeLang] ??
+        activeDoc.canonicalSource ??
+        fromLyricsDocumentToCanonical(activeDoc, 'downloaded');
+      const activePath = mergedPaths[activeLang] ?? null;
+
+      // If Library already matched and nothing improved active doc, still run background check when appropriate
+      const activeWasPreservedFromDisk = Boolean(
+        diskEntry?.docsByLang[activeLang] &&
+          diskEntry.docsByLang[activeLang] === activeDoc,
+      );
+
+      const effectiveMode = resolveEffectiveDisplayMode(
+        activeDoc,
+        latest.preferredSyncMode,
+      );
+      if (latest.preferredSyncMode === 'auto_best') {
+        latest.updateSettings({lyricsDisplayMode: effectiveMode});
       }
 
       const pos = get().lastPositionMs;
-      const {resolvedDoc} = resolveLyricsHierarchyForDisplay(result.document, effectiveMode);
-      const canonical =
-        savedCanonical ??
-        (result.document
-          ? result.document.canonicalSource ?? fromLyricsDocumentToCanonical(result.document, 'downloaded')
-          : null);
-
-      pushNativeLyricsPayload(result.document);
+      const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, effectiveMode);
+      pushNativeLyricsPayload(activeDoc);
 
       set({
-        document: result.document,
-        canonicalDocument: canonical,
-        libraryFilePath: savedLibraryPath,
-        fromCache: result.fromCache,
+        document: activeDoc,
+        canonicalDocument: activeCanon,
+        documentsByLanguage: mergedDocs,
+        canonicalByLanguage: mergedCanon,
+        libraryFilePathsByLanguage: mergedPaths,
+        activeLanguage: activeLang,
+        libraryFilePath: activePath,
+        fromCache: activeWasPreservedFromDisk ? true : result.fromCache,
         candidatesChecked: result.candidatesChecked,
         isLoading: false,
-        searchStatus: result.document
-          ? result.document.syncLevel === 'plain'
-            ? 'ready'
-            : 'synchronizing'
-          : 'unavailable',
-        error: result.document ? null : 'Lyrics unavailable for this track',
-        syncState: result.document ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+        searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
+        error: null,
+        syncState: computeSyncState(resolvedDoc, pos),
       });
 
-      if (result.fromCache && result.document) {
-        startBackgroundUpgradeCheck(result.document, savedLibraryPath);
+      if (activeWasPreservedFromDisk || result.fromCache) {
+        const hasUnprotected = diskEntry
+          ? Object.values(diskEntry.protectedByLang).some(p => !p)
+          : true;
+        if (hasUnprotected) {
+          startBackgroundUpgradeCheck(diskEntry);
+        }
       }
     } catch (e) {
       if (request.signal.aborted || (e as {name?: string})?.name === 'AbortError') return;
@@ -408,6 +601,70 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     set({syncState: next, lastPositionMs: pos});
   },
 
+  switchActiveLanguage: languageCode => {
+    const normalized = normalizeLanguageCode(languageCode);
+    const state = get();
+    const targetDoc = state.documentsByLanguage[normalized];
+    if (!targetDoc) return;
+
+    // Preserve the user's currently selected displayMode (e.g., W / L / S) so switching
+    // from Word-synced EN to Line-only TA cleanly turns W yellow rather than altering mode.
+    const currentDisplayMode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
+    const pos = state.lastPositionMs;
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(targetDoc, currentDisplayMode);
+    const canonical =
+      state.canonicalByLanguage[normalized] ??
+      targetDoc.canonicalSource ??
+      fromLyricsDocumentToCanonical(targetDoc, 'downloaded');
+    const filePath = state.libraryFilePathsByLanguage[normalized] ?? null;
+
+    pushNativeLyricsPayload(targetDoc);
+    set({
+      document: targetDoc,
+      canonicalDocument: canonical,
+      activeLanguage: normalized,
+      libraryFilePath: filePath,
+      syncState: computeSyncState(resolvedDoc, pos),
+      searchStatus: targetDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
+      error: null,
+    });
+  },
+
+  setReplacedTrackDocument: (doc, canonical, filePath) => {
+    activeAbortController?.abort();
+    backgroundAbortController?.abort();
+    const lang = getEffectiveDocumentLanguage(doc);
+    const state = get();
+    const settings = useSettingsStore.getState();
+    const effectiveMode = resolveEffectiveDisplayMode(doc, settings.preferredSyncMode);
+    if (settings.preferredSyncMode === 'auto_best') {
+      settings.updateSettings({lyricsDisplayMode: effectiveMode});
+    }
+    const pos = state.lastPositionMs;
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
+    pushNativeLyricsPayload(doc);
+
+    const nextDocs = {...state.documentsByLanguage, [lang]: doc};
+    const nextCanon = {...state.canonicalByLanguage, [lang]: canonical};
+    const nextPaths = {...state.libraryFilePathsByLanguage};
+    if (filePath) nextPaths[lang] = filePath;
+
+    set({
+      document: doc,
+      canonicalDocument: canonical,
+      documentsByLanguage: nextDocs,
+      canonicalByLanguage: nextCanon,
+      libraryFilePathsByLanguage: nextPaths,
+      activeLanguage: lang,
+      libraryFilePath: filePath,
+      isLoading: false,
+      fromCache: false,
+      searchStatus: 'ready',
+      error: null,
+      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+    });
+  },
+
   setDocument: (doc, mode) => {
     activeAbortController?.abort();
     backgroundAbortController?.abort();
@@ -425,11 +682,23 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     const canonical = doc
       ? doc.canonicalSource ?? fromLyricsDocumentToCanonical(doc, 'downloaded')
       : null;
+    const lang = doc ? getEffectiveDocumentLanguage(doc) : null;
     pushNativeLyricsPayload(doc);
+
+    const curDocs = {...get().documentsByLanguage};
+    const curCanon = {...get().canonicalByLanguage};
+    if (doc && lang) {
+      curDocs[lang] = doc;
+      if (canonical) curCanon[lang] = canonical;
+    }
+
     set({
       document: doc,
       isLoading: false,
       canonicalDocument: canonical,
+      documentsByLanguage: doc ? curDocs : {},
+      canonicalByLanguage: doc ? curCanon : {},
+      activeLanguage: lang,
       syncState: doc && pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       searchStatus: doc ? 'ready' : 'idle',
       error: null,
@@ -443,11 +712,17 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     const effectiveMode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
     const pos = get().lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(displayDoc, effectiveMode);
+    const lang = getEffectiveDocumentLanguage(displayDoc);
+    const curDocs = {...get().documentsByLanguage, [lang]: displayDoc};
+    const curCanon = {...get().canonicalByLanguage, [lang]: canonical};
     pushNativeLyricsPayload(displayDoc);
     set({
       document: displayDoc,
       isLoading: false,
       canonicalDocument: canonical,
+      documentsByLanguage: curDocs,
+      canonicalByLanguage: curCanon,
+      activeLanguage: lang,
       syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       searchStatus: 'ready',
       error: null,
@@ -461,6 +736,10 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     set({
       document: null,
       canonicalDocument: null,
+      documentsByLanguage: {},
+      canonicalByLanguage: {},
+      libraryFilePathsByLanguage: {},
+      activeLanguage: null,
       libraryFilePath: null,
       isLoading: false,
       searchStatus: 'idle',

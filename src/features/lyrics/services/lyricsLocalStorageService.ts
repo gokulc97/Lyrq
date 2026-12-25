@@ -1,3 +1,7 @@
+import {
+  getEffectiveDocumentLanguage,
+  normalizeLanguageCode,
+} from '@/core/utils/syllabifier';
 import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {LocalLyricsFileResult} from '@/native/android/types';
@@ -20,9 +24,32 @@ export interface LibraryTrackMatch {
 const memoryIndexByPath = new Map<string, LocalLyricsIndexItem>();
 const memoryCanonicalByPath = new Map<string, CanonicalLyricsDocument>();
 
-function rankLoadedMatches(matches: LibraryTrackMatch[]): LibraryTrackMatch {
-  matches.sort((a, b) => {
+function rankLoadedMatches(
+  matches: LibraryTrackMatch[],
+  preferredLanguage?: string,
+): LibraryTrackMatch {
+  const sorted = sortLoadedMatches(matches, preferredLanguage);
+  return sorted[0]!;
+}
+
+function sortLoadedMatches(
+  matches: LibraryTrackMatch[],
+  preferredLanguage?: string,
+): LibraryTrackMatch[] {
+  const pref = preferredLanguage ? normalizeLanguageCode(preferredLanguage) : '';
+  return [...matches].sort((a, b) => {
     if (a.userProtected !== b.userProtected) return a.userProtected ? -1 : 1;
+    if (pref && pref !== 'und') {
+      const langA = getEffectiveDocumentLanguage({
+        language: a.canonical.metadata.language,
+      });
+      const langB = getEffectiveDocumentLanguage({
+        language: b.canonical.metadata.language,
+      });
+      const matchA = langA === pref ? 1 : 0;
+      const matchB = langB === pref ? 1 : 0;
+      if (matchA !== matchB) return matchB - matchA;
+    }
     const rankA = SYNC_TIER_RANK[syncLevelFromCanonical(a.canonical)] ?? 1;
     const rankB = SYNC_TIER_RANK[syncLevelFromCanonical(b.canonical)] ?? 1;
     if (rankA !== rankB) return rankB - rankA;
@@ -31,7 +58,6 @@ function rankLoadedMatches(matches: LibraryTrackMatch[]): LibraryTrackMatch {
     if (confA !== confB) return confB - confA;
     return (b.indexItem.updatedAt || '').localeCompare(a.indexItem.updatedAt || '');
   });
-  return matches[0]!;
 }
 
 function itemMatchesTrack(
@@ -69,13 +95,14 @@ export const lyricsLocalStorageService = {
     }
   },
 
-  findBestCachedForTrackSync(
+  findAllCachedForTrackSync(
     artist: string,
     title: string,
     album?: string,
     durationMs?: number,
-  ): LibraryTrackMatch | null {
-    if (memoryIndexByPath.size === 0 || memoryCanonicalByPath.size === 0) return null;
+    preferredLanguage?: string,
+  ): LibraryTrackMatch[] {
+    if (memoryIndexByPath.size === 0 || memoryCanonicalByPath.size === 0) return [];
     const matches: LibraryTrackMatch[] = [];
     for (const item of memoryIndexByPath.values()) {
       if (!itemMatchesTrack(item, artist, title, album, durationMs)) continue;
@@ -87,7 +114,24 @@ export const lyricsLocalStorageService = {
         userProtected: isUserProtectedLibraryCanonical(canonical, item.category),
       });
     }
-    return matches.length > 0 ? rankLoadedMatches(matches) : null;
+    return sortLoadedMatches(matches, preferredLanguage);
+  },
+
+  findBestCachedForTrackSync(
+    artist: string,
+    title: string,
+    album?: string,
+    durationMs?: number,
+    preferredLanguage?: string,
+  ): LibraryTrackMatch | null {
+    const all = this.findAllCachedForTrackSync(
+      artist,
+      title,
+      album,
+      durationMs,
+      preferredLanguage,
+    );
+    return all.length > 0 ? all[0]! : null;
   },
 
   async saveDocument(
@@ -184,19 +228,20 @@ export const lyricsLocalStorageService = {
     return mapped;
   },
 
-  async findBestForTrack(
+  async findAllForTrack(
     artist: string,
     title: string,
     album?: string,
     durationMs?: number,
-  ): Promise<LibraryTrackMatch | null> {
+    preferredLanguage?: string,
+  ): Promise<LibraryTrackMatch[]> {
     const all = await this.listAll().catch(() => []);
-    if (all.length === 0) return null;
+    if (all.length === 0) return [];
 
     const candidates = all.filter(item =>
       itemMatchesTrack(item, artist, title, album, durationMs),
     );
-    if (candidates.length === 0) return null;
+    if (candidates.length === 0) return [];
 
     const loadedMatches: LibraryTrackMatch[] = [];
     for (const item of candidates) {
@@ -212,7 +257,26 @@ export const lyricsLocalStorageService = {
         // Ignore malformed local file
       }
     }
-    return loadedMatches.length > 0 ? rankLoadedMatches(loadedMatches) : null;
+    return sortLoadedMatches(loadedMatches, preferredLanguage);
+  },
+
+  async findBestForTrack(
+    artist: string,
+    title: string,
+    album?: string,
+    durationMs?: number,
+    preferredLanguage?: string,
+  ): Promise<LibraryTrackMatch | null> {
+    const loadedMatches = await this.findAllForTrack(
+      artist,
+      title,
+      album,
+      durationMs,
+      preferredLanguage,
+    );
+    return loadedMatches.length > 0
+      ? rankLoadedMatches(loadedMatches, preferredLanguage)
+      : null;
   },
 
   async loadDocument(filePath: string): Promise<CanonicalLyricsDocument | null> {

@@ -1075,11 +1075,6 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         });
       });
 
-      const useNowBtn = tree!.root.findByProps({testID: 'search-use-now-lrclib:godzilla-1'});
-      act(() => useNowBtn.props.onPress());
-      expect(mockNav.navigate).toHaveBeenCalledWith('HomeLyrics');
-      expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
-
       // Add to Library saves BOTH Source File + Lyrq JSON offline, moves ADDED ✓ badge to top right
       const saveSourceSpy = jest.spyOn(LyrqNative, 'saveSourceFile');
       await act(async () => {
@@ -1088,6 +1083,13 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(
         tree!.root.findByProps({testID: 'search-added-badge-lrclib:godzilla-1'}),
       ).toBeTruthy();
+
+      const useNowBtn = tree!.root.findByProps({testID: 'search-use-now-lrclib:godzilla-1'});
+      await act(async () => {
+        await useNowBtn.props.onPress();
+      });
+      expect(mockNav.navigate).toHaveBeenCalledWith('HomeLyrics');
+      expect(mockNav.navigate).not.toHaveBeenCalledWith('FullScreenLyrics');
       expect(saveSourceSpy).toHaveBeenCalledWith(
         'Downloads',
         'Eminem, Juice WRLD',
@@ -1776,6 +1778,380 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       searchSpy.mockRestore();
       if (searchTree) act(() => searchTree!.unmount());
       await lyricsLocalStorageService.deleteDocument(savedAuto.filePath);
+    }
+  });
+
+  it('auto-downloads best synced lyrics per language, switches EN/TA on Home with W green->yellow color shift, switches per-language tabs on Details, persists Use Now replacement, and configures default language in Setup & Settings', async () => {
+    const {PermissionSetupScreen} = require('@/features/settings/screens/PermissionSetupScreen');
+    const {LyricsSettingsScreen} = require('@/features/settings/screens/LyricsSettingsScreen');
+    const {LyricsSearchScreen} = require('@/features/lyrics/screens/LyricsSearchScreen');
+    const {LyricsDetailsScreen} = require('@/features/lyrics/screens/LyricsDetailsScreen');
+    const {HomeLyricsScreen} = require('@/features/lyrics/screens/HomeLyricsScreen');
+    const {lyricsDiscoveryEngine} = require('@/features/lyrics/engine/lyricsDiscoveryEngine');
+    const {lyricsLocalStorageService} = require('@/features/lyrics/services/lyricsLocalStorageService');
+    const {lyricsSearchService} = require('@/features/lyrics/services/lyricsSearchService');
+
+    const extractText = (node: any): string => {
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map(extractText).join('');
+      if (node && node.children) return extractText(node.children);
+      return '';
+    };
+
+    const mockNav = {
+      goBack: jest.fn(),
+      navigate: jest.fn(),
+      replace: jest.fn(),
+      canGoBack: jest.fn(() => false),
+      addListener: jest.fn(() => jest.fn()),
+    } as any;
+
+    // 1. Setup page allows choosing mandatory defaultLyricsLanguage; Settings alters it anytime
+    let setupTree: renderer.ReactTestRenderer | null = null;
+    try {
+      await act(async () => {
+        setupTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(PermissionSetupScreen, {
+              navigation: mockNav,
+              route: {key: 'PermissionSetup', name: 'PermissionSetup'} as any,
+            }),
+          ),
+        );
+      });
+      act(() => {
+        setupTree!.root.findByProps({testID: 'setup-lang-ta'}).props.onPress();
+      });
+      expect(useSettingsStore.getState().defaultLyricsLanguage).toBe('ta');
+    } finally {
+      if (setupTree) act(() => setupTree!.unmount());
+    }
+
+    let settingsTree: renderer.ReactTestRenderer | null = null;
+    try {
+      await act(async () => {
+        settingsTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsSettingsScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsSettings', name: 'LyricsSettings'} as any,
+            }),
+          ),
+        );
+      });
+      act(() => {
+        settingsTree!.root.findByProps({testID: 'settings-default-lang-en'}).props.onPress();
+      });
+      expect(useSettingsStore.getState().defaultLyricsLanguage).toBe('en');
+    } finally {
+      if (settingsTree) act(() => settingsTree!.unmount());
+    }
+
+    // 2. Discovery returns BOTH English (Word native) and Tamil (Line native) -> auto-downloads BOTH per language!
+    useSettingsStore.getState().updateSettings({
+      defaultLyricsLanguage: 'en',
+      preferredSyncMode: 'auto_best',
+      lyricsDisplayMode: 'word',
+    });
+
+    const enWordDoc = {
+      id: 'lrclib:multi-en',
+      sourceTrackId: '9001',
+      title: 'Kaadhal Ennulle',
+      artist: 'Yuvan',
+      album: 'Album X',
+      durationMs: 220_000,
+      provider: 'lrclib',
+      originalFormat: 'Lyricsfile YAML',
+      syncLevel: 'word' as const,
+      originalSyncLevel: 'word' as const,
+      timingSource: 'native' as const,
+      originalTimingSource: 'native' as const,
+      language: 'en',
+      confidence: 0.96,
+      plainLyrics: 'Kaadhal ennulle vanthaal',
+      rawSyncedLyrics: '[00:01.00] Kaadhal ennulle vanthaal',
+      lines: [
+        {
+          index: 0,
+          text: 'Kaadhal ennulle',
+          startTimeMs: 1000,
+          endTimeMs: 3000,
+          timingOrigin: 'provider' as const,
+          words: [
+            {id: 'ew1', text: 'Kaadhal', startTimeMs: 1000, endTimeMs: 2000, timingOrigin: 'provider' as const},
+            {id: 'ew2', text: 'ennulle', startTimeMs: 2000, endTimeMs: 3000, timingOrigin: 'provider' as const},
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    const taLineDoc = {
+      id: 'lrclib:multi-ta',
+      sourceTrackId: '9002',
+      title: 'Kaadhal Ennulle',
+      artist: 'Yuvan',
+      album: 'Album X',
+      durationMs: 220_000,
+      provider: 'lrclib',
+      originalFormat: 'LRC',
+      syncLevel: 'line' as const,
+      originalSyncLevel: 'line' as const,
+      timingSource: 'native' as const,
+      originalTimingSource: 'native' as const,
+      language: 'ta',
+      confidence: 0.94,
+      plainLyrics: 'காதல் என்னுள்ளே',
+      rawSyncedLyrics: '[00:01.00] காதல் என்னுள்ளே',
+      lines: [
+        {
+          index: 0,
+          text: 'காதல் என்னுள்ளே',
+          startTimeMs: 1000,
+          endTimeMs: 3000,
+          timingOrigin: 'provider' as const,
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    const discoverSpy = jest.spyOn(lyricsDiscoveryEngine, 'discover').mockResolvedValue({
+      document: enWordDoc,
+      documentsByLanguage: {en: enWordDoc, ta: taLineDoc},
+      fromCache: false,
+      candidatesChecked: 2,
+    });
+
+    let homeTree: renderer.ReactTestRenderer | null = null;
+    let detailsTree: renderer.ReactTestRenderer | null = null;
+    let searchTree: renderer.ReactTestRenderer | null = null;
+
+    try {
+      useMusicStore.getState().setSession({
+        sessionId: 'multi-lang-play',
+        packageName: 'com.apple.android.music',
+        appName: 'Apple Music',
+        title: 'Kaadhal Ennulle',
+        artist: 'Yuvan',
+        album: 'Album X',
+        artworkUri: null,
+        durationMs: 220_000,
+        positionMs: 1500,
+        isPlaying: true,
+        playbackState: 'playing',
+        playbackSpeed: 1,
+        canPlay: true,
+        canPause: true,
+        canSkipNext: true,
+        canSkipPrevious: true,
+        canSeek: true,
+        updatedAt: Date.now(),
+      });
+
+      await act(async () => {
+        await useLyricsStore.getState().fetchForTrack({
+          title: 'Kaadhal Ennulle',
+          artist: 'Yuvan',
+          album: 'Album X',
+          durationMs: 220_000,
+        });
+      });
+
+      // Both EN and TA files saved offline separately
+      const allSaved = await lyricsLocalStorageService.findAllForTrack('Yuvan', 'Kaadhal Ennulle');
+      expect(allSaved.map((m: any) => m.canonical.metadata.language)).toEqual(
+        expect.arrayContaining(['en', 'ta']),
+      );
+      expect(useLyricsStore.getState().activeLanguage).toBe('en');
+
+      // 3. HomeLyricsScreen displays EN in lyrics card left box + W in GREEN; tapping switches to TA -> W turns YELLOW!
+      await act(async () => {
+        homeTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(HomeLyricsScreen, {
+              navigation: mockNav,
+              route: {key: 'HomeLyrics', name: 'HomeLyrics'} as any,
+            }),
+          ),
+        );
+      });
+
+      expect(extractText(homeTree!.root.findByProps({testID: 'home-lyrics-language-code'}))).toBe('EN');
+      expect(extractText(homeTree!.root.findByProps({testID: 'home-sync-letter'}))).toBe('W');
+      expect(
+        StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-sync-status-dot'}).props.style)
+          .backgroundColor,
+      ).toBe('#22C55E');
+
+      // Tap language badge in lyrics card -> switches to TA while preserving W -> dot turns YELLOW (#FACC15)!
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-lyrics-language-pill'}).props.onPress();
+      });
+      expect(useLyricsStore.getState().activeLanguage).toBe('ta');
+      expect(extractText(homeTree!.root.findByProps({testID: 'home-lyrics-language-code'}))).toBe('TA');
+      expect(extractText(homeTree!.root.findByProps({testID: 'home-sync-letter'}))).toBe('W');
+      expect(
+        StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-sync-status-dot'}).props.style)
+          .backgroundColor,
+      ).toBe('#FACC15');
+
+      act(() => homeTree!.unmount());
+      homeTree = null;
+
+      // 4. LyricsDetailsScreen keeps SONG INFORMATION pure and shows EN / TA tabs switching details below
+      await act(async () => {
+        detailsTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsDetailsScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsDetails', name: 'LyricsDetails'} as any,
+            }),
+          ),
+        );
+      });
+      await act(async () => {
+        await new Promise<void>(r => setTimeout(r, 20));
+      });
+      expect(detailsTree!.root.findByProps({testID: 'details-lang-tab-en'})).toBeTruthy();
+      expect(detailsTree!.root.findByProps({testID: 'details-lang-tab-ta'})).toBeTruthy();
+
+      act(() => detailsTree!.root.findByProps({testID: 'details-lang-tab-en'}).props.onPress());
+      let sourceTabText = detailsTree!.root
+        .findByProps({testID: 'details-tab-source'})
+        .findAllByType('Text' as any)
+        .map((n: any) => extractText(n.children))
+        .join('');
+      expect(sourceTabText).toContain('SOURCE (WORD)');
+
+      act(() => detailsTree!.root.findByProps({testID: 'details-lang-tab-ta'}).props.onPress());
+      sourceTabText = detailsTree!.root
+        .findByProps({testID: 'details-tab-source'})
+        .findAllByType('Text' as any)
+        .map((n: any) => extractText(n.children))
+        .join('');
+      expect(sourceTabText).toContain('SOURCE (LINE)');
+
+      act(() => detailsTree!.unmount());
+      detailsTree = null;
+
+      // 5. Clicking Use Now in Search on a replacement EN track overwrites the old EN entry in Library & sticks on replay!
+      const altEnDoc = {
+        ...enWordDoc,
+        id: 'lrclib:multi-en-alt',
+        sourceTrackId: '9999',
+        plainLyrics: 'Alternate English lyrics chosen manually',
+        rawSyncedLyrics: '[00:01.00] Alternate English lyrics chosen manually',
+        lines: [
+          {
+            index: 0,
+            text: 'Alternate English lyrics',
+            startTimeMs: 1000,
+            endTimeMs: 3500,
+            timingOrigin: 'provider' as const,
+            words: [
+              {id: 'aw1', text: 'Alternate', startTimeMs: 1000, endTimeMs: 2200, timingOrigin: 'provider' as const},
+            ],
+          },
+        ],
+      };
+
+      const searchSpy = jest.spyOn(lyricsSearchService, 'searchAllProviders').mockImplementation(
+        async (_q, onProgress: any) => {
+          const cards = [
+            {
+              providerId: 'lrclib',
+              providerName: 'LRCLIB',
+              status: 'found',
+              statusMessage: 'Found (1)',
+              items: [{candidate: {}, document: altEnDoc, confidence: 0.99}],
+            },
+          ];
+          onProgress(cards);
+          return cards;
+        },
+      );
+
+      await act(async () => {
+        searchTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsSearchScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsSearch', name: 'LyricsSearch'} as any,
+            }),
+          ),
+        );
+      });
+      await act(async () => {
+        await searchTree!.root.findByProps({testID: 'lyrics-search-submit-btn'}).props.onPress();
+      });
+      act(() => {
+        searchTree!.root.findByProps({testID: 'search-provider-expander-lrclib'}).props.onPress();
+      });
+      act(() => {
+        searchTree!.root.findByProps({testID: 'search-result-expander-lrclib:multi-en-alt'}).props.onPress();
+      });
+      await act(async () => {
+        await searchTree!.root.findByProps({testID: 'search-use-now-lrclib:multi-en-alt'}).props.onPress();
+      });
+      searchSpy.mockRestore();
+
+      const afterUseNowMatches = await lyricsLocalStorageService.findAllForTrack(
+        'Yuvan',
+        'Kaadhal Ennulle',
+      );
+      const enEntriesAfter = afterUseNowMatches.filter(
+        (m: any) => m.canonical.metadata.language === 'en',
+      );
+      const taEntriesAfter = afterUseNowMatches.filter(
+        (m: any) => m.canonical.metadata.language === 'ta',
+      );
+      // Old EN replaced (only 1 EN entry left, matching 9999 + userSelected: true); TA kept intact!
+      expect(enEntriesAfter).toHaveLength(1);
+      expect(enEntriesAfter[0]!.canonical.metadata.sourceTrackId).toBe('9999');
+      expect(enEntriesAfter[0]!.canonical.metadata.userSelected).toBe(true);
+      expect(taEntriesAfter).toHaveLength(1);
+
+      // Replaying same song keeps the newly replaced EN lyrics instead of reverting to 9001!
+      discoverSpy.mockResolvedValue({
+        document: enWordDoc,
+        documentsByLanguage: {en: enWordDoc, ta: taLineDoc},
+        fromCache: false,
+        candidatesChecked: 2,
+      });
+      useLyricsStore.getState().clear();
+      await act(async () => {
+        await useLyricsStore.getState().fetchForTrack({
+          title: 'Kaadhal Ennulle',
+          artist: 'Yuvan',
+          album: 'Album X',
+          durationMs: 220_000,
+        });
+      });
+      expect(useLyricsStore.getState().document?.plainLyrics).toContain('Alternate English lyrics');
+    } finally {
+      discoverSpy.mockRestore();
+      if (homeTree) act(() => homeTree!.unmount());
+      if (detailsTree) act(() => detailsTree!.unmount());
+      if (searchTree) act(() => searchTree!.unmount());
+      const leftovers = await lyricsLocalStorageService
+        .findAllForTrack('Yuvan', 'Kaadhal Ennulle')
+        .catch(() => []);
+      for (const m of leftovers) {
+        await lyricsLocalStorageService.deleteDocument(m.indexItem.filePath).catch(() => false);
+      }
+      useMusicStore.getState().setSession(null);
+      useSettingsStore.getState().updateSettings({defaultLyricsLanguage: 'en'});
     }
   });
 });
