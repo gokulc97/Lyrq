@@ -39,7 +39,11 @@ public final class OrbitView extends View {
     private double anchorMs, speed;
     private long anchorTime;
     private int described = Integer.MIN_VALUE;
-    private final Paint dots = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final MusicPulse pulse = new MusicPulse();
+    private List<OrbitTimeline.Cue> source;
+    private long minimumMs = 4000, durationMs;
+    private OrbitTimeline.Cue standalone;
+    private boolean typing;
 
     public OrbitView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -54,9 +58,32 @@ public final class OrbitView extends View {
     @Override protected float getBottomFadingEdgeStrength() { return 1f; }
 
     public void setCues(List<OrbitTimeline.Cue> cues) {
-        track = new OrbitTimeline(cues);
+        source = cues;
+        standalone = null;
+        track = new OrbitTimeline(cues, minimumMs, durationMs);
         described = Integer.MIN_VALUE;
         resetLayout();
+    }
+
+    public void setGapTiming(long minimum, long duration) {
+        if (minimum == minimumMs && duration == durationMs) return;
+        minimumMs = minimum;
+        durationMs = duration;
+        if (source != null) setCues(source);
+    }
+
+    public void setBreakWindow(long start, long end, boolean chat) {
+        standalone = new OrbitTimeline.Cue("", start, end);
+        typing = chat;
+        source = null;
+        track = null;
+        setVerticalFadingEdgeEnabled(false);
+        invalidate();
+    }
+
+    public void setBreakColor(int color) {
+        textColor = color;
+        invalidate();
     }
 
     public void setPresentation(String style) {
@@ -127,9 +154,18 @@ public final class OrbitView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
-        if (track == null || w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0) return;
         long elapsed = playing ? SystemClock.elapsedRealtime() - anchorTime : 0;
         long now = (long) (anchorMs + elapsed * speed);
+        boolean motion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        float unit = Math.min(density, Math.min(w / 84f, h / 56f));
+        if (standalone != null) {
+            pulse.draw(canvas, w * 0.5f, h * 0.5f, unit, textColor, typing,
+                now, standalone.start, standalone.end, motion);
+            if (playing && motion && isShown() && now < standalone.end) postInvalidateOnAnimation();
+            return;
+        }
+        if (track == null) return;
         int active = track.indexAt(now);
         boolean gap = active < 0 || track.cues.get(active).text.isEmpty();
         if (active != described) {
@@ -137,20 +173,15 @@ public final class OrbitView extends View {
             setContentDescription(gap ? "Instrumental" : track.cues.get(active).text);
         }
 
-        boolean motion = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
         if (gap) {
             if (fisheye == null && !track.cues.isEmpty()) {
                 camera.position(track, now, active, lineMode, motion);
                 stars.draw(canvas, w, h, density, camera, motion ? now : 0);
             }
-            float unit = Math.min(density, Math.min(w, h) / 68f);
-            dots.setColor(textColor);
-            for (int i = 0; i < 3; i++) {
-                float rise = motion ? Math.max(0f, (float) Math.sin(
-                    (now % 1040) * (Math.PI * 2 / 1040) - i * 0.94)) : 0f;
-                dots.setAlpha(Math.round(166 + 89 * rise));
-                canvas.drawCircle(w * 0.5f + (i - 1) * 19 * unit, h * 0.5f + (3 - 7 * rise) * unit,
-                    6 * unit * (1 + 0.13f * rise), dots);
+            if (active >= 0) {
+                OrbitTimeline.Cue window = track.cues.get(active);
+                pulse.draw(canvas, w * 0.5f, h * 0.5f, unit, textColor, false,
+                    now, window.start, window.end, motion);
             }
         } else if (fisheye != null) {
             fisheye.draw(canvas, track, active, now, w, h, typeface,

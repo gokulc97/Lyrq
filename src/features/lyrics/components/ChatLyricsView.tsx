@@ -1,5 +1,5 @@
-import {isInterlude, showInterlude} from '../synchronization/interlude';
-import {WavingDots} from './WavingDots';
+import {isInterlude} from '../synchronization/interlude';
+import {MusicBreak, useMusicGap} from './OrbitLyricsView';
 import {coloredLyricText, lyricInks, lyricTextOn} from './LyricColors';
 import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {
@@ -1387,7 +1387,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         ? syncStateProp.lineIndex
         : computedLineIdx;
 
-    const interlude = useLyricsStore(s => showInterlude(activeDoc, effectiveLineIdx, s.lastPositionMs));
+    const interlude = useMusicGap(activeDoc, 'chat');
 
     const conversation = useMemo(
       () => (activeDoc ? buildChatConversation(activeDoc) : []),
@@ -1622,10 +1622,8 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       : '#000000';
 
     const bottomAccessory = interlude ? (
-      <View testID="chat-typing-indicator">
-        <WavingDots playing={sessionIsPlaying}
-          color={effectsType === 'solid_color' || !hasExternalBgEffect ? theme.textPrimary : '#FFFFFF'} />
-      </View>
+      <MusicBreak gap={interlude} chat
+        color={effectsType === 'solid_color' || !hasExternalBgEffect ? theme.textPrimary : '#FFFFFF'} />
     ) : null;
 
     const topConversationHeader = (

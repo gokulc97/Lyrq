@@ -51,6 +51,7 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
   const homeControlsAutoHide = useSettingsStore(s => s.homeControlsAutoHide);
   const homeControlsAutoHideMs = useSettingsStore(s => s.homeControlsAutoHideMs);
   const updateSettings = useSettingsStore(s => s.updateSettings);
+  const musicGapMinimumMs = useSettingsStore(s => s.musicGapMinimumMs);
   const updateSurfaces = useSettingsStore(s => s.updateSurfaces);
   const updateWidgetSurface = useSettingsStore(s => s.updateWidgetSurface);
   const updateLockscreenSurface = useSettingsStore(s => s.updateLockscreenSurface);
@@ -250,6 +251,36 @@ export const LyricsSettingsScreen: React.FC<Props> = ({navigation}) => {
             </View>
           </View>
         ) : null}
+      </BoxyCard>
+
+      <BoxySectionHeader theme={theme} label="Instrumental Breaks" withDivider />
+      <BoxyCard theme={theme}>
+        <Text style={[styles.monoSub, {color: theme.textSecondary}]}>
+          Show the music wave for gaps longer than {musicGapMinimumMs / 1000}{' '}
+          {musicGapMinimumMs === 1000 ? 'second' : 'seconds'}. Chat shows a typing bubble during every break.
+        </Text>
+        <View style={styles.delayRow}>
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(seconds => {
+            const selected = musicGapMinimumMs === seconds * 1000;
+            return (
+              <Pressable
+                key={seconds}
+                testID={`music-gap-${seconds}s`}
+                accessibilityRole="radio"
+                accessibilityState={{selected}}
+                accessibilityLabel={`${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+                onPress={() => updateSettings({musicGapMinimumMs: seconds * 1000})}
+                style={[styles.delayChip, {
+                  backgroundColor: selected ? theme.accent : hexWithAlpha(theme.textPrimary, 0.03),
+                  borderColor: selected ? theme.accent : theme.cardBorder,
+                }]}>
+                <Text style={[styles.monoSub, {color: selected ? theme.onAccent : theme.textPrimary}]}>
+                  {seconds}s
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </BoxyCard>
 
       <BoxySectionHeader theme={theme} label="Default Lyrics Language" withDivider />

@@ -22,6 +22,7 @@ import androidx.core.graphics.ColorUtils
 import com.lyrq.MainActivity
 import com.lyrq.R
 import com.lyrq.orbit.LyricInk
+import com.lyrq.orbit.OrbitView
 import kotlin.math.roundToInt
 
 /**
@@ -161,8 +162,14 @@ class FloatingLyricsOverlayService : Service() {
         }
         view.visibility = View.VISIBLE
 
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs)
         val previous = lastSnapshot
+        val pulse = view.findViewById<OrbitView>(R.id.floating_break)
+        val gap = snapshot.breakWindow
+        if (gap != null) {
+            pulse.setPlayback(snapshot.positionMs.toDouble(), session?.updatedAt ?: 0L,
+                snapshot.isPlaying && (session?.playbackSpeed ?: 0f) > 0f, session?.playbackSpeed?.toDouble() ?: 1.0)
+        }
         val accent = session?.artworkAccentColor ?: session?.artworkSecondaryColor
         val params = layoutParams ?: return
         val metrics = resources.displayMetrics
@@ -170,7 +177,7 @@ class FloatingLyricsOverlayService : Service() {
         val compact = prefs.floatingCompactPill
         val width = dp(if (compact) 290 else 344).coerceAtMost((metrics.widthPixels - dp(16)).coerceAtLeast(1))
         if (lastPrefs == prefs && previous != null && lastAccent == accent && params.width == width &&
-            previous.allLines === snapshot.allLines && previous.activeLineIndex == snapshot.activeLineIndex &&
+            previous.breakWindow === gap && previous.allLines === snapshot.allLines && previous.activeLineIndex == snapshot.activeLineIndex &&
             previous.activeLine == snapshot.activeLine && previous.nextLine == snapshot.nextLine &&
             previous.title == snapshot.title && previous.artist == snapshot.artist) return
 
@@ -248,6 +255,12 @@ class FloatingLyricsOverlayService : Service() {
         val inkBackground = if (prefs.floatingBackgroundMode == "solid_color") primaryColor else null
         metaView.text = if (snapshot.artist.isNotBlank()) "${snapshot.title} · ${snapshot.artist}" else snapshot.title
         LyricInk.init(this)
+        pulse.visibility = if (gap == null) View.GONE else View.VISIBLE
+        activeView.visibility = if (gap == null) View.VISIBLE else View.GONE
+        if (gap != null) {
+            pulse.setBreakWindow(gap.start, gap.end, prefs.presentation == "chat_messages")
+            pulse.setBreakColor(mainText)
+        }
         activeView.text = LyricInk.style(snapshot.activeLine, inkBackground)
 
         if (prefs.floatingLinesCount >= 2 && !snapshot.nextLine.isNullOrBlank()) {

@@ -25,7 +25,7 @@ export const WavingDots = React.memo(({playing, color}: {playing: boolean; color
   }, [playing, phase]);
 
   return (
-    <View accessible accessibilityLabel="Instrumental" testID="lyric-wave" style={styles.wave}>
+    <View style={styles.wave}>
       {[0, 1, 2].map(index => <Dot key={index} index={index} phase={phase} color={color} />)}
     </View>
   );
@@ -34,7 +34,8 @@ export const WavingDots = React.memo(({playing, color}: {playing: boolean; color
 const styles = StyleSheet.create({
   wave: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    height: 64, gap: 7, paddingTop: 6,
+    height: 36, width: 68, borderRadius: 18, gap: 6, paddingTop: 6,
+    backgroundColor: 'rgba(128,128,128,0.32)',
   },
-  dot: {height: 12, width: 12, borderRadius: 6},
+  dot: {height: 8, width: 8, borderRadius: 4},
 });

@@ -31,6 +31,23 @@ class OrbitViewManager : SimpleViewManager<OrbitView>() {
         view.setCues(cues)
     }
 
+    @ReactProp(name = "gapTiming")
+    fun setGapTiming(view: OrbitView, timing: ReadableArray?) {
+        if (timing != null && timing.size() >= 2) {
+            view.setGapTiming(timing.getDouble(0).toLong(), timing.getDouble(1).toLong())
+        }
+    }
+
+    @ReactProp(name = "breakWindow")
+    fun setBreakWindow(view: OrbitView, timing: ReadableArray?) {
+        if (timing != null && timing.size() >= 3) {
+            view.setBreakWindow(timing.getDouble(0).toLong(), timing.getDouble(1).toLong(), timing.getBoolean(2))
+        }
+    }
+
+    @ReactProp(name = "breakColor", customType = "Color")
+    fun setBreakColor(view: OrbitView, color: Int) = view.setBreakColor(color)
+
     @ReactProp(name = "presentation")
     fun setPresentation(view: OrbitView, style: String?) = view.setPresentation(style)
 

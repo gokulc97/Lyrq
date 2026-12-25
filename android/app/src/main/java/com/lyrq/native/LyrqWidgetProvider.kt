@@ -43,7 +43,7 @@ class LyrqWidgetProvider : AppWidgetProvider() {
                 (session?.isPlaying == true || (!prefs.widgetOnlyWhilePlaying && session != null))
 
             val snapshot = if (shouldShowLyrics) {
-                LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+                LyricsSyncStateManager.getCurrentSnapshot(session, prefs)
             } else {
                 ActiveLyricSnapshot(
                     title = if (prefs.widgetEnabled) "Lyrq" else "Widget Lyrics Off",

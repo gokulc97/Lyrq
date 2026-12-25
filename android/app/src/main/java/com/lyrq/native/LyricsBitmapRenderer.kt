@@ -13,7 +13,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.graphics.ColorUtils
-import com.lyrq.orbit.LyricSymbol
+import com.lyrq.orbit.MusicPulse
 import com.lyrq.orbit.SymbolArt
 import kotlin.math.ceil
 
@@ -117,17 +117,13 @@ object LyricsBitmapRenderer {
         var y = top.toFloat()
         lines.forEachIndexed { i, value ->
             val active = i == 0
-            val symbol = if (symbols != null && active) LyricSymbol.match(value) else null
+            val symbol = if (symbols != null && active) snapshot.allLines.getOrNull(start)?.symbol else null
             val outgoing = snapshot.allLines.getOrNull(start + i)?.outgoing ?: (i % 2 == 1)
             val slot = if (active) rowHeight * 2 else rowHeight
-            if (value == "•••") {
-                if (active) {
-                    // RemoteViews are snapshots. Never run an animation ticker for them.
-                    paint.color = textColor
-                    val r = minOf(size * 0.17f, slot * 0.2f)
-                    for (dot in -1..1) canvas.drawCircle(pad + contentWidth / 2f + dot * 3.2f * r,
-                        y + slot / 2, r, paint)
-                }
+            if (active && snapshot.interlude) {
+                // RemoteViews use a static frame, never an animation ticker.
+                MusicPulse().draw(canvas, pad + contentWidth / 2f, y + slot / 2f,
+                    minOf(size / 22f, slot / 56f), textColor, chat, 0L, 0L, 1L, false)
                 y += slot
                 return@forEachIndexed
             }

@@ -104,7 +104,7 @@ final class FisheyeRenderer {
         int slot = i % tiles.length;
         Tile tile = tiles[slot];
         if (tile == null || tile.index != i) {
-            tile = new Tile(i, track.cues.get(i).text, face, w, em, pitch, line, visual);
+            tile = new Tile(i, track.cues.get(i).text, face, w, em, pitch, line, visual ? track.symbolAt(i) : null);
             tiles[slot] = tile;
         }
 
@@ -178,9 +178,9 @@ final class FisheyeRenderer {
         final float em, tilt, offset, fit;
 
         Tile(int index, String text, Typeface face, int w, float size, float pitch,
-             boolean line, boolean visual) {
+             boolean line, LyricSymbol symbol) {
             this.index = index;
-            symbol = visual ? LyricSymbol.match(text) : null;
+            this.symbol = symbol;
             int seed = (text.hashCode() * 31 + index) * 0x45d9f3b;
             tilt = ((seed >>> 9 & 255) / 127.5f - 1) * (line ? 0.95f : 3.1f);
             float room = w * 0.88f - (symbol == null ? 0 : size * 0.88f);

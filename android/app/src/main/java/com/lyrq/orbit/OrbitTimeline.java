@@ -14,14 +14,9 @@ public final class OrbitTimeline {
         return INTERLUDE.matcher(text).matches();
     }
 
-    public static boolean inGap(long end, Long next, long now) {
-        return next == null ? now >= end + 180
-            : next - end > 850 && now >= end + 120 && now < next;
-    }
-
     public static final class Cue {
         public final String text;
-        final long start, end;
+        public final long start, end;
         final boolean phraseStart;
         final long[] beats;
 
@@ -40,27 +35,59 @@ public final class OrbitTimeline {
 
     final List<Cue> cues = new ArrayList<>();
 
-    public OrbitTimeline(List<Cue> ordered) {
+    // Tile creation order changes when seeking. Resolve the sequence in song
+    // order once, lazily, so text-only styles never pay for symbol lookups.
+    private LyricSymbol[] symbols;
+
+    LyricSymbol symbolAt(int index) {
+        if (symbols == null) {
+            symbols = new LyricSymbol[cues.size()];
+            LyricSymbol.Sequence sequence = new LyricSymbol.Sequence();
+            for (int i = 0; i < cues.size(); i++) {
+                String text = cues.get(i).text;
+                if (!text.isEmpty()) symbols[i] = sequence.next(text);
+            }
+        }
+        return symbols[index];
+    }
+
+    // Consecutive note markers belong to one continuous break. A short break
+    // keeps the last word on screen and never occupies a camera stop.
+    public OrbitTimeline(List<Cue> ordered, long minimumMs, long durationMs) {
         Cue last = null;
+        long sungUntil = 0;
+        long markerEnd = 0;
         for (Cue cue : ordered) {
             if (cue.end <= cue.start) continue;
-            // Move the last lyric out of the way during an instrumental break.
-            if (last != null && !last.text.isEmpty() && cue.start - last.end > 850) {
-                cues.add(new Cue("", last.end + 120, cue.start));
+            if (cue.text.isEmpty()) {
+                markerEnd = Math.max(markerEnd, cue.end);
+                continue;
             }
             if (last != null && cue.start == last.start) {
-                if (cue.text.isEmpty()) continue;
-                // Simultaneous voices share one stop rather than a zero-duration flash.
                 cues.remove(cues.size() - 1);
-                String text = last.text.isEmpty() || last.text.equals(cue.text) ? cue.text : last.text + "\n" + cue.text;
-                last = new Cue(text, cue.start, last.text.isEmpty() ? cue.end : Math.max(last.end, cue.end),
+                String text = last.text.equals(cue.text) ? cue.text : last.text + "\n" + cue.text;
+                last = new Cue(text, cue.start, Math.max(last.end, cue.end),
                     last.phraseStart || cue.phraseStart, last.beats);
             } else {
+                if (cue.start - sungUntil > minimumMs) cues.add(new Cue("", sungUntil, cue.start));
                 last = cue;
             }
             cues.add(last);
+            sungUntil = Math.max(sungUntil, cue.end);
         }
-        if (last != null && !last.text.isEmpty()) cues.add(new Cue("", last.end + 180, Long.MAX_VALUE));
+        long end = durationMs > 0 ? durationMs : markerEnd > sungUntil ? markerEnd : Long.MAX_VALUE;
+        if (!ordered.isEmpty() && end - sungUntil > minimumMs) {
+            // Unknown-length outros qualify only after the minimum has actually elapsed.
+            long start = end == Long.MAX_VALUE ? sungUntil + minimumMs + 1 : sungUntil;
+            cues.add(new Cue("", start, end));
+        }
+    }
+
+    public Cue gapAt(long position) {
+        int i = indexAt(position);
+        if (i < 0) return null;
+        Cue cue = cues.get(i);
+        return cue.text.isEmpty() && position < cue.end ? cue : null;
     }
 
     int indexAt(long position) {

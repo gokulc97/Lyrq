@@ -157,7 +157,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
             return
         }
 
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs, lockscreen = true)
         val previous = lastSnapshot
         val style = prefs.lockscreenPresentation
         val canvasLyrics = (style == "orbit" || style == "fisheye" || style == "fisheye_visual") &&
@@ -168,15 +168,20 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         if (showCanvas) {
             // A seek within one line must also update the word animation.
             if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs ||
-                (!canvasLyrics && previous?.interlude != true)) {
+                previous?.durationMs != snapshot.durationMs ||
+                (!canvasLyrics && previous?.breakWindow !== snapshot.breakWindow)) {
                 val lineMode = prefs.displayMode == "line"
                 orbit.setPresentation(if (canvasLyrics) style else "fisheye")
                 orbit.setSyllableMode(prefs.displayMode == "syllable")
                 orbit.setLineMode(lineMode)
-                val cues = if (!canvasLyrics) emptyList() else if (lineMode) {
-                    snapshot.allLines.sortedBy { it.startMs }.map { Cue(it.text, it.startMs, it.endMs) }
-                } else snapshot.orbitWords
-                orbit.setCues(cues)
+                if (canvasLyrics) {
+                    orbit.setGapTiming(prefs.musicGapMinimumMs, snapshot.durationMs)
+                    orbit.setCues(if (lineMode) {
+                        snapshot.allLines.sortedBy { it.startMs }.map { Cue(it.text, it.startMs, it.endMs) }
+                    } else snapshot.orbitWords)
+                } else {
+                    snapshot.breakWindow?.let { orbit.setBreakWindow(it.start, it.end, style == "chat_messages") }
+                }
                 orbit.setFontSize(prefs.lockscreenFontSize.coerceIn(16f, 40f))
                 orbit.setTypeface(KaraokeTextLayoutHelper.buildTypeface(prefs.orbitFontFamily))
             }
@@ -263,12 +268,11 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val isFocused = prefs.lockscreenPresentation == "active_word"
         val isMinimal = prefs.lockscreenPresentation == "minimal_centered"
 
-        fun neighbor(text: String?) = text?.takeUnless { it == "•••" } ?: ""
         val lines = listOf(
-            if (isFocused || isMinimal) "" else neighbor(snapshot.previousLine),
+            if (isFocused || isMinimal) "" else snapshot.previousLine.orEmpty(),
             snapshot.activeLine,
-            if (isFocused) "" else neighbor(snapshot.nextLine),
-            if (isFocused || isMinimal) "" else neighbor(snapshot.nextLine2)
+            if (isFocused) "" else snapshot.nextLine.orEmpty(),
+            if (isFocused || isMinimal) "" else snapshot.nextLine2.orEmpty()
         )
 
         val chat = prefs.lockscreenPresentation == "chat_messages"

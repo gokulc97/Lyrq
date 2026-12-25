@@ -53,7 +53,7 @@ import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronizatio
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {allocateProportionalTimings} from '@/features/lyrics/synchronization/timingAllocator';
 import {fisheyeCues, orbitCues} from '@/features/lyrics/synchronization/orbitCues';
-import {isInterlude, showInterlude} from '@/features/lyrics/synchronization/interlude';
+import {buildMusicGaps, findMusicGap, isInterlude} from '@/features/lyrics/synchronization/interlude';
 import {lyricInks} from '@/features/lyrics/components/LyricColors';
 
 describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
@@ -94,21 +94,51 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       {index: 1, text: 'B', startTimeMs: 71650, endTimeMs: 72700},
       {index: 2, text: 'C', startTimeMs: 73100, endTimeMs: 74000},
     ]};
-    const wave = (ms: number) => showInterlude(doc, computeSyncState(doc, ms).lineIndex, ms);
+    const gaps = buildMusicGaps(doc);
+    const wave = (ms: number) => !!findMusicGap(gaps, ms);
     expect(wave(0)).toBe(true);
-    expect(wave(40095)).toBe(false);
+    expect(wave(40095)).toBe(true);
     expect(wave(63000)).toBe(true);
     expect(wave(71650)).toBe(false);
     expect(wave(73000)).toBe(false);
     expect(wave(75000)).toBe(true);
     expect(wave(39500)).toBe(false);
-    expect(showInterlude({...doc, syncLevel: 'plain'}, -1, 0)).toBe(false);
+    expect(buildMusicGaps({...doc, syncLevel: 'plain'})).toEqual([]);
     for (const text of ['♪', '♪ ♪', '♫', '🎵', '...', '[Instrumental]', '']) {
       expect(isInterlude({text})).toBe(true);
     }
     expect(isInterlude({text: '♪ Music ♪'})).toBe(false);
     expect(isInterlude({text: 'Music'})).toBe(false);
     expect(isInterlude({text: 'இசை'})).toBe(false);
+  });
+
+  it('combines markers, uses the strict cutoff and waits for unknown outros', () => {
+    const doc = {...sampleLineDoc, durationMs: 14001, lines: [
+      {index: 0, text: 'A', startTimeMs: 4000, endTimeMs: 5000},
+      {index: 1, text: '♪', startTimeMs: 5000, endTimeMs: 7600},
+      {index: 2, text: '', startTimeMs: 7600, endTimeMs: 9001},
+      {index: 3, text: 'B', startTimeMs: 9001, endTimeMs: 10001},
+    ]};
+    expect(buildMusicGaps(doc)).toEqual([{startMs: 5000, endMs: 9001}]);
+    expect(buildMusicGaps(doc, 5000)).toEqual([]);
+    expect(buildMusicGaps(doc, 0)).toHaveLength(3);
+    const unknown = buildMusicGaps(doc, 4000, false, 0);
+    expect(findMusicGap(unknown, 14001)).toBeNull();
+    expect(findMusicGap(unknown, 14002)).toEqual({startMs: 14002, endMs: null});
+    expect(buildMusicGaps({...doc, lines: [], isInstrumental: true})).toEqual([{startMs: 0, endMs: 14001}]);
+    expect(buildMusicGaps({...doc, lines: []})).toEqual([]);
+  });
+
+  it('detects a long gap between words without cutting off overlapping vocals', () => {
+    const doc = {...sampleLineDoc, durationMs: 8000, lines: [
+      {index: 0, text: 'A B', startTimeMs: 0, endTimeMs: 8000, words: [
+        {text: 'A', startTimeMs: 0, endTimeMs: 1000},
+        {text: 'B', startTimeMs: 7000, endTimeMs: 8000},
+      ]},
+      {index: 1, text: 'C', startTimeMs: 500, endTimeMs: 1800},
+    ]};
+    expect(buildMusicGaps(doc, 4000, true)).toEqual([{startMs: 1800, endMs: 7000}]);
+    expect(buildMusicGaps(doc)).toEqual([]);
   });
 
   it('keeps color matches on whole words and preserves Tamil character offsets', () => {
@@ -122,11 +152,11 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     expect(hits[0]!.ink.textShadowRadius ?? 0).toBe(0);
   });
 
-  it('replaces a musical cue with three dots and leaves it out of the chat history', () => {
+  it('shows only a typing bubble in Chat and a wave for longer breaks in other styles', () => {
     const document: LyricsDocument = {...sampleLineDoc, lines: [
       {...sampleLineDoc.lines[0]!, text: 'Hello'},
       {...sampleLineDoc.lines[1]!, text: '♪'},
-      {...sampleLineDoc.lines[2]!, text: 'Goodbye'},
+      {...sampleLineDoc.lines[2]!, text: 'Goodbye', startTimeMs: 8700},
     ]};
     useMusicStore.getState().setSession(null);
     useLyricsStore.getState().setDocument(document, 'word');
@@ -140,18 +170,24 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         }));
       });
       try {
-        const wave = tree!.root.findByProps({testID: 'lyric-wave'});
-        expect(React.Children.count(wave.props.children)).toBe(3);
-        if (presentation === 'chat_messages') {
+        const chat = presentation === 'chat_messages';
+        const has = (id: string) => tree!.root.findAllByProps({testID: id}).length > 0;
+        expect(has('music-pulse')).toBe(!chat);
+        expect(has('chat-typing-indicator')).toBe(chat);
+        act(() => useSettingsStore.getState().updateSettings({musicGapMinimumMs: 5000}));
+        expect(has('music-pulse')).toBe(false);
+        expect(has('chat-typing-indicator')).toBe(chat);
+        if (chat) {
           const list = () => tree!.root.findByType(FlatList).props.data;
           expect(list().map((item: {lineIndex: number}) => item.lineIndex)).toEqual([0]);
           act(() => useLyricsStore.getState().updatePosition(9200, 'word'));
           expect(list().map((item: {lineIndex: number}) => item.lineIndex)).toEqual([2, 0]);
-          expect(tree!.root.findAllByProps({testID: 'lyric-wave'})).toHaveLength(0);
+          expect(has('chat-typing-indicator')).toBe(false);
           act(() => useLyricsStore.getState().updatePosition(6000, 'word'));
         }
       } finally {
         act(() => tree!.unmount());
+        useSettingsStore.getState().updateSettings({musicGapMinimumMs: 4000});
       }
     }
   });

@@ -9,6 +9,7 @@ data class SurfacePrefsSnapshot(
     val lyricsFontFamily: String = "poppins",
     val lyricsFontPath: String? = null,
     val lyricsSyncOffsetMs: Long = 0L,
+    val musicGapMinimumMs: Long = 4000L,
     val presentation: String = "poster",
     val displayMode: String = "word",
 
@@ -91,6 +92,7 @@ object LyricsSurfacePreferences {
                 lyricsFontFamily = fontFamily,
                 lyricsFontPath = fontPath,
                 lyricsSyncOffsetMs = root.optLong("lyricsSyncOffsetMs", 0L),
+                musicGapMinimumMs = root.optLong("musicGapMinimumMs", 4000L).coerceIn(1000L, 10000L),
                 presentation = root.optString("presentation", "poster"),
                 displayMode = l?.optString("displayMode")?.takeIf {
                     it == "line" || it == "word" || it == "syllable"

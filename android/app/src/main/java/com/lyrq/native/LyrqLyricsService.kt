@@ -33,7 +33,7 @@ class LyrqLyricsService : Service() {
             val prefs = LyricsSurfacePreferences.load(applicationContext)
 
             if (session?.isPlaying == true) {
-                val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+                val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs)
                 val trackKey = "${session.artist}::${session.title}"
                 val lineChanged = snapshot.activeLineIndex != lastRenderedLineIndex || trackKey != lastRenderedTrack
 
@@ -120,7 +120,7 @@ class LyrqLyricsService : Service() {
 
     private fun handleSessionUpdate(session: MusicSessionPayload?) {
         val prefs = LyricsSurfacePreferences.load(applicationContext)
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs.lyricsSyncOffsetMs)
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(session, prefs)
         lastRenderedLineIndex = snapshot.activeLineIndex
         lastInterlude = snapshot.interlude
         lastRenderedTrack = "${session?.artist}::${session?.title}"

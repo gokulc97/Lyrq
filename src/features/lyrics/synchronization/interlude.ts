@@ -7,17 +7,55 @@ export function isInterlude(line: Pick<LyricLine, 'text' | 'isInstrumental'>): b
   return Boolean(line.isInstrumental) || marker.test(line.text);
 }
 
-// Match OrbitTimeline. Leave breaths between phrases undisturbed.
-export function inVocalGap(end: number, next: number | undefined, position: number): boolean {
-  return next === undefined
-    ? position >= end + 180
-    : next - end > 850 && position >= end + 120 && position < next;
+export const DEFAULT_MUSIC_GAP_MS = 4000;
+
+export interface MusicGap {
+  startMs: number;
+  endMs: number | null;
 }
 
-export function showInterlude(doc: LyricsDocument | null, index: number, position: number): boolean {
-  if (!doc?.lines.length || doc.syncLevel === 'plain') return false;
-  if (index < 0) return position < doc.lines[0]!.startTimeMs;
-  const line = doc.lines[index];
-  return !!line && (isInterlude(line) ||
-    inVocalGap(line.endTimeMs, doc.lines[index + 1]?.startTimeMs, position));
+// Use the complement of the vocal spans. Adjacent markers form one break,
+// and a backing vocal can fill what would otherwise look like silence.
+export function buildMusicGaps(
+  doc: LyricsDocument | null,
+  minimumMs = DEFAULT_MUSIC_GAP_MS,
+  byWord = false,
+  durationMs = doc?.durationMs ?? 0,
+): MusicGap[] {
+  if (!doc || (!doc.isInstrumental && (!doc.lines.length || doc.syncLevel === 'plain'))) return [];
+  const gaps: MusicGap[] = [];
+  let sungUntil = 0;
+  let markerEnd = 0;
+  const spans = doc.lines.flatMap(line =>
+    byWord && !isInterlude(line) && line.words?.length ? line.words : [line],
+  ).sort((a, b) => a.startTimeMs - b.startTimeMs);
+  for (const span of spans) {
+    const {startTimeMs: start, endTimeMs: end} = span;
+    if (end <= start) continue;
+    if (isInterlude(span)) {
+      markerEnd = Math.max(markerEnd, end);
+      continue;
+    }
+    if (start - sungUntil > minimumMs) gaps.push({startMs: sungUntil, endMs: start});
+    sungUntil = Math.max(sungUntil, end);
+  }
+  const endMs = durationMs || (markerEnd > sungUntil ? markerEnd : null);
+  if (endMs === null) {
+    // An open-ended break qualifies only once the minimum has elapsed.
+    gaps.push({startMs: sungUntil + minimumMs + 1, endMs: null});
+  } else if (endMs - sungUntil > minimumMs) {
+    gaps.push({startMs: sungUntil, endMs});
+  }
+  return gaps;
+}
+
+export function findMusicGap(gaps: MusicGap[], positionMs: number): MusicGap | null {
+  let lo = 0, hi = gaps.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (gaps[mid]!.startMs <= positionMs) lo = mid + 1;
+    else hi = mid;
+  }
+  const gap = gaps[lo - 1];
+  return gap && (gap.endMs === null || positionMs < gap.endMs) ? gap : null;
 }

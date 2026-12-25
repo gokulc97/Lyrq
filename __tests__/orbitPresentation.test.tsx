@@ -7,6 +7,9 @@ import {ThemeProvider} from '@/core/theme/ThemeContext';
 import {startPreview, stopPreview} from '@/features/lyrics/services/previewTrack';
 import {LyrqNative} from '@/native/android/LyrqNative';
 
+// These tests exercise the Android bridge, never the JS-only fallback.
+jest.mock('@/features/lyrics/components/WavingDots', () => ({WavingDots: jest.fn()}));
+
 it('keeps Orbit transparent over the shared album palette and follows the app font on both screens', () => {
   const os = Platform.OS;
   const settings = useSettingsStore.getState();
@@ -16,7 +19,7 @@ it('keeps Orbit transparent over the shared album palette and follows the app fo
     Platform.OS = 'android';
     jest.spyOn(UIManager, 'getViewManagerConfig').mockReturnValue({Commands: {}});
     jest.spyOn(require('react-native'), 'requireNativeComponent', 'get').mockReturnValue(() => View);
-    const {OrbitLyricsView} = require('@/features/lyrics/components/OrbitLyricsView');
+    const {OrbitLyricsView, MusicBreak} = require('@/features/lyrics/components/OrbitLyricsView');
     startPreview();
     useMusicStore.getState().setSession({...useMusicStore.getState().session!, artworkUri: 'file:///cover.jpg'});
     settings.updateVisualEffects({enabled: true, effectType: 'album_art_generated'});
@@ -33,6 +36,9 @@ it('keeps Orbit transparent over the shared album palette and follows the app fo
     });
     const orbit = () => tree!.root.findByProps({testID: 'orbit-lyrics'});
     expect(orbit().props.fontFamily).toBe('Poppins-Bold');
+    expect(orbit().props.gapTiming).toEqual([4000, useMusicStore.getState().session!.durationMs]);
+    act(() => settings.updateSettings({musicGapMinimumMs: 6000}));
+    expect(orbit().props.gapTiming[0]).toBe(6000);
     expect(tree!.root.findAllByType(Image)).toHaveLength(0);
     for (const view of tree!.root.findAllByType(View)) {
       expect(StyleSheet.flatten(view.props.style)?.backgroundColor).toBeUndefined();
@@ -40,6 +46,7 @@ it('keeps Orbit transparent over the shared album palette and follows the app fo
     act(() => settings.updateAppFont({fontFamily: 'mono'}));
     expect(orbit().props.fontFamily).toBe('monospace');
     const payload = JSON.parse(sync.mock.calls[sync.mock.calls.length - 1]![0]);
+    expect(payload.musicGapMinimumMs).toBe(6000);
     expect(payload.lockscreen.orbitFontFamily).toBe('mono');
     expect(payload.lyricsFontFamily).toBe('serif');
     for (const presentation of ['fisheye', 'fisheye_visual'] as const) {
@@ -61,6 +68,12 @@ it('keeps Orbit transparent over the shared album palette and follows the app fo
       const config = JSON.parse(sync.mock.calls[sync.mock.calls.length - 1]![0]);
       expect(config.lockscreen.presentation).toBe(presentation);
       expect(config.presentation).toBe(presentation);
+    }
+    for (const chat of [false, true]) {
+      act(() => tree!.update(<MusicBreak gap={{startMs: 1200, endMs: 9200}} chat={chat} color="#ffffff" />));
+      const pulse = tree!.root.findByProps({breakColor: '#ffffff'});
+      expect(pulse.props.breakWindow).toEqual([1200, 9200, chat]);
+      expect(pulse.props.playbackSnapshot).toHaveLength(4);
     }
   } finally {
     act(() => tree?.unmount());

@@ -1,5 +1,4 @@
-import {isInterlude, showInterlude} from '../synchronization/interlude';
-import {WavingDots} from './WavingDots';
+import {isInterlude} from '../synchronization/interlude';
 import {lyricTextOn} from './LyricColors';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -29,7 +28,7 @@ import {ChatLyricsView} from './ChatLyricsView';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
 import {appleLyricAnchor, appleLyricSides} from './appleLyricsLayout';
-import {hasOrbitRenderer, OrbitLyricsView} from './OrbitLyricsView';
+import {hasOrbitRenderer, MusicBreak, OrbitLyricsView, useMusicGap} from './OrbitLyricsView';
 import {fisheyeCues, orbitCues} from '../synchronization/orbitCues';
 
 interface SynchronizedLyricsViewProps {
@@ -335,22 +334,26 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
   return !next.isActive || prev.syncState === next.syncState;
 });
 
-function InstrumentalTrack() {
-  const playing = useMusicStore(s => isPlaybackAdvancing(s.session));
+function InstrumentalTrack({document, chat}: {document: LyricsDocument; chat: boolean}) {
+  const gap = useMusicGap(document, chat ? 'chat' : 'line');
   const theme = useTheme();
-  return <View style={styles.centerBox}><WavingDots playing={playing} color={theme.textPrimary} /></View>;
+  return (
+    <View style={styles.centerBox}>
+      {gap ? <MusicBreak gap={gap} chat={chat} color={theme.textPrimary} /> : null}
+    </View>
+  );
 }
 
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (props) => {
   if (!props.isLoading && props.document?.isInstrumental && !props.document.lines.length) {
-    return <InstrumentalTrack />;
+    return <InstrumentalTrack document={props.document} chat={props.presentation === 'chat_messages'} />;
   }
   if (isCanvasPresentation(props.presentation) && props.document && !props.isLoading) {
     const mode = props.displayMode ?? 'word';
     const track = props.presentation === 'orbit' ? orbitCues : fisheyeCues;
     const cues = track(props.document, mode);
     if (hasOrbitRenderer && cues.length) {
-      return <OrbitLyricsView cues={cues} presentation={props.presentation}
+      return <OrbitLyricsView cues={cues} durationMs={props.document.durationMs} presentation={props.presentation}
         lineMode={mode === 'line'} syllableMode={mode === 'syllable'} styleSettings={props.styleSettings} />;
     }
     // Untimed lyrics remain readable and manually scrollable.
@@ -425,9 +428,8 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     [document, displayMode, isFocusMode],
   );
   const activeDoc = resolved.resolvedDoc;
-  const gapIndex = useLyricsStore(s =>
-    !isFocusMode && showInterlude(activeDoc, lineIndex, s.lastPositionMs) ? Math.max(0, lineIndex) : -1,
-  );
+  const musicGap = useMusicGap(isFocusMode ? null : activeDoc);
+  const gapIndex = musicGap ? Math.max(0, lineIndex) : -1;
   const sides = useMemo(() => apple && activeDoc
     ? appleLyricSides(activeDoc.lines, styleSettings.textAlign === 'right' ? 'right' : 'left')
     : undefined, [apple, activeDoc, styleSettings.textAlign]);
@@ -598,20 +600,16 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {activeDoc.lines.map((line, idx) => (
-        isInterlude(line) || idx === gapIndex ? (
+        musicGap && idx === gapIndex ? (
           <View
-            key={`break-${idx}`}
-            style={{opacity: idx === gapIndex ? 1 : 0.4}}
+            key={`break-${musicGap.startMs}`}
             onLayout={event => {
               const {y, height} = event.nativeEvent.layout;
               handleMeasureLayout(idx, y, height);
             }}>
-            <WavingDots
-              playing={isPlaying && idx === gapIndex}
-              color={solidThemeTextColor ?? theme.textPrimary}
-            />
+            <MusicBreak gap={musicGap} color={solidThemeTextColor ?? theme.textPrimary} />
           </View>
-        ) : <AnimatedLyricLine
+        ) : isInterlude(line) ? null : <AnimatedLyricLine
           key={`${line.id ?? idx}-${line.startTimeMs}`}
           line={line}
           side={sides?.[idx]}

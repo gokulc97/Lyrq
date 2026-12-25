@@ -1,6 +1,7 @@
 package com.lyrq.native
 
 import com.lyrq.native.models.MusicSessionPayload
+import com.lyrq.orbit.LyricSymbol
 import com.lyrq.orbit.OrbitTimeline.Cue
 import com.lyrq.orbit.OrbitTimeline
 import org.json.JSONObject
@@ -30,6 +31,7 @@ data class NativeLyricLine(
     val outgoing: Boolean = false,
     val translation: String? = null,
     val appleRight: Boolean = false,
+    val symbol: LyricSymbol? = null,
     val wordTiming: List<LyricTiming> = emptyList(),
     val syllableTiming: List<LyricTiming> = emptyList()
 )
@@ -48,12 +50,20 @@ data class ActiveLyricSnapshot(
     val nextLine2: String?,
     val allLines: List<NativeLyricLine>,
     val orbitWords: List<Cue> = emptyList(),
-    val interlude: Boolean = false
-)
+    val breakWindow: Cue? = null,
+    val durationMs: Long = 0L
+) {
+    val interlude: Boolean get() = breakWindow != null
+}
 
 object LyricsSyncStateManager {
 
     private val lock = Any()
+    private var docDuration = 0L
+    private var gapTimeline: OrbitTimeline? = null
+    private var chatTimeline: OrbitTimeline? = null
+    private var timelineMinimum = 0L
+    private var timelineDuration = 0L
     private var docTitle: String = ""
     private var docArtist: String = ""
     private var docProvider: String = ""
@@ -64,6 +74,9 @@ object LyricsSyncStateManager {
     fun setPayloadJson(json: String?) {
         synchronized(lock) {
             orbitWords = emptyList()
+            gapTimeline = null
+            chatTimeline = null
+            docDuration = 0L
             if (json.isNullOrBlank()) {
                 docTitle = ""
                 docArtist = ""
@@ -74,20 +87,24 @@ object LyricsSyncStateManager {
             }
             try {
                 val root = JSONObject(json)
+                docDuration = root.optLong("durationMs", 0L)
                 docTitle = root.optString("title", "")
                 docArtist = root.optString("artist", "")
                 docProvider = root.optString("provider", "")
                 docSyncLevel = root.optString("syncLevel", "plain")
                 val arr = root.optJSONArray("lines")
+                val symbols = LyricSymbol.Sequence()
                 val parsed = ArrayList<NativeLyricLine>(arr?.length() ?: 0)
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         val text = obj.optString("text", "").trim()
                         if (text.isEmpty() && obj.optLong("endMs") <= obj.optLong("startMs")) continue
+                        val silent = OrbitTimeline.isInterlude(text)
                         parsed.add(
                             NativeLyricLine(
-                                text = if (OrbitTimeline.isInterlude(text)) "•••" else text,
+                                text = if (silent) "" else text,
+                                symbol = if (silent) null else symbols.next(text),
                                 startMs = obj.optLong("startMs", 0L),
                                 endMs = obj.optLong("endMs", 0L),
                                 outgoing = obj.optBoolean("outgoing", false),
@@ -98,6 +115,10 @@ object LyricsSyncStateManager {
                             )
                         )
                     }
+                }
+                if (parsed.isEmpty() && root.optBoolean("isInstrumental")) {
+                    docSyncLevel = "line"
+                    parsed.add(NativeLyricLine("", 0L, docDuration))
                 }
                 lines = parsed
                 root.optJSONArray("orbitWords")?.let { words ->
@@ -121,12 +142,13 @@ object LyricsSyncStateManager {
 
     fun getCurrentSnapshot(
         session: MusicSessionPayload?,
-        syncOffsetMs: Long = 0L
+        prefs: SurfacePrefsSnapshot,
+        lockscreen: Boolean = false
     ): ActiveLyricSnapshot {
         synchronized(lock) {
             val isPlaying = session?.isPlaying == true
             val posMs = if (session != null) {
-                session.positionMs + syncOffsetMs
+                session.positionMs + prefs.lyricsSyncOffsetMs
             } else {
                 0L
             }
@@ -181,9 +203,25 @@ object LyricsSyncStateManager {
             }
             val idx = low - 1
 
-            val current = lines.getOrNull(idx)
-            val interlude = current == null || current.text == "•••" ||
-                OrbitTimeline.inGap(current.endMs, lines.getOrNull(idx + 1)?.startMs, posMs)
+            val duration = session?.durationMs?.takeIf { it > 0L } ?: docDuration
+            val style = if (lockscreen) prefs.lockscreenPresentation else prefs.presentation
+            val chat = style == "chat_messages"
+            if (timelineDuration != duration || timelineMinimum != prefs.musicGapMinimumMs) {
+                gapTimeline = null
+                chatTimeline = null
+                timelineDuration = duration
+                timelineMinimum = prefs.musicGapMinimumMs
+            }
+            // A lock-screen style override can use a different cutoff from the player.
+            val cached = if (chat) chatTimeline else gapTimeline
+            val timeline = cached ?: OrbitTimeline(
+                lines.map { Cue(it.text, it.startMs, it.endMs) },
+                if (chat) 0L else timelineMinimum, duration
+            ).also {
+                if (chat) chatTimeline = it else gapTimeline = it
+            }
+            val gap = timeline.gapAt(posMs)
+            fun lyric(index: Int) = lines.getOrNull(index)?.text?.takeIf { it.isNotBlank() }
 
             return ActiveLyricSnapshot(
                 title = title,
@@ -193,11 +231,16 @@ object LyricsSyncStateManager {
                 isPlaying = isPlaying,
                 positionMs = posMs,
                 activeLineIndex = idx,
-                previousLine = if (idx > 0) lines[idx - 1].text else null,
-                activeLine = if (interlude) "•••" else lines[idx].text,
-                nextLine = lines.getOrNull(idx + 1)?.text,
-                nextLine2 = lines.getOrNull(idx + 2)?.text,
-                interlude = interlude,
+                previousLine = lyric(idx - 1),
+                activeLine = when {
+                    gap == null -> lyric(idx).orEmpty()
+                    chat -> "Typing"
+                    else -> "Instrumental"
+                },
+                nextLine = lyric(idx + 1),
+                nextLine2 = lyric(idx + 2),
+                breakWindow = gap,
+                durationMs = duration,
                 allLines = lines,
                 orbitWords = orbitWords
             )

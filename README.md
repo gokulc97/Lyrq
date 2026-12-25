@@ -52,11 +52,11 @@ Switchable inside the app (and mirrored across lock screen / surface styles):
 7. **Chat (`chat_messages`)** — Inverted virtualized messaging feed featuring iMessage-style incoming/outgoing bubbles with curved SVG tails, animated vocal-gap typing indicators (`• • •`), vector Apple Maps lyric cards, radial-gradient music share cards with jump-to-line playback buttons, and live word pop-in animations.
 
 8. **Fisheye (`fisheye`)** — A tilted strip marks the sung word or line. It magnifies as it rolls through the center and shrinks as it leaves. Syllable mode pulses the whole word at each syllable onset.
-9. **Fisheye Visual (`fisheye_visual`)** — The same motion with an icon beside matching words. In Line mode one icon represents the line. All 141 icons have English and Tamil keywords in `LyricSymbol.java`. Matching works offline. Unmatched words stay text-only.
+9. **Fisheye Visual (`fisheye_visual`)** — The same motion with an icon beside matching words. In Line mode one icon represents the line. All 141 icons have English and Tamil keywords in `LyricSymbol.java`. Matching works offline. After an icon appears, the next two lyric words cannot reuse it, even if they match another keyword for the same icon. Unmatched words stay text-only.
 
 Both Fisheye styles use the app font and the existing player background. The player and lock screen animate timed lyrics. Widgets and notifications show a still highlight at each line change. Untimed lyrics remain scrollable in the player.
 
-All player styles show three waving dots during instrumental cues, including standalone ♪ lines. Chat keeps these cues out of message history. A timed gap longer than 850 ms triggers the dots after a 120 ms grace period. The last lyric has a 180 ms grace period. Widgets and notifications show still dots during breaks.
+During instrumental breaks longer than four seconds, a seven-bar music wave rises slowly and pulls back faster. Choose a cutoff from 1 to 10 seconds in **Lyrics Settings → Instrumental Breaks**. Consecutive ♪ markers count as one break. Chat shows a typing bubble for every break, regardless of this setting, and leaves it out of the message history. Widgets and notifications show a still frame.
 
 English and Tamil color words use the shared palette in `android/app/src/main/assets/lyric_colors.json`. Matching preserves word and syllable offsets. A light or dark shadow keeps each color visible on contrasting backgrounds.
 

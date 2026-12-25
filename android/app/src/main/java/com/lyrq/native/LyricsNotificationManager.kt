@@ -69,7 +69,7 @@ object LyricsNotificationManager {
                 .build()
         }
 
-        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(activeSession, prefs.lyricsSyncOffsetMs)
+        val snapshot = LyricsSyncStateManager.getCurrentSnapshot(activeSession, prefs)
         val bmp = LyricsBitmapRenderer.renderNotificationBitmap(
             context = context,
             snapshot = snapshot,

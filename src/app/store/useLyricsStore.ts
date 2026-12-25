@@ -120,6 +120,8 @@ function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
   const payload = {
     id: doc.id,
     title: doc.title,
+    durationMs: doc.durationMs,
+    isInstrumental: Boolean(doc.isInstrumental),
     artist: doc.artist,
     album: doc.album ?? '',
     provider: doc.provider,

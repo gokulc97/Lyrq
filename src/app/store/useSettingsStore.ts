@@ -1,3 +1,4 @@
+import {DEFAULT_MUSIC_GAP_MS} from '@/features/lyrics/synchronization/interlude';
 import {DEFAULT_COLOR_PAIRS} from '@/core/constants/colorPairs';
 import {
   DEFAULT_APP_FONT,
@@ -50,6 +51,7 @@ interface PersistedSettings {
   preferredSyncMode: SyncPreferenceMode;
   autoConvertToPhoneme: boolean;
   lyricsSyncOffsetMs: number;
+  musicGapMinimumMs: number;
   showAudioOutputIndicator: boolean;
   homeControlsAutoHide: boolean;
   homeControlsAutoHideMs: number;
@@ -157,6 +159,7 @@ const initialPersisted: PersistedSettings = {
   preferredSyncMode: normalizeStoredSyncPref(rawInitial.preferredSyncMode),
   autoConvertToPhoneme: rawInitial.autoConvertToPhoneme ?? true,
   lyricsSyncOffsetMs: rawInitial.lyricsSyncOffsetMs ?? 0,
+  musicGapMinimumMs: Math.min(10000, Math.max(1000, rawInitial.musicGapMinimumMs || DEFAULT_MUSIC_GAP_MS)),
   showAudioOutputIndicator: rawInitial.showAudioOutputIndicator ?? true,
   homeControlsAutoHide: rawInitial.homeControlsAutoHide ?? true,
   homeControlsAutoHideMs:
@@ -214,6 +217,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     preferredSyncMode: s.preferredSyncMode,
     autoConvertToPhoneme: s.autoConvertToPhoneme,
     lyricsSyncOffsetMs: s.lyricsSyncOffsetMs,
+    musicGapMinimumMs: s.musicGapMinimumMs,
     showAudioOutputIndicator: s.showAudioOutputIndicator,
     homeControlsAutoHide: s.homeControlsAutoHide,
     homeControlsAutoHideMs: s.homeControlsAutoHideMs,
@@ -259,6 +263,7 @@ function pushNativeSurfaceConfig(state: PersistedSettings): void {
     lyricsFontFamily: customLyricsFont?.nativeFontName ?? state.lyricsStyle.fontFamily,
     lyricsFontPath: customLyricsFont?.filePath ?? null,
     lyricsSyncOffsetMs: state.lyricsSyncOffsetMs,
+    musicGapMinimumMs: state.musicGapMinimumMs,
     displayMode: state.lyricsDisplayMode,
     presentation: state.lyricsPresentation,
     widget: state.surfaces.widget,
@@ -299,6 +304,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       }
       if (
         patch.lyricsSyncOffsetMs !== undefined ||
+        patch.musicGapMinimumMs !== undefined ||
         patch.lyricsDisplayMode !== undefined ||
         patch.lyricsPresentation !== undefined
       ) {

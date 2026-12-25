@@ -56,6 +56,12 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <com.lyrq.orbit.OrbitView
+        android:id="@+id/floating_break"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/floating_active_line"
         android:layout_width="match_parent"

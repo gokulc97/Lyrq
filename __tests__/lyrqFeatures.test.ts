@@ -835,6 +835,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
           }),
         );
       });
+      expect(settingsTree!.root.findByProps({testID: 'music-gap-4s'}).props.accessibilityState.selected).toBe(true);
+      act(() => settingsTree!.root.findByProps({testID: 'music-gap-6s'}).props.onPress());
+      expect(useSettingsStore.getState().musicGapMinimumMs).toBe(6000);
       act(() => {
         settingsTree!.root.findByProps({testID: 'home-controls-delay-5s'}).props.onPress();
       });
@@ -847,6 +850,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         .getState()
         .updateVisualEffects({effectType: 'reference_gradient', enabled: true});
       useSettingsStore.getState().updateSettings({
+        musicGapMinimumMs: 4000,
         homeControlsAutoHide: true,
         homeControlsAutoHideMs: 3000,
       });

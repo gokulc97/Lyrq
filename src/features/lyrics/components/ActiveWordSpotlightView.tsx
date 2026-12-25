@@ -1,5 +1,5 @@
-import {isInterlude, inVocalGap, showInterlude} from '../synchronization/interlude';
-import {WavingDots} from './WavingDots';
+import {isInterlude} from '../synchronization/interlude';
+import {MusicBreak, useMusicGap} from './OrbitLyricsView';
 import React, {useEffect, useMemo, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import Animated, {
@@ -229,11 +229,9 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
   const words = activeLine?.words;
   const index = Math.min(focusSync.wordIndex, (words?.length ?? 0) - 1);
   const current = words?.[index];
-  const nextStart = words?.[index + 1]?.startTimeMs ??
-    syllableDoc?.lines[focusSync.lineIndex + 1]?.startTimeMs;
-  const gap = showInterlude(syllableDoc, focusSync.lineIndex, effectivePosMs) ||
-    (current && (isInterlude(current) || inVocalGap(current.endTimeMs, nextStart, effectivePosMs)));
-  const activeWord = gap ? undefined : current;
+  const gap = useMusicGap(syllableDoc, 'word');
+  const activeWord = gap || (activeLine && isInterlude(activeLine)) || (current && isInterlude(current))
+    ? undefined : current;
   const speed = session?.playbackSpeed || 1;
   const exitMs = activeWord
     ? Math.max(58, Math.min(EXIT_ANIMATION_MS,
@@ -308,19 +306,13 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
     if (!isPlaying || !syllableDoc || syllableDoc.syncLevel === 'plain') {
       return;
     }
-    let nextMs = findNextBoundaryMs(syllableDoc, effectivePosMs, focusSync);
-    if (current && !gap) {
-      const waveAt = current.endTimeMs + (nextStart === undefined ? 180 : 120);
-      if (waveAt > effectivePosMs && inVocalGap(current.endTimeMs, nextStart, waveAt)) {
-        nextMs = Math.min(nextMs ?? Infinity, waveAt);
-      }
-    }
+    const nextMs = findNextBoundaryMs(syllableDoc, effectivePosMs, focusSync);
     if (nextMs === null) return;
     const speed = session?.playbackSpeed || 1;
     const waitMs = Math.max(16, Math.min(1200, Math.round((nextMs - effectivePosMs) / speed) + 4));
     const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
     return () => clearTimeout(timer);
-  }, [isPlaying, session?.playbackSpeed, syllableDoc, effectivePosMs, focusSync, current, gap, nextStart]);
+  }, [isPlaying, session?.playbackSpeed, syllableDoc, effectivePosMs, focusSync]);
 
   if (isLoading) {
     return (
@@ -375,35 +367,32 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
 
   return (
     <View testID="active-word-spotlight-container" style={styles.spotlightStage}>
-      {slots.length === 0 ? (
-        <WavingDots playing={isPlaying} color={resolvedColors.activeColor} />
-      ) : (
-        slots.map(entry => {
-          const slotFontFamily = resolveLyricsFontFamily(
-            styleSettings.fontFamily,
-            entry.word.text,
-            syllableDoc.language,
-            customFonts,
-          );
-          return (
-            <FocusWordSlot
-              key={entry.key}
-              entry={entry}
-              fontSize={focusFontSize}
-              fontFamily={slotFontFamily}
-              lineSpacing={styleSettings.lineSpacing}
-              activeColor={resolvedColors.activeColor}
-              completedColor={resolvedColors.completedColor}
-              upcomingColor={resolvedColors.upcomingColor}
-              basePositionMs={basePositionMs}
-              baseUpdatedAtMs={baseUpdatedAtMs}
-              isPlaying={isPlaying}
-              playbackSpeed={playbackSpeed}
-              fallbackPositionMs={effectivePosMs}
-            />
-          );
-        })
-      )}
+      {gap ? <MusicBreak gap={gap} color={resolvedColors.activeColor} /> : null}
+      {slots.map(entry => {
+        const slotFontFamily = resolveLyricsFontFamily(
+          styleSettings.fontFamily,
+          entry.word.text,
+          syllableDoc.language,
+          customFonts,
+        );
+        return (
+          <FocusWordSlot
+            key={entry.key}
+            entry={entry}
+            fontSize={focusFontSize}
+            fontFamily={slotFontFamily}
+            lineSpacing={styleSettings.lineSpacing}
+            activeColor={resolvedColors.activeColor}
+            completedColor={resolvedColors.completedColor}
+            upcomingColor={resolvedColors.upcomingColor}
+            basePositionMs={basePositionMs}
+            baseUpdatedAtMs={baseUpdatedAtMs}
+            isPlaying={isPlaying}
+            playbackSpeed={playbackSpeed}
+            fallbackPositionMs={effectivePosMs}
+          />
+        );
+      })}
     </View>
   );
 };

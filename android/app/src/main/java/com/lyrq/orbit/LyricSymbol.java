@@ -153,7 +153,7 @@ public enum LyricSymbol {
 
     public final boolean left;
     private final String words;
-    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{M}]+");
+    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+(?:[’\'][\\p{L}\\p{M}\\p{N}]+)*");
     private static final Map<String, LyricSymbol> INDEX = new HashMap<>();
 
     static {
@@ -167,15 +167,27 @@ public enum LyricSymbol {
         this.words = words;
     }
 
-    public static LyricSymbol match(String text) {
-        Matcher tokens = TOKEN.matcher(Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFC));
-        LyricSymbol direction = null;
-        while (tokens.find()) {
-            LyricSymbol hit = INDEX.get(tokens.group());
-            // A more specific noun takes precedence over a direction in line mode.
-            if (hit == UP || hit == DOWN) direction = hit;
-            else if (hit != null) return hit;
+    /** Count actual lyric words. Only an icon chosen for display starts its cooldown. */
+    public static final class Sequence {
+        private int word;
+        private final int[] nextAllowed = new int[values().length];
+
+        public LyricSymbol next(String text) {
+            Matcher tokens = TOKEN.matcher(Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFC));
+            LyricSymbol selected = null;
+            int selectedAt = 0;
+            while (tokens.find()) {
+                int position = word++;
+                LyricSymbol hit = INDEX.get(tokens.group());
+                if (hit == null || position < nextAllowed[hit.ordinal()]) continue;
+                // Preserve the preference for specific imagery over directions in line mode.
+                if (selected == null || selected == UP || selected == DOWN) {
+                    selected = hit;
+                    selectedAt = position;
+                }
+            }
+            if (selected != null) nextAllowed[selected.ordinal()] = selectedAt + 3;
+            return selected;
         }
-        return direction;
     }
 }
