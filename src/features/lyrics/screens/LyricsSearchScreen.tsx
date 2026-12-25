@@ -15,8 +15,10 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
+import {hexWithAlpha} from '@/core/theme/themes';
 import {spacing} from '@/core/theme/tokens';
 import {DownloadHistoryEntry, SearchHistoryEntry} from '@/core/types';
+import {getEffectiveDocumentLanguage} from '@/core/utils/syllabifier';
 import {
   BOXY_MONO_FONT,
   BoxyScreenHeader,
@@ -35,7 +37,11 @@ import {
   extractSourceRawFile,
   SourceRawFileDescriptor,
 } from '../services/lyricsPhonemeExportConverter';
-import {lyricsSearchService, ProviderSearchCardState} from '../services/lyricsSearchService';
+import {
+  lyricsSearchService,
+  ProviderSearchCardState,
+  ProviderSearchItem,
+} from '../services/lyricsSearchService';
 import {
   doesLyricsMatchActiveSession,
   doesSearchResultMatchLibraryItem,
@@ -97,6 +103,45 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     () => [...cards].sort((a, b) => b.items.length - a.items.length),
     [cards],
   );
+
+  // Identify the highest-quality result for EACH language across all providers so users
+  // can immediately re-find Lyrq's top recommendation even after switching manually.
+  const bestDocIdsByLanguage = useMemo(() => {
+    const byLang = new Map<string, ProviderSearchItem[]>();
+    for (const card of cards) {
+      for (const item of card.items) {
+        const lang = getEffectiveDocumentLanguage(item.document);
+        const list = byLang.get(lang);
+        if (list) list.push(item);
+        else byLang.set(lang, [item]);
+      }
+    }
+    const winners = new Set<string>();
+    byLang.forEach(group => {
+      group.sort((a, b) => {
+        const sDiff =
+          (SYNC_ORDER[b.document.syncLevel] ?? 1) -
+          (SYNC_ORDER[a.document.syncLevel] ?? 1);
+        if (sDiff !== 0) return sDiff;
+        const tA =
+          a.document.timingSource === 'native'
+            ? 2
+            : a.document.timingSource === 'aligned'
+            ? 1
+            : 0;
+        const tB =
+          b.document.timingSource === 'native'
+            ? 2
+            : b.document.timingSource === 'aligned'
+            ? 1
+            : 0;
+        if (tA !== tB) return tB - tA;
+        return b.confidence - a.confidence;
+      });
+      if (group[0]) winners.add(group[0].document.id);
+    });
+    return winners;
+  }, [cards]);
 
   const toggleProvider = (providerId: string) => {
     setExpandedProviders(prev => ({...prev, [providerId]: !prev[providerId]}));
@@ -437,19 +482,37 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
       {orderedCards.map(card => {
         const hasItems = card.items.length > 0;
         const isProviderExpanded = hasItems && Boolean(expandedProviders[card.providerId]);
+        const providerHasBest = card.items.some(it =>
+          bestDocIdsByLanguage.has(it.document.id),
+        );
         return (
           <View
             key={card.providerId}
-            style={[styles.providerCard, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+            style={[
+              styles.providerCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: providerHasBest ? theme.accent : theme.cardBorder,
+              },
+            ]}>
             <Pressable
               testID={`search-provider-expander-${card.providerId}`}
               disabled={!hasItems}
               accessibilityRole="button"
               onPress={() => hasItems && toggleProvider(card.providerId)}
               style={styles.providerHeader}>
-              <Text style={[styles.providerName, {color: theme.textPrimary}]} numberOfLines={1}>
-                {card.providerName}
-              </Text>
+              <View style={styles.providerTitleGroup}>
+                <Text style={[styles.providerName, {color: theme.textPrimary}]} numberOfLines={1}>
+                  {card.providerName}
+                </Text>
+                {providerHasBest ? (
+                  <View
+                    testID={`search-provider-best-${card.providerId}`}
+                    style={[styles.bestBadge, {backgroundColor: hexWithAlpha(theme.accent, 0.16), borderColor: theme.accent}]}>
+                    <Text style={[styles.bestBadgeText, {color: theme.accent}]}>★ BEST</Text>
+                  </View>
+                ) : null}
+              </View>
               <View style={styles.statusWrap}>
                 {card.status === 'searching' && <ActivityIndicator size="small" color={theme.accent} />}
                 <Text
@@ -485,6 +548,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                   const isAdded = localFiles.some(f =>
                     doesSearchResultMatchLibraryItem(f, item.document),
                   );
+                  const isBestForLanguage = bestDocIdsByLanguage.has(item.document.id);
                   const isResultExpanded = Boolean(expandedResults[item.document.id]);
                   const langShort = (item.document.language || 'und').trim().toUpperCase();
                   const formatLabel = (item.document.originalFormat ?? 'LRC').toUpperCase();
@@ -492,9 +556,16 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                   return (
                     <View
                       key={item.document.id}
+                      testID={`search-result-card-${item.document.id}`}
                       style={[
                         styles.itemBox,
-                        {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                        {
+                          backgroundColor: isBestForLanguage
+                            ? hexWithAlpha(theme.accent, 0.08)
+                            : theme.surfaceElevated,
+                          borderColor: isBestForLanguage ? theme.accent : theme.cardBorder,
+                          borderWidth: isBestForLanguage ? 1.5 : 1,
+                        },
                       ]}>
                       <Pressable
                         testID={`search-result-expander-${item.document.id}`}
@@ -508,6 +579,18 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                             {item.document.title}
                           </Text>
                           <View style={styles.resultRightTop}>
+                            {isBestForLanguage ? (
+                              <View
+                                testID={`search-best-badge-${item.document.id}`}
+                                style={[
+                                  styles.bestBadge,
+                                  {backgroundColor: theme.accent, borderColor: theme.accent},
+                                ]}>
+                                <Text style={[styles.bestBadgeText, {color: theme.onAccent}]}>
+                                  ★ BEST ({langShort})
+                                </Text>
+                              </View>
+                            ) : null}
                             {isAdded ? (
                               <View
                                 testID={`search-added-badge-${item.document.id}`}
@@ -809,7 +892,10 @@ const styles = StyleSheet.create({
   feedbackText: {fontFamily: BOXY_MONO_FONT, fontSize: 12, fontWeight: '700'},
   providerCard: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 10},
   providerHeader: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10},
+  providerTitleGroup: {flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, flex: 1},
   providerName: {fontSize: 15, fontWeight: '800', flexShrink: 1},
+  bestBadge: {borderWidth: 1, borderRadius: 0, paddingHorizontal: 6, paddingVertical: 2},
+  bestBadgeText: {fontFamily: BOXY_MONO_FONT, fontSize: 9.5, fontWeight: '900'},
   statusWrap: {flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '62%'},
   expanderBox: {
     width: 22,

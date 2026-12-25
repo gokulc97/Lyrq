@@ -14,17 +14,15 @@ interface LyricsBackgroundPopupProps {
 }
 
 /**
- * Compact quick-settings popup opened from the Home Player's Typography/Studio icon.
- * Displays Lyrics Background presets with live mini previews and a bottom Lyrics Text Size control.
+ * Compact quick-settings popup opened from the Home Player's Background/Palette icon.
+ * Displays Lyrics Background presets with live mini previews.
  */
 export const LyricsBackgroundPopup: React.FC<LyricsBackgroundPopupProps> = ({
   visible,
   onClose,
 }) => {
   const theme = useTheme();
-  const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const visualEffects = useSettingsStore(s => s.visualEffects);
-  const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
   const regenerateRandomBackground = useSettingsStore(s => s.regenerateRandomBackground);
 
@@ -113,47 +111,6 @@ export const LyricsBackgroundPopup: React.FC<LyricsBackgroundPopupProps> = ({
           );
         })}
       </ScrollView>
-
-      <View style={[styles.sizeRow, {borderTopColor: theme.cardBorder}]}>
-        <View>
-          <Text style={[styles.sizeLabel, {color: theme.textPrimary}]}>
-            Lyrics Text Size
-          </Text>
-          <Text
-            testID="home-bg-studio-fontsize-value"
-            style={[styles.sizeValue, {color: theme.accent}]}>
-            {lyricsStyle.fontSize}px
-          </Text>
-        </View>
-        <View style={styles.stepperRow}>
-          <Pressable
-            testID="home-bg-studio-fontsize-dec"
-            accessibilityRole="button"
-            accessibilityLabel="Decrease lyrics text size"
-            onPress={() =>
-              updateLyricsStyle({fontSize: Math.max(18, lyricsStyle.fontSize - 2)})
-            }
-            style={[
-              styles.stepBtn,
-              {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
-            ]}>
-            <Text style={[styles.stepBtnText, {color: theme.textPrimary}]}>-</Text>
-          </Pressable>
-          <Pressable
-            testID="home-bg-studio-fontsize-inc"
-            accessibilityRole="button"
-            accessibilityLabel="Increase lyrics text size"
-            onPress={() =>
-              updateLyricsStyle({fontSize: Math.min(46, lyricsStyle.fontSize + 2)})
-            }
-            style={[
-              styles.stepBtn,
-              {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
-            ]}>
-            <Text style={[styles.stepBtnText, {color: theme.textPrimary}]}>+</Text>
-          </Pressable>
-        </View>
-      </View>
     </View>
   );
 };
@@ -188,7 +145,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   gridScroll: {
-    maxHeight: 206,
+    maxHeight: 256,
   },
   grid: {
     flexDirection: 'row',
@@ -227,37 +184,6 @@ const styles = StyleSheet.create({
   },
   cycleHint: {
     fontSize: 12,
-    fontWeight: '900',
-  },
-  sizeRow: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sizeLabel: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  sizeValue: {
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 1,
-  },
-  stepperRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  stepBtn: {
-    borderWidth: 1,
-    minWidth: 38,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepBtnText: {
-    fontSize: 16,
     fontWeight: '900',
   },
 });

@@ -220,6 +220,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const isLoading = useLyricsStore(s => s.isLoading);
   const error = useLyricsStore(s => s.error);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
+  const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const rawDisplayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const appFont = useSettingsStore(s => s.appFont);
@@ -1229,16 +1230,6 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                 },
               ]}>
               {lyricsBodyContent}
-              {document ? (
-                <View
-                  pointerEvents="box-none"
-                  style={[
-                    styles.languageCornerWrap,
-                    {left: isLandscape && controlsVisible ? 58 : 12},
-                  ]}>
-                  {renderLanguageBadgeBox(38)}
-                </View>
-              ) : null}
               {appFont.previewOnLyricsPage && (
                 <View style={{paddingHorizontal: 20, paddingVertical: 8}}>
                   <Text style={[styles.mode, {color: muted}]}>
@@ -1264,14 +1255,11 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                         {
                           backgroundColor: controlBackground,
                           borderColor: rule,
-                          marginLeft: document && !isLandscape ? 50 : 0,
                         },
                       ]}>
                       <Text style={[styles.mode, {color: fg}]}>END PREVIEW</Text>
                     </Pressable>
-                  ) : (
-                    <View />
-                  );
+                  ) : null;
                   const fullscreenExpandBtn = (
                     <Pressable
                       testID="home-lyrics-fullscreen-btn"
@@ -1294,10 +1282,25 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                       )}
                     </Pressable>
                   );
+                  const langPill = renderLanguageBadgeBox(38);
                   return (
                     <View testID="home-lyrics-control-bar" style={[styles.row, styles.controlBar]}>
-                      {isLandscape ? fullscreenExpandBtn : previewEndBtn}
-                      {isLandscape ? previewEndBtn : fullscreenExpandBtn}
+                      {isLandscape ? (
+                        fullscreenExpandBtn
+                      ) : (
+                        <View style={[styles.row, {gap: 8}]}>
+                          {langPill}
+                          {previewEndBtn}
+                        </View>
+                      )}
+                      {isLandscape ? (
+                        <View style={[styles.row, {gap: 8}]}>
+                          {previewEndBtn}
+                          {langPill}
+                        </View>
+                      ) : (
+                        fullscreenExpandBtn
+                      )}
                     </View>
                   );
                 })()}
@@ -1374,6 +1377,48 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                     </Pressable>
                   );
                 })}
+              </View>
+              <View style={[styles.styleSizeRow, {borderTopColor: theme.cardBorder}]}>
+                <View>
+                  <Text style={[styles.styleSizeLabel, {color: theme.textPrimary}]}>
+                    Lyrics Text Size
+                  </Text>
+                  <Text
+                    testID="home-lyrics-style-fontsize-value"
+                    style={[styles.styleSizeValue, {color: theme.accent}]}>
+                    {lyricsStyle.fontSize}px
+                  </Text>
+                </View>
+                <View style={[styles.row, {gap: 8}]}>
+                  <Pressable
+                    testID="home-lyrics-style-fontsize-dec"
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease lyrics text size"
+                    onPress={() => {
+                      revealControls();
+                      updateLyricsStyle({fontSize: Math.max(18, lyricsStyle.fontSize - 2)});
+                    }}
+                    style={[
+                      styles.styleStepBtn,
+                      {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                    ]}>
+                    <Text style={[styles.styleStepBtnText, {color: theme.textPrimary}]}>-</Text>
+                  </Pressable>
+                  <Pressable
+                    testID="home-lyrics-style-fontsize-inc"
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase lyrics text size"
+                    onPress={() => {
+                      revealControls();
+                      updateLyricsStyle({fontSize: Math.min(46, lyricsStyle.fontSize + 2)});
+                    }}
+                    style={[
+                      styles.styleStepBtn,
+                      {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                    ]}>
+                    <Text style={[styles.styleStepBtnText, {color: theme.textPrimary}]}>+</Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           </View>
@@ -1515,17 +1560,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     height: 38,
   },
-  languageCornerWrap: {
-    position: 'absolute',
-    top: 8,
-    left: 12,
-    zIndex: 7,
-  },
   languageCodeText: {
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.8,
     includeFontPadding: false,
+  },
+  styleSizeRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 9,
+    marginTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  styleSizeLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  styleSizeValue: {
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  styleStepBtn: {
+    borderWidth: 1,
+    borderRadius: 0,
+    minWidth: 38,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  styleStepBtnText: {
+    fontSize: 16,
+    fontWeight: '900',
   },
   picker: {
     width: '100%',

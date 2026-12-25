@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Pressable,
@@ -14,7 +15,8 @@ import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
-import {EyeIcon} from '@/core/components/LyricsIcons';
+import {EyeIcon, ResetIcon} from '@/core/components/LyricsIcons';
+import {lyricsDiscoveryEngine} from '../engine/lyricsDiscoveryEngine';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {hexWithAlpha} from '@/core/theme/themes';
@@ -108,6 +110,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const [downloadingPhonemeJson, setDownloadingPhonemeJson] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameText, setRenameText] = useState('');
+  const [resetting, setResetting] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [capabilitiesExpanded, setCapabilitiesExpanded] = useState(false);
   const [conversionExpanded, setConversionExpanded] = useState(false);
@@ -512,6 +515,81 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     );
   };
 
+  const handleResetToBestOnline = async () => {
+    const anchor = songAnchorDoc;
+    if (!anchor || resetting) return;
+    setResetting(true);
+    setActionFeedback(null);
+    try {
+      const latestSettings = useSettingsStore.getState();
+      const discovery = await lyricsDiscoveryEngine.discover(
+        {
+          title: anchor.title,
+          artist: anchor.artist,
+          album: anchor.album,
+          durationMs: anchor.durationMs > 0 ? anchor.durationMs : undefined,
+        },
+        {
+          bypassCache: true,
+          autoSelectBestSync: latestSettings.autoSelectBestSync,
+          preferredSyncMode: latestSettings.preferredSyncMode,
+          preferredLanguage: latestSettings.defaultLyricsLanguage,
+          autoConvertToPhoneme: latestSettings.autoConvertToPhoneme,
+        },
+      );
+
+      const onlineByLang =
+        discovery.documentsByLanguage && Object.keys(discovery.documentsByLanguage).length > 0
+          ? discovery.documentsByLanguage
+          : discovery.document
+          ? {[getEffectiveDocumentLanguage(discovery.document)]: discovery.document}
+          : {};
+
+      const discoveredLangs = Object.keys(onlineByLang);
+      if (discoveredLangs.length === 0) {
+        Alert.alert('Reset Unavailable', 'No lyrics found across providers for this track.');
+        return;
+      }
+
+      const nextDocs: Record<string, LyricsDocument> = {};
+      const nextCanonical: Record<string, CanonicalLyricsDocument> = {};
+      const nextPaths: Record<string, string> = {};
+
+      for (const [lang, onlineDoc] of Object.entries(onlineByLang)) {
+        const saved = await lyricsDownloadService.downloadProviderDocument(onlineDoc, {
+          autoDownloaded: true,
+          userSelected: false,
+          replaceExistingMatches: true,
+        });
+        nextDocs[lang] = onlineDoc;
+        nextCanonical[lang] = saved.canonical;
+        if (saved.filePath) {
+          nextPaths[lang] = saved.filePath;
+        }
+      }
+
+      if (
+        storeDoc &&
+        normalizeForMatching(storeDoc.title) === normalizeForMatching(anchor.title) &&
+        normalizeForMatching(storeDoc.artist) === normalizeForMatching(anchor.artist)
+      ) {
+        useLyricsStore.getState().applyResetTrackLanguages({
+          docsByLang: nextDocs,
+          canonicalByLang: nextCanonical,
+          pathsByLang: nextPaths,
+        });
+      }
+
+      await loadVariants();
+      const summaryLangs = discoveredLangs.map(l => l.toUpperCase()).join(', ');
+      setActionFeedback(`Reset to best online lyrics (${summaryLangs})`);
+    } catch (e) {
+      Alert.alert('Reset Failed', (e as Error).message || 'Could not refresh lyrics from providers.');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const convLines = provenance?.convertedCanonical.tracks[0]?.lines ?? [];
   const sourceFilenameDisplay = managedFilePath
     ? managedFilePath.split(/[\\/]/).pop() ?? managedFilePath
@@ -564,11 +642,6 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         title="Lyrics Information"
         backLabel="Back"
         onBack={() => navigation.goBack()}
-        subtitle={
-          songAnchorDoc
-            ? `${songAnchorDoc.title} · ${songAnchorDoc.artist}`
-            : 'Song metadata & lyrics files'
-        }
       />
 
       {!effectiveLyricsDoc || !provenance || !songAnchorDoc ? (
@@ -579,7 +652,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         </View>
       ) : (
         <>
-          {/* 1. SONG INFORMATION CARD (Pure song identity only) */}
+          {/* 1. SONG INFORMATION CARD (Pure song identity + top-right Reset box) */}
           <BoxySectionHeader theme={theme} label="SONG INFORMATION" />
           <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
             <View style={styles.songHero}>
@@ -607,6 +680,26 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                   </Text>
                 ) : null}
               </View>
+              <Pressable
+                testID="details-song-reset-btn"
+                accessibilityRole="button"
+                accessibilityLabel="Reset lyrics to best online results"
+                disabled={resetting}
+                onPress={handleResetToBestOnline}
+                style={({pressed}) => [
+                  styles.resetIconBox,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.accent,
+                    opacity: resetting ? 0.55 : pressed ? 0.7 : 1,
+                  },
+                ]}>
+                {resetting ? (
+                  <ActivityIndicator size="small" color={theme.accent} />
+                ) : (
+                  <ResetIcon size={16} color={theme.accent} />
+                )}
+              </Pressable>
             </View>
 
             <View style={[styles.divider, {backgroundColor: theme.cardBorder}]} />
@@ -1333,7 +1426,15 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   card: {borderWidth: 1, borderRadius: 0, padding: spacing.md, gap: 10},
-  songHero: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  songHero: {flexDirection: 'row', alignItems: 'flex-start', gap: 12},
+  resetIconBox: {
+    width: 34,
+    height: 34,
+    borderWidth: 1,
+    borderRadius: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   artwork: {width: 58, height: 58, borderRadius: 0},
   artworkFallback: {
     width: 58,

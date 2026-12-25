@@ -651,3 +651,23 @@ export const SourceAppBadgeIcon: React.FC<{
   }
   return <MusicNoteIcon size={size} color={color} />;
 };
+
+export const ResetIcon: React.FC<IconProps> = ({size = 18, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 12C3 7.03 7.03 3 12 3C15.1 3 17.83 4.57 19.44 6.96M21 12C21 16.97 16.97 21 12 21C8.9 21 6.17 19.43 4.56 17.04"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+      <Path
+        d="M19.5 3.5V7.5H15.5M4.5 20.5V16.5H8.5"
+        stroke={color}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+};

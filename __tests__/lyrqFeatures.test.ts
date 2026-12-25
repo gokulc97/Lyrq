@@ -537,7 +537,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(flatStyle(syncDetailsBox.findByProps({testID: 'home-lyrics-details-icon'})).borderRadius).toBe(0);
       expect(flatStyle(syncDetailsBox.findByProps({testID: 'home-sync-status-dot'})).borderRadius).toBe(0);
 
-      // Tapping BG & Size icon opens the Lyrics Background + Text Size popup instead of navigating away
+      // Tapping BG icon opens Lyrics Background Settings popup without text size slider (moved to Style popup)
       const startSize = useSettingsStore.getState().lyricsStyle.fontSize;
       act(() => {
         bgBtn.props.onPress();
@@ -545,22 +545,22 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(mockNav.navigate).not.toHaveBeenCalledWith('LyricsAnimationStudio');
       const bgPopup = homeTree!.root.findByProps({testID: 'home-bg-studio-popup'});
       expect(bgPopup.findByProps({testID: 'home-bg-effect-reference_gradient'})).toBeTruthy();
-      act(() => {
-        bgPopup.findByProps({testID: 'home-bg-studio-fontsize-inc'}).props.onPress();
-      });
-      expect(useSettingsStore.getState().lyricsStyle.fontSize).toBe(Math.min(46, startSize + 2));
+      expect(bgPopup.findAllByProps({testID: 'home-bg-studio-fontsize-inc'})).toHaveLength(0);
       act(() => {
         bgPopup.findByProps({testID: 'home-bg-studio-close'}).props.onPress();
       });
       expect(homeTree!.root.findAllByProps({testID: 'home-bg-studio-popup'})).toHaveLength(0);
 
-      // Playback transport (Previous, Play/Pause, Next) is always visible; lyrics overlay icons start hidden
+      // Playback transport (Previous, Play/Pause, Next) is always visible; lyrics overlay icons & language button start hidden
       expect(
         homeTree!.root.findByProps({testID: 'home-player-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
       expect(
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('none');
+      expect(
+        overlay.findByProps({testID: 'home-lyrics-language-pill'}),
+      ).toBeTruthy();
 
       // Tapping the screen reveals overlay icons and does NOT navigate away
       act(() => {
@@ -574,18 +574,27 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents,
       ).toBe('auto');
 
-      // Opening the Style picker from the Player Card renews the auto-hide timeout
+      // Opening the Style picker from the Player Card exposes Lyrics Text Size and renews the auto-hide timeout
       act(() => {
         jest.advanceTimersByTime(2000);
         rootScreen.props.onStartShouldSetResponderCapture();
         selector.props.onPress();
       });
       act(() => { jest.advanceTimersByTime(2999); });
-      expect(homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'})).toBeTruthy();
+      const stylePopup = homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'});
+      expect(stylePopup).toBeTruthy();
+      act(() => {
+        stylePopup.findByProps({testID: 'home-lyrics-style-fontsize-inc'}).props.onPress();
+      });
+      expect(useSettingsStore.getState().lyricsStyle.fontSize).toBe(Math.min(46, startSize + 2));
       expect(homeTree!.root.findByProps({testID: 'home-style-orbit'})).toBeTruthy();
       expect(homeTree!.root.findByProps({testID: 'home-style-fisheye'})).toBeTruthy();
       expect(homeTree!.root.findByProps({testID: 'home-style-fisheye_visual'})).toBeTruthy();
       expect(overlay.props.pointerEvents).toBe('auto');
+      act(() => {
+        jest.advanceTimersByTime(2999);
+      });
+      expect(homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'})).toBeTruthy();
       act(() => {
         jest.advanceTimersByTime(1);
       });
@@ -1969,7 +1978,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       );
       expect(useLyricsStore.getState().activeLanguage).toBe('en');
 
-      // 3. HomeLyricsScreen displays EN in lyrics card left box + W in GREEN; tapping switches to TA -> W turns YELLOW!
+      // 3. HomeLyricsScreen puts language button inside FadeControlsOverlay (hidden by default in portrait), shows EN/TA toggle, and flips W green->yellow
       await act(async () => {
         homeTree = renderer.create(
           React.createElement(
@@ -1983,14 +1992,20 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         );
       });
 
-      expect(extractText(homeTree!.root.findByProps({testID: 'home-lyrics-language-code'}))).toBe('EN');
+      const lyricsControlsOverlay = homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'});
+      expect(lyricsControlsOverlay.props.pointerEvents).toBe('none');
+      expect(extractText(lyricsControlsOverlay.findByProps({testID: 'home-lyrics-language-code'}))).toBe('EN');
       expect(extractText(homeTree!.root.findByProps({testID: 'home-sync-letter'}))).toBe('W');
       expect(
         StyleSheet.flatten(homeTree!.root.findByProps({testID: 'home-sync-status-dot'}).props.style)
           .backgroundColor,
       ).toBe('#22C55E');
 
-      // Tap language badge in lyrics card -> switches to TA while preserving W -> dot turns YELLOW (#FACC15)!
+      // Tap screen to reveal overlay controls, then tap language pill in lyrics card -> switches to TA while preserving W -> dot turns YELLOW (#FACC15)!
+      act(() => {
+        homeTree!.root.findByProps({testID: 'home-screen-root'}).props.onStartShouldSetResponderCapture();
+      });
+      expect(homeTree!.root.findByProps({testID: 'home-lyrics-controls-overlay'}).props.pointerEvents).toBe('auto');
       act(() => {
         homeTree!.root.findByProps({testID: 'home-lyrics-language-pill'}).props.onPress();
       });
@@ -2043,11 +2058,13 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       act(() => detailsTree!.unmount());
       detailsTree = null;
 
-      // 5. Clicking Use Now in Search on a replacement EN track overwrites the old EN entry in Library & sticks on replay!
-      const altEnDoc = {
+      // 5. Clicking Use Now in Search on a lower-sync EN track replaces old EN entry & shows ★ BEST per language on Search results
+      const altLowerEnDoc = {
         ...enWordDoc,
         id: 'lrclib:multi-en-alt',
         sourceTrackId: '9999',
+        syncLevel: 'line' as const,
+        originalSyncLevel: 'line' as const,
         plainLyrics: 'Alternate English lyrics chosen manually',
         rawSyncedLyrics: '[00:01.00] Alternate English lyrics chosen manually',
         lines: [
@@ -2057,9 +2074,6 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
             startTimeMs: 1000,
             endTimeMs: 3500,
             timingOrigin: 'provider' as const,
-            words: [
-              {id: 'aw1', text: 'Alternate', startTimeMs: 1000, endTimeMs: 2200, timingOrigin: 'provider' as const},
-            ],
           },
         ],
       };
@@ -2071,8 +2085,12 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
               providerId: 'lrclib',
               providerName: 'LRCLIB',
               status: 'found',
-              statusMessage: 'Found (1)',
-              items: [{candidate: {}, document: altEnDoc, confidence: 0.99}],
+              statusMessage: 'Found (3)',
+              items: [
+                {candidate: {}, document: enWordDoc, confidence: 0.96},
+                {candidate: {}, document: altLowerEnDoc, confidence: 0.99},
+                {candidate: {}, document: taLineDoc, confidence: 0.94},
+              ],
             },
           ];
           onProgress(cards);
@@ -2098,6 +2116,13 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       act(() => {
         searchTree!.root.findByProps({testID: 'search-provider-expander-lrclib'}).props.onPress();
       });
+      // Both best EN (word) and best TA (line) receive ★ BEST badge & highlight; lower-sync EN does NOT
+      expect(searchTree!.root.findByProps({testID: 'search-best-badge-lrclib:multi-en'})).toBeTruthy();
+      expect(searchTree!.root.findByProps({testID: 'search-best-badge-lrclib:multi-ta'})).toBeTruthy();
+      expect(
+        searchTree!.root.findAllByProps({testID: 'search-best-badge-lrclib:multi-en-alt'}),
+      ).toHaveLength(0);
+
       act(() => {
         searchTree!.root.findByProps({testID: 'search-result-expander-lrclib:multi-en-alt'}).props.onPress();
       });
@@ -2105,6 +2130,8 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         await searchTree!.root.findByProps({testID: 'search-use-now-lrclib:multi-en-alt'}).props.onPress();
       });
       searchSpy.mockRestore();
+      act(() => searchTree!.unmount());
+      searchTree = null;
 
       const afterUseNowMatches = await lyricsLocalStorageService.findAllForTrack(
         'Yuvan',
@@ -2116,7 +2143,6 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       const taEntriesAfter = afterUseNowMatches.filter(
         (m: any) => m.canonical.metadata.language === 'ta',
       );
-      // Old EN replaced (only 1 EN entry left, matching 9999 + userSelected: true); TA kept intact!
       expect(enEntriesAfter).toHaveLength(1);
       expect(enEntriesAfter[0]!.canonical.metadata.sourceTrackId).toBe('9999');
       expect(enEntriesAfter[0]!.canonical.metadata.userSelected).toBe(true);
@@ -2139,6 +2165,40 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
         });
       });
       expect(useLyricsStore.getState().document?.plainLyrics).toContain('Alternate English lyrics');
+
+      // 6. Tapping Reset icon inside Song Information card re-fetches best online lyrics per language and replaces low-quality selection!
+      await act(async () => {
+        detailsTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsDetailsScreen, {
+              navigation: mockNav,
+              route: {key: 'LyricsDetails', name: 'LyricsDetails'} as any,
+            }),
+          ),
+        );
+      });
+      await act(async () => {
+        await new Promise<void>(r => setTimeout(r, 20));
+      });
+      // Song name/artist are NOT duplicated below "LYRICS INFORMATION" header (header -> SONG INFORMATION card has no title/artist)
+      const detailsTextBeforeReset = extractText(detailsTree!.toJSON());
+      const headerToCardText = detailsTextBeforeReset.slice(
+        detailsTextBeforeReset.indexOf('LYRICS INFORMATION'),
+        detailsTextBeforeReset.indexOf('SONG INFORMATION'),
+      );
+      expect(headerToCardText).not.toContain('Kaadhal Ennulle');
+      expect(headerToCardText).not.toContain('Yuvan');
+
+      await act(async () => {
+        await detailsTree!.root.findByProps({testID: 'details-song-reset-btn'}).props.onPress();
+      });
+      const resetMatches = await lyricsLocalStorageService.findAllForTrack('Yuvan', 'Kaadhal Ennulle');
+      const resetEn = resetMatches.find((m: any) => m.canonical.metadata.language === 'en');
+      expect(resetEn?.canonical.metadata.sourceTrackId).toBe('9001');
+      expect(resetEn?.canonical.metadata.autoDownloaded).toBe(true);
+      expect(useLyricsStore.getState().document?.sourceTrackId).toBe('9001');
     } finally {
       discoverSpy.mockRestore();
       if (homeTree) act(() => homeTree!.unmount());

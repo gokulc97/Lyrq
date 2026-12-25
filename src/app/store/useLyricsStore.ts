@@ -63,6 +63,11 @@ interface LyricsStore {
   updatePosition: (positionMs: number, mode?: LyricsDisplayMode) => void;
   recomputeForMode: (mode: LyricsDisplayMode, overridePositionMs?: number) => void;
   switchActiveLanguage: (languageCode: string) => void;
+  applyResetTrackLanguages: (params: {
+    docsByLang: Record<string, LyricsDocument>;
+    canonicalByLang: Record<string, CanonicalLyricsDocument>;
+    pathsByLang: Record<string, string>;
+  }) => void;
   setReplacedTrackDocument: (
     doc: LyricsDocument,
     canonical: CanonicalLyricsDocument,
@@ -627,6 +632,47 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       syncState: computeSyncState(resolvedDoc, pos),
       searchStatus: targetDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
       error: null,
+    });
+  },
+
+  applyResetTrackLanguages: ({docsByLang, canonicalByLang, pathsByLang}) => {
+    activeAbortController?.abort();
+    backgroundAbortController?.abort();
+    const langs = Object.keys(docsByLang);
+    if (langs.length === 0) return;
+
+    const settings = useSettingsStore.getState();
+    const pref = normalizeLanguageCode(settings.defaultLyricsLanguage);
+    const curActive = get().activeLanguage;
+    const nextLang =
+      (pref && pref !== 'und' && docsByLang[pref] ? pref : null) ??
+      (curActive && docsByLang[curActive] ? curActive : null) ??
+      langs[0]!;
+    const activeDoc = docsByLang[nextLang]!;
+    const effectiveMode = resolveEffectiveDisplayMode(
+      activeDoc,
+      settings.preferredSyncMode,
+    );
+    if (settings.preferredSyncMode === 'auto_best') {
+      settings.updateSettings({lyricsDisplayMode: effectiveMode});
+    }
+    const pos = get().lastPositionMs;
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, effectiveMode);
+    pushNativeLyricsPayload(activeDoc);
+
+    set({
+      document: activeDoc,
+      canonicalDocument: canonicalByLang[nextLang] ?? null,
+      documentsByLanguage: docsByLang,
+      canonicalByLanguage: canonicalByLang,
+      libraryFilePathsByLanguage: pathsByLang,
+      activeLanguage: nextLang,
+      libraryFilePath: pathsByLang[nextLang] ?? null,
+      isLoading: false,
+      fromCache: false,
+      searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
+      error: null,
+      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
     });
   },
 
