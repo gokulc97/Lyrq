@@ -203,11 +203,30 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleSearch = () => executeSearch(title, artist, album);
 
+  const buildTrackContextForDoc = (doc: LyricsDocument) =>
+    session && doesLyricsMatchActiveSession(session, doc.title, doc.artist, doc.album)
+      ? {
+          title: session.title,
+          artist: session.artist,
+          album: session.album,
+          durationMs: session.durationMs,
+        }
+      : null;
+
   const handleAddToLibrary = async (doc: LyricsDocument) => {
     try {
+      const trackContext = buildTrackContextForDoc(doc);
       const res = await lyricsDownloadService.downloadProviderDocument(doc, {
         autoDownloaded: false,
+        userSelected: true,
+        replaceExistingMatches: true,
+        trackContext,
       });
+      if (trackContext && useLyricsStore.getState().lastTrackSignature) {
+        useLyricsStore
+          .getState()
+          .syncReplacedLibraryVariant(doc, res.canonical, res.filePath);
+      }
       await loadHistoryAndDownloads();
       setFeedback(`Added manually to Library (Lyrq JSON + Source): ${res.filename}`);
       Alert.alert(
@@ -274,6 +293,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         autoDownloaded: false,
         userSelected: true,
         replaceExistingMatches: true,
+        trackContext: buildTrackContextForDoc(doc),
       });
       useLyricsStore
         .getState()

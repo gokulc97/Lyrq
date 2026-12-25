@@ -8,12 +8,21 @@ import {LocalLyricsFileResult} from '@/native/android/types';
 import {CanonicalLyricsDocument, LocalLyricsIndexItem} from '../canonical/canonicalSchema';
 import {parseCanonicalLyricsJson} from '../canonical/lyricsJsonParser';
 import {validateCanonicalDocument} from '../canonical/lyricsJsonValidator';
+import {lyricsHistoryService} from './lyricsHistoryService';
 import {
   doesLyricsMatchActiveSession,
+  getIndexItemSourceSyncLevel,
   isUserProtectedLibraryCanonical,
   SYNC_TIER_RANK,
   syncLevelFromCanonical,
 } from './trackSessionMatcher';
+
+export interface TrackMatchContext {
+  title?: string | null;
+  artist?: string | null;
+  album?: string | null;
+  durationMs?: number | null;
+}
 
 export interface LibraryTrackMatch {
   indexItem: LocalLyricsIndexItem;
@@ -23,6 +32,91 @@ export interface LibraryTrackMatch {
 
 const memoryIndexByPath = new Map<string, LocalLyricsIndexItem>();
 const memoryCanonicalByPath = new Map<string, CanonicalLyricsDocument>();
+
+export function getLibraryItemEffectiveLanguage(
+  item: Pick<LocalLyricsIndexItem, 'filePath' | 'language'>,
+  canonical?: CanonicalLyricsDocument | null,
+): string {
+  const loaded = canonical ?? memoryCanonicalByPath.get(item.filePath);
+  const plainText = loaded?.tracks[0]?.lines.map(l => l.text).join('\n');
+  if (plainText?.trim() || loaded?.metadata.language) {
+    return getEffectiveDocumentLanguage({
+      language: loaded?.metadata.language ?? item.language,
+      plainLyrics: plainText,
+    });
+  }
+  return normalizeLanguageCode(item.language);
+}
+
+function originDedupPriority(item: LocalLyricsIndexItem): number {
+  const canonical = memoryCanonicalByPath.get(item.filePath);
+  if (canonical?.metadata.userSelected || canonical?.sync.timingSource === 'manually_verified') {
+    return 4;
+  }
+  if (
+    item.category === 'Created' ||
+    item.sourceType === 'created' ||
+    item.sourceType === 'imported'
+  ) {
+    return 3;
+  }
+  if (!item.autoDownloaded) return 2;
+  return 1;
+}
+
+function compareIndexItemsForDedup(a: LocalLyricsIndexItem, b: LocalLyricsIndexItem): number {
+  const prioDiff = originDedupPriority(b) - originDedupPriority(a);
+  if (prioDiff !== 0) return prioDiff;
+  if (Boolean(a.hasVerifiedTiming) !== Boolean(b.hasVerifiedTiming)) {
+    return b.hasVerifiedTiming ? 1 : -1;
+  }
+  const rankDiff =
+    (SYNC_TIER_RANK[getIndexItemSourceSyncLevel(b)] ?? 1) -
+    (SYNC_TIER_RANK[getIndexItemSourceSyncLevel(a)] ?? 1);
+  if (rankDiff !== 0) return rankDiff;
+  return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+}
+
+function deduplicateLibraryIndex(items: LocalLyricsIndexItem[]): {
+  kept: LocalLyricsIndexItem[];
+  removed: LocalLyricsIndexItem[];
+} {
+  const exportsOnly: LocalLyricsIndexItem[] = [];
+  const libraryItems: LocalLyricsIndexItem[] = [];
+  for (const item of items) {
+    if (item.category === 'Exports') exportsOnly.push(item);
+    else libraryItems.push(item);
+  }
+  if (libraryItems.length <= 1) {
+    return {kept: items, removed: []};
+  }
+
+  const sorted = [...libraryItems].sort(compareIndexItemsForDedup);
+  const keptLibrary: LocalLyricsIndexItem[] = [];
+  const removed: LocalLyricsIndexItem[] = [];
+  const keptByLang = new Map<string, LocalLyricsIndexItem[]>();
+
+  for (const item of sorted) {
+    const lang = getLibraryItemEffectiveLanguage(item);
+    const sameLangKeepers = keptByLang.get(lang) ?? [];
+    const duplicateOf = sameLangKeepers.find(
+      keeper =>
+        itemMatchesTrack(keeper, item.artist, item.title, item.album) ||
+        itemMatchesTrack(item, keeper.artist, keeper.title, keeper.album),
+    );
+    if (duplicateOf) {
+      removed.push(item);
+    } else {
+      keptLibrary.push(item);
+      keptByLang.set(lang, [...sameLangKeepers, item]);
+    }
+  }
+
+  return {
+    kept: [...keptLibrary, ...exportsOnly],
+    removed,
+  };
+}
 
 function rankLoadedMatches(
   matches: LibraryTrackMatch[],
@@ -101,11 +195,23 @@ export const lyricsLocalStorageService = {
     album?: string,
     durationMs?: number,
     preferredLanguage?: string,
+    trackContext?: TrackMatchContext | null,
   ): LibraryTrackMatch[] {
     if (memoryIndexByPath.size === 0 || memoryCanonicalByPath.size === 0) return [];
     const matches: LibraryTrackMatch[] = [];
     for (const item of memoryIndexByPath.values()) {
-      if (!itemMatchesTrack(item, artist, title, album, durationMs)) continue;
+      const directMatch = itemMatchesTrack(item, artist, title, album, durationMs);
+      const contextMatch =
+        !directMatch &&
+        Boolean(trackContext?.title?.trim() && trackContext?.artist?.trim()) &&
+        itemMatchesTrack(
+          item,
+          trackContext!.artist!,
+          trackContext!.title!,
+          trackContext?.album ?? undefined,
+          trackContext?.durationMs ?? undefined,
+        );
+      if (!directMatch && !contextMatch) continue;
       const canonical = memoryCanonicalByPath.get(item.filePath);
       if (!canonical || !canonical.tracks[0]?.lines?.length) continue;
       matches.push({
@@ -123,6 +229,7 @@ export const lyricsLocalStorageService = {
     album?: string,
     durationMs?: number,
     preferredLanguage?: string,
+    trackContext?: TrackMatchContext | null,
   ): LibraryTrackMatch | null {
     const all = this.findAllCachedForTrackSync(
       artist,
@@ -130,6 +237,7 @@ export const lyricsLocalStorageService = {
       album,
       durationMs,
       preferredLanguage,
+      trackContext,
     );
     return all.length > 0 ? all[0]! : null;
   },
@@ -215,17 +323,26 @@ export const lyricsLocalStorageService = {
       ...it,
       syncStatus: it.syncStatus as LocalLyricsIndexItem['syncStatus'],
     }));
-    const validPaths = new Set(mapped.map(i => i.filePath));
+    const {kept, removed} = deduplicateLibraryIndex(mapped);
+
+    for (const dup of removed) {
+      memoryIndexByPath.delete(dup.filePath);
+      memoryCanonicalByPath.delete(dup.filePath);
+      await LyrqNative.deleteLyricsJson(dup.filePath).catch(() => false);
+      lyricsHistoryService.removeDownloadEntry(dup.filePath);
+    }
+
+    const validPaths = new Set(kept.map(i => i.filePath));
     for (const k of memoryIndexByPath.keys()) {
       if (!validPaths.has(k)) {
         memoryIndexByPath.delete(k);
         memoryCanonicalByPath.delete(k);
       }
     }
-    for (const it of mapped) {
+    for (const it of kept) {
       memoryIndexByPath.set(it.filePath, it);
     }
-    return mapped;
+    return kept;
   },
 
   async findAllForTrack(
@@ -234,13 +351,24 @@ export const lyricsLocalStorageService = {
     album?: string,
     durationMs?: number,
     preferredLanguage?: string,
+    trackContext?: TrackMatchContext | null,
   ): Promise<LibraryTrackMatch[]> {
     const all = await this.listAll().catch(() => []);
     if (all.length === 0) return [];
 
-    const candidates = all.filter(item =>
-      itemMatchesTrack(item, artist, title, album, durationMs),
-    );
+    const candidates = all.filter(item => {
+      if (itemMatchesTrack(item, artist, title, album, durationMs)) return true;
+      if (trackContext?.title?.trim() && trackContext?.artist?.trim()) {
+        return itemMatchesTrack(
+          item,
+          trackContext.artist,
+          trackContext.title,
+          trackContext.album ?? undefined,
+          trackContext.durationMs ?? undefined,
+        );
+      }
+      return false;
+    });
     if (candidates.length === 0) return [];
 
     const loadedMatches: LibraryTrackMatch[] = [];
@@ -258,6 +386,79 @@ export const lyricsLocalStorageService = {
       }
     }
     return sortLoadedMatches(loadedMatches, preferredLanguage);
+  },
+
+  async deleteReplacedPaths(paths: string[], keepFilePath: string): Promise<void> {
+    const seen = new Set<string>();
+    for (const oldPath of paths) {
+      if (!oldPath || oldPath === keepFilePath || seen.has(oldPath)) continue;
+      seen.add(oldPath);
+      await this.deleteDocument(oldPath).catch(() => false);
+      lyricsHistoryService.removeDownloadEntry(oldPath);
+    }
+  },
+
+  async saveUniqueForTrackLanguage(
+    doc: CanonicalLyricsDocument,
+    category: 'Downloads' | 'Created' = 'Downloads',
+    options: {
+      customFilename?: string | null;
+      existingFilePath?: string | null;
+      trackContext?: TrackMatchContext | null;
+    } = {},
+  ): Promise<LocalLyricsFileResult> {
+    const plainLyrics = doc.tracks[0]?.lines.map(l => l.text).join('\n');
+    const lang = getEffectiveDocumentLanguage({
+      language: doc.metadata.language,
+      plainLyrics,
+    });
+    const normalizedDoc: CanonicalLyricsDocument = {
+      ...doc,
+      metadata: {
+        ...doc.metadata,
+        language: lang,
+      },
+    };
+    const existingMatches = await this.findAllForTrack(
+      normalizedDoc.metadata.artist,
+      normalizedDoc.metadata.title,
+      normalizedDoc.metadata.album,
+      normalizedDoc.metadata.durationMs,
+      lang,
+      options.trackContext,
+    ).catch(() => []);
+    const sameLangMatches = existingMatches.filter(
+      m => getLibraryItemEffectiveLanguage(m.indexItem, m.canonical) === lang,
+    );
+
+    let customFilename =
+      options.customFilename ??
+      (options.existingFilePath
+        ? options.existingFilePath.split(/[\\/]/).pop() ?? null
+        : null);
+    if (!customFilename) {
+      if (sameLangMatches.length > 0) {
+        customFilename = sameLangMatches[0]!.indexItem.filename;
+      } else if (existingMatches.length > 0) {
+        const cleanStem =
+          normalizedDoc.metadata.title
+            .trim()
+            .replace(/[\\/:*?"<>|]/g, '_')
+            .replace(/\s+/g, ' ')
+            .slice(0, 64) || 'Untitled';
+        customFilename = `${cleanStem}_${lang.toUpperCase()}.json`;
+      }
+    }
+
+    const saved = await this.saveDocument(normalizedDoc, category, customFilename);
+    await this.deleteReplacedPaths(
+      [
+        ...sameLangMatches.map(m => m.indexItem.filePath),
+        ...(options.existingFilePath ? [options.existingFilePath] : []),
+      ],
+      saved.filePath,
+    );
+    return saved;
   },
 
   async findBestForTrack(

@@ -2214,4 +2214,205 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       useSettingsStore.getState().updateSettings({defaultLyricsLanguage: 'en'});
     }
   });
+
+  it('maintains strictly one Library file per song per language even when artist metadata differs across results', async () => {
+    const {Alert} = require('react-native');
+    const {LyrqNative} = require('@/native/android/LyrqNative');
+    const {useMusicStore} = require('@/app/store/useMusicStore');
+    const {useLyricsStore} = require('@/app/store/useLyricsStore');
+    const {lyricsLocalStorageService} = require('@/features/lyrics/services/lyricsLocalStorageService');
+    const {lyricsDownloadService} = require('@/features/lyrics/services/lyricsDownloadService');
+    const {lyricsSearchService} = require('@/features/lyrics/services/lyricsSearchService');
+    const {LyricsSearchScreen} = require('@/features/lyrics/screens/LyricsSearchScreen');
+
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    const sessionArtist = 'Vidyasagar, Udit Narayan & Shreya Ghoshal';
+    const sessionAlbum = 'Kuruvi (Original Motion Picture Soundtrack) - EP';
+
+    const autoDoc = {
+      id: 'lrclib:300:yaml',
+      sourceTrackId: '300',
+      title: 'Thaen Thaen Thaen',
+      artist: 'Vidyasagar',
+      album: 'Kuruvi (Original Motion Picture Soundtrack)',
+      durationMs: 245_000,
+      provider: 'lrclib',
+      originalFormat: 'Lyricsfile YAML',
+      syncLevel: 'line' as const,
+      timingSource: 'native' as const,
+      language: 'ta',
+      confidence: 0.98,
+      plainLyrics: 'தேன் தேன் தேன்\nஉன்னைத் தேடி',
+      rawSyncedLyrics: '[00:10.00] தேன் தேன் தேன்\n[00:15.00] உன்னைத் தேடி',
+      lines: [
+        {index: 0, text: 'தேன் தேன் தேன்', startTimeMs: 10000, endTimeMs: 15000},
+        {index: 1, text: 'உன்னைத் தேடி', startTimeMs: 15000, endTimeMs: 20000},
+      ],
+      retrievedAt: Date.now() - 5000,
+    };
+
+    const manualDoc = {
+      ...autoDoc,
+      id: 'lrclib:100:yaml',
+      sourceTrackId: '100',
+      artist: sessionArtist,
+      album: sessionAlbum,
+      confidence: 1,
+      retrievedAt: Date.now(),
+    };
+
+    const englishDoc = {
+      ...manualDoc,
+      id: 'lrclib:200:lrc',
+      sourceTrackId: '200',
+      originalFormat: 'LRC',
+      language: 'en',
+      plainLyrics: 'Honey honey honey\nSearching for you',
+      rawSyncedLyrics: '[00:10.00] Honey honey honey\n[00:15.00] Searching for you',
+      lines: [
+        {index: 0, text: 'Honey honey honey', startTimeMs: 10000, endTimeMs: 15000},
+        {index: 1, text: 'Searching for you', startTimeMs: 15000, endTimeMs: 20000},
+      ],
+    };
+
+    const searchSpy = jest
+      .spyOn(lyricsSearchService, 'searchAllProviders')
+      .mockImplementation(async (_q: any, onProgress: any) => {
+        const cardState = {
+          providerId: 'lrclib',
+          providerName: 'LRCLIB',
+          status: 'complete',
+          statusMessage: 'Found (2)',
+          items: [
+            {document: manualDoc, confidence: 1},
+            {document: autoDoc, confidence: 0.98},
+          ],
+        };
+        onProgress?.([cardState]);
+        return [cardState];
+      });
+
+    let searchTree: renderer.ReactTestRenderer | null = null;
+    try {
+      useMusicStore.getState().setSession({
+        packageName: 'com.apple.android.music',
+        sourceAppName: 'Apple Music',
+        title: 'Thaen Thaen Thaen',
+        artist: sessionArtist,
+        album: sessionAlbum,
+        durationMs: 245_000,
+        positionMs: 10000,
+        isPlaying: true,
+        updatedAt: Date.now(),
+      });
+
+      // 1. Auto-download saves LRCLIB result 3 ("Vidyasagar")
+      const autoSaved = await lyricsDownloadService.downloadProviderDocument(autoDoc, {
+        autoDownloaded: true,
+        trackContext: {
+          title: 'Thaen Thaen Thaen',
+          artist: sessionArtist,
+          album: sessionAlbum,
+          durationMs: 245_000,
+        },
+      });
+      useLyricsStore
+        .getState()
+        .setReplacedTrackDocument(autoDoc, autoSaved.canonical, autoSaved.filePath);
+
+      // 2. Open Search -> only Result 3 ("300") shows ADDED ✓ initially
+      await act(async () => {
+        searchTree = renderer.create(
+          React.createElement(
+            ThemeProvider,
+            null,
+            React.createElement(LyricsSearchScreen, {
+              navigation: {goBack: jest.fn(), navigate: jest.fn(), addListener: jest.fn(() => jest.fn())} as any,
+              route: {key: 'LyricsSearch', name: 'LyricsSearch'} as any,
+            }),
+          ),
+        );
+      });
+      await act(async () => {
+        await searchTree!.root.findByProps({testID: 'lyrics-search-submit-btn'}).props.onPress();
+      });
+      act(() => {
+        searchTree!.root.findByProps({testID: 'search-provider-expander-lrclib'}).props.onPress();
+      });
+
+      expect(searchTree!.root.findByProps({testID: 'search-added-badge-lrclib:300:yaml'})).toBeTruthy();
+      expect(searchTree!.root.findAllByProps({testID: 'search-added-badge-lrclib:100:yaml'})).toHaveLength(0);
+
+      // 3. Expand Result 1 ("100", multi-artist) and click Add to Library -> replaces old Vidyasagar file!
+      act(() => {
+        searchTree!.root.findByProps({testID: 'search-result-expander-lrclib:100:yaml'}).props.onPress();
+      });
+      await act(async () => {
+        await searchTree!.root.findByProps({testID: 'search-add-library-lrclib:100:yaml'}).props.onPress();
+      });
+
+      const matchesAfterAdd = await lyricsLocalStorageService.findAllForTrack(
+        sessionArtist,
+        'Thaen Thaen Thaen',
+      );
+      expect(matchesAfterAdd).toHaveLength(1);
+      expect(matchesAfterAdd[0]!.canonical.metadata.sourceTrackId).toBe('100');
+      expect(matchesAfterAdd[0]!.canonical.metadata.artist).toBe(sessionArtist);
+      expect(searchTree!.root.findByProps({testID: 'search-added-badge-lrclib:100:yaml'})).toBeTruthy();
+      expect(searchTree!.root.findAllByProps({testID: 'search-added-badge-lrclib:300:yaml'})).toHaveLength(0);
+
+      // 4. Saving an English version keeps BOTH 1 TA and 1 EN (1 per language)
+      await lyricsDownloadService.downloadProviderDocument(englishDoc, {
+        autoDownloaded: false,
+        userSelected: true,
+        replaceExistingMatches: true,
+      });
+      const matchesMultiLang = await lyricsLocalStorageService.findAllForTrack(
+        sessionArtist,
+        'Thaen Thaen Thaen',
+      );
+      expect(matchesMultiLang).toHaveLength(2);
+      expect(matchesMultiLang.map((m: any) => m.canonical.metadata.language).sort()).toEqual(['en', 'ta']);
+
+      // 5. Simulate legacy duplicate TA entry on disk (like old pre-fix Library state) -> listAll auto-deduplicates, preserving MANUAL over AUTO
+      await LyrqNative.saveLyricsJson(
+        'Downloads',
+        'Vidyasagar',
+        'Thaen Thaen Thaen',
+        'Thaen Thaen Thaen.json',
+        JSON.stringify({
+          ...autoSaved.canonical,
+          documentId: 'legacy_auto_dup',
+          metadata: {
+            ...autoSaved.canonical.metadata,
+            artist: 'Vidyasagar',
+            sourceTrackId: '300',
+            autoDownloaded: true,
+            userSelected: false,
+          },
+        }),
+      );
+      const afterDedup = await lyricsLocalStorageService.listAll();
+      const taTrackItems = afterDedup.filter(
+        (it: any) =>
+          it.title === 'Thaen Thaen Thaen' && it.language === 'ta',
+      );
+      expect(taTrackItems).toHaveLength(1);
+      expect(taTrackItems[0]!.sourceTrackId).toBe('100');
+      expect(taTrackItems[0]!.autoDownloaded).toBe(false);
+    } finally {
+      alertSpy.mockRestore();
+      searchSpy.mockRestore();
+      if (searchTree) act(() => searchTree!.unmount());
+      const leftovers = await lyricsLocalStorageService
+        .findAllForTrack(sessionArtist, 'Thaen Thaen Thaen')
+        .catch(() => []);
+      for (const m of leftovers) {
+        await lyricsLocalStorageService.deleteDocument(m.indexItem.filePath).catch(() => false);
+      }
+      useMusicStore.getState().setSession(null);
+      useLyricsStore.getState().clear();
+    }
+  });
 });

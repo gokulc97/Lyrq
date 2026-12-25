@@ -560,6 +560,12 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
           autoDownloaded: true,
           userSelected: false,
           replaceExistingMatches: true,
+          trackContext: {
+            title: anchor.title,
+            artist: anchor.artist,
+            album: anchor.album,
+            durationMs: anchor.durationMs > 0 ? anchor.durationMs : undefined,
+          },
         });
         nextDocs[lang] = onlineDoc;
         nextCanonical[lang] = saved.canonical;

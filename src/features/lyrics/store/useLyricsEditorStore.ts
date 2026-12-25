@@ -295,10 +295,13 @@ export const useLyricsEditorStore = create<LyricsEditorStore>((set, get) => ({
     const category =
       versionedDoc.metadata.sourceType === 'created' ? 'Created' : 'Downloads';
     const existingName = filePath?.split(/[/\\]/).pop() ?? null;
-    const saved = await lyricsLocalStorageService.saveDocument(
+    const saved = await lyricsLocalStorageService.saveUniqueForTrackLanguage(
       versionedDoc,
       category,
-      existingName,
+      {
+        customFilename: existingName,
+        existingFilePath: filePath,
+      },
     );
 
     const activeStore = useLyricsStore.getState();

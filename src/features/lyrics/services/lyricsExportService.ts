@@ -58,7 +58,10 @@ export const lyricsExportService = {
         autoDownloaded: false,
       },
     };
-    const saved = await lyricsLocalStorageService.saveDocument(importedDoc, 'Downloads');
+    const saved = await lyricsLocalStorageService.saveUniqueForTrackLanguage(
+      importedDoc,
+      'Downloads',
+    );
     return {document: importedDoc, filePath: saved.filePath};
   },
 };

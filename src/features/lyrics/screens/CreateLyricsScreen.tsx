@@ -50,7 +50,10 @@ export const CreateLyricsScreen: React.FC<Props> = ({navigation}) => {
     const doc = buildDoc();
     if (!doc) return;
     try {
-      const saved = await lyricsLocalStorageService.saveDocument(doc, 'Created');
+      const saved = await lyricsLocalStorageService.saveUniqueForTrackLanguage(
+        doc,
+        'Created',
+      );
       if (openEditor) {
         navigation.replace('LyricsSyncEditor', {filePath: saved.filePath});
       } else {

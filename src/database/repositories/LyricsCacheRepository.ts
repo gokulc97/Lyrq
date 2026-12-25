@@ -57,25 +57,34 @@ export class LyricsCacheRepository {
 
   /**
    * Replaces cached entries matching the same track + effective language so
-   * a manual "Use Now" selection sticks cleanly on future replays.
+   * a manual selection sticks cleanly on future replays even if artist strings differ.
    */
-  replaceTrackLanguageCache(doc: LyricsDocument): void {
+  replaceTrackLanguageCache(
+    doc: LyricsDocument,
+    trackContext?: {title?: string | null; artist?: string | null} | null,
+  ): void {
     this.ensureInit();
     const db = getDatabase();
-    const trackKey = buildTrackKey(doc.artist, doc.title);
     const targetLang = getEffectiveDocumentLanguage(doc);
-    const existing = db.execute(
-      `SELECT id, language, plain_lyrics FROM lyrics_cache WHERE track_key = ?`,
-      [trackKey],
-    );
-    const rows = existing.rows?._array ?? [];
-    for (const row of rows) {
-      const rowLang = getEffectiveDocumentLanguage({
-        language: row.language ? String(row.language) : undefined,
-        plainLyrics: row.plain_lyrics ? String(row.plain_lyrics) : undefined,
-      });
-      if (rowLang === targetLang && String(row.id) !== doc.id) {
-        db.execute(`DELETE FROM lyrics_cache WHERE id = ?`, [row.id]);
+    const keys = new Set<string>([buildTrackKey(doc.artist, doc.title)]);
+    if (trackContext?.title?.trim() && trackContext?.artist?.trim()) {
+      keys.add(buildTrackKey(trackContext.artist, trackContext.title));
+    }
+
+    for (const trackKey of keys) {
+      const existing = db.execute(
+        `SELECT id, language, plain_lyrics FROM lyrics_cache WHERE track_key = ?`,
+        [trackKey],
+      );
+      const rows = existing.rows?._array ?? [];
+      for (const row of rows) {
+        const rowLang = getEffectiveDocumentLanguage({
+          language: row.language ? String(row.language) : undefined,
+          plainLyrics: row.plain_lyrics ? String(row.plain_lyrics) : undefined,
+        });
+        if (rowLang === targetLang && String(row.id) !== doc.id) {
+          db.execute(`DELETE FROM lyrics_cache WHERE id = ?`, [row.id]);
+        }
       }
     }
     this.save(doc);
