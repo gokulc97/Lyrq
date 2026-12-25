@@ -41,7 +41,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
         ComponentName(context, LyrqNotificationListenerService::class.java)
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var activeController: MediaController? = null
+    @Volatile private var activeController: MediaController? = null
     private var isRegistered = false
     private var lastArtworkIdentity: String? = null
     private var lastResolvedArtwork = ArtworkResolution(null, null)
@@ -327,10 +327,13 @@ class MediaSessionTracker private constructor(private val context: Context) {
             else -> "none"
         }
 
-        val speed = state?.playbackSpeed ?: 1.0f
         val basePos = state?.position ?: 0L
+        // Keep buffering controls visible, but never extrapolate a silent interval.
+        val speed = if (playbackStateInt == PlaybackState.STATE_PLAYING && basePos >= 0L) {
+            state?.playbackSpeed?.takeIf { it.isFinite() && it > 0f } ?: 0f
+        } else 0f
         val lastUpdate = state?.lastPositionUpdateTime ?: 0L
-        val computedPosition = if (isPlaying && lastUpdate > 0L) {
+        val computedPosition = if (speed > 0f && lastUpdate > 0L) {
             val elapsed = (nowElapsedMs - lastUpdate).coerceAtLeast(0L)
             (basePos + (elapsed * speed).toLong()).coerceAtLeast(0L)
         } else {

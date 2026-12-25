@@ -54,15 +54,8 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
   const initialPerms = await LyrqNative.getPermissionStatus().catch(() => null);
   if (initialPerms) useSystemStore.getState().setPermissions(initialPerms);
 
-  const initial = await LyrqNative.getCurrentMusicSession();
-  if (initial) {
-    const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
-    useMusicStore.getState().setSession(initial);
-    useLyricsStore.getState().updatePosition(initial.positionMs + lyricsSyncOffsetMs, lyricsDisplayMode);
-    triggerAutoLyricsIfEnabled(initial);
-  }
-
-  const unsubMusic = LyrqNative.onMusicSessionChanged(session => {
+  // Subscribe first so a track change during the initial native read wins.
+  const onMusic: Parameters<typeof LyrqNative.onMusicSessionChanged>[0] = session => {
     const {session: prev, trackRevision} = useMusicStore.getState();
     if (!session && prev?.sessionId === PREVIEW_ID) return;
     useMusicStore.getState().setSession(session);
@@ -73,15 +66,15 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
       return;
     }
 
-    const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
-    const stabilizedPosMs = useMusicStore.getState().interpolatedPositionMs;
-
-    useLyricsStore.getState().updatePosition(stabilizedPosMs + lyricsSyncOffsetMs, lyricsDisplayMode);
-
-    if (trackChanged) {
-      triggerAutoLyricsIfEnabled(session);
-    }
+    if (trackChanged) triggerAutoLyricsIfEnabled(session);
+  };
+  let receivedEvent = false;
+  const unsubMusic = LyrqNative.onMusicSessionChanged(session => {
+    receivedEvent = true;
+    onMusic(session);
   });
+  const initial = await LyrqNative.getCurrentMusicSession().catch(() => null);
+  if (!receivedEvent && initial) onMusic(initial);
 
   const unsubAudio = LyrqNative.onAudioOutputChanged(output => {
     useSystemStore.getState().setAudioOutput(output);

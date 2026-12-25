@@ -1,3 +1,4 @@
+import {isPlaybackAdvancing} from '../synchronization/lyricsPlaybackSynchronizer';
 import React, {useMemo} from 'react';
 import {Platform, requireNativeComponent, StyleSheet, UIManager, View, ViewProps} from 'react-native';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -41,7 +42,7 @@ export function OrbitLyricsView({cues, lineMode, styleSettings, presentation = '
   // A single clock anchor drives the native animation on Android.
   // Keep a negative offset intact until after elapsed playback is added.
   const snapshot = useMemo(() => session
-    ? [session.positionMs + offset, session.updatedAt, session.isPlaying ? 1 : 0, session.playbackSpeed || 1]
+    ? [session.positionMs + offset, session.updatedAt, isPlaybackAdvancing(session) ? 1 : 0, session.playbackSpeed || 1]
     : [position, 0, 0, 1], [session, offset, position]);
 
   if (!NativeOrbit) return null;

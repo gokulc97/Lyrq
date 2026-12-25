@@ -17,7 +17,7 @@ import {ActiveSyncState, LyricLine, LyricsDocument, LyricWord} from '../models/l
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
 import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
-import {lyricsPlaybackSynchronizer} from '../synchronization/lyricsPlaybackSynchronizer';
+import {isPlaybackAdvancing, playbackPositionMs} from '../synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '../synchronization/syncEngine';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 
@@ -199,22 +199,9 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
   );
   const syllableDoc = resolved.resolvedDoc;
 
-  const nowMs = session?.isPlaying ? Date.now() : 0;
+  const isPlaying = isPlaybackAdvancing(session);
   void boundaryTick;
-
-  let effectivePosMs = storeLastPositionMs;
-  if (session) {
-    effectivePosMs = lyricsPlaybackSynchronizer.computeCurrentPositionMs(
-      {
-        positionMs: session.positionMs,
-        isPlaying: session.isPlaying,
-        playbackSpeed: session.playbackSpeed,
-        updatedAt: session.updatedAt,
-        syncOffsetMs: lyricsSyncOffsetMs,
-      },
-      session.isPlaying ? nowMs : session.updatedAt,
-    );
-  }
+  let effectivePosMs = session ? playbackPositionMs(session) + lyricsSyncOffsetMs : storeLastPositionMs;
 
   let focusSync = syncState;
   if (syllableDoc && (session || storeLastPositionMs > 0 || syncState.wordIndex < 0)) {
@@ -318,7 +305,7 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
 
   // Schedule exact wakeups at word boundaries while audio is actively playing
   useEffect(() => {
-    if (!session?.isPlaying || !syllableDoc || syllableDoc.syncLevel === 'plain') {
+    if (!isPlaying || !syllableDoc || syllableDoc.syncLevel === 'plain') {
       return;
     }
     let nextMs = findNextBoundaryMs(syllableDoc, effectivePosMs, focusSync);
@@ -329,11 +316,11 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
       }
     }
     if (nextMs === null) return;
-    const speed = session.playbackSpeed > 0 ? session.playbackSpeed : 1;
+    const speed = session?.playbackSpeed || 1;
     const waitMs = Math.max(16, Math.min(1200, Math.round((nextMs - effectivePosMs) / speed) + 4));
     const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
     return () => clearTimeout(timer);
-  }, [session?.isPlaying, session?.playbackSpeed, syllableDoc, effectivePosMs, focusSync, current, gap, nextStart]);
+  }, [isPlaying, session?.playbackSpeed, syllableDoc, effectivePosMs, focusSync, current, gap, nextStart]);
 
   if (isLoading) {
     return (
@@ -381,10 +368,9 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
   );
 
   const basePositionMs = session
-    ? Math.max(0, session.positionMs + lyricsSyncOffsetMs)
+    ? session.positionMs + lyricsSyncOffsetMs
     : storeLastPositionMs;
   const baseUpdatedAtMs = session?.updatedAt ?? 0;
-  const isPlaying = Boolean(session?.isPlaying);
   const playbackSpeed = session?.playbackSpeed || 1;
 
   return (

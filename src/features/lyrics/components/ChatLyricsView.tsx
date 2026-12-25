@@ -53,7 +53,7 @@ import {
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
 import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
-import {lyricsPlaybackSynchronizer} from '../synchronization/lyricsPlaybackSynchronizer';
+import {isPlaybackAdvancing, lyricsPlaybackSynchronizer, playbackPositionMs} from '../synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '../synchronization/syncEngine';
 import {
   buildChatConversation,
@@ -453,23 +453,11 @@ const ChatActiveBubbleBody: React.FC<{
       [descriptor.line],
     );
 
-    const nowMs = session?.isPlaying ? Date.now() : 0;
+    const advancing = isPlaybackAdvancing(session);
     void boundaryTick;
-
-    let posMs = storeLastPositionMs;
-    if (session) {
-      posMs = lyricsPlaybackSynchronizer.computeCurrentPositionMs(
-        {
-          positionMs: session.positionMs,
-          isPlaying: session.isPlaying,
-          playbackSpeed: session.playbackSpeed,
-          updatedAt: session.updatedAt,
-          syncOffsetMs: lyricsSyncOffsetMs,
-        },
-        session.isPlaying ? nowMs : session.updatedAt,
-      );
-    } else if (
-      storeLastPositionMs === 0 &&
+    let posMs = session ? playbackPositionMs(session) + lyricsSyncOffsetMs : storeLastPositionMs;
+    if (
+      !session && storeLastPositionMs === 0 &&
       fallbackSyncState &&
       fallbackSyncState.lineIndex === descriptor.lineIndex
     ) {
@@ -484,7 +472,7 @@ const ChatActiveBubbleBody: React.FC<{
     }
 
     useEffect(() => {
-      if (!session?.isPlaying) return;
+      if (!advancing) return;
       const nextMs = findNextLineBoundaryMs(
         descriptor.line,
         words,
@@ -492,7 +480,7 @@ const ChatActiveBubbleBody: React.FC<{
         displayMode,
       );
       if (nextMs === null) return;
-      const speed = session.playbackSpeed > 0 ? session.playbackSpeed : 1;
+      const speed = session?.playbackSpeed || 1;
       const waitMs = Math.max(
         10,
         Math.min(700, Math.round((nextMs - posMs) / speed) + 10),
@@ -500,7 +488,7 @@ const ChatActiveBubbleBody: React.FC<{
       const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
       return () => clearTimeout(timer);
     }, [
-      session?.isPlaying,
+      advancing,
       session?.playbackSpeed,
       descriptor.line,
       words,
@@ -1213,7 +1201,7 @@ const ChatBubbleRow: React.FC<{
                     onPress={() => {
                       useMusicStore
                         .getState()
-                        .sendAction('seekTo', descriptor.line.startTimeMs);
+                        .sendAction('seekTo', Math.max(0, descriptor.line.startTimeMs - useSettingsStore.getState().lyricsSyncOffsetMs));
                       if (!isPlayingTrack) {
                         useMusicStore.getState().sendAction('play');
                       }
@@ -1336,7 +1324,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const sessionArtist = useMusicStore(s => s.session?.artist);
     const sessionAlbum = useMusicStore(s => s.session?.album);
     const sessionArtworkUri = useMusicStore(s => s.session?.artworkUri);
-    const sessionIsPlaying = useMusicStore(s => Boolean(s.session?.isPlaying));
+    const sessionIsPlaying = useMusicStore(s => isPlaybackAdvancing(s.session));
     const sessionPosMs = useMusicStore(s => s.session?.positionMs ?? 0);
     const sessionUpdatedAt = useMusicStore(s => s.session?.updatedAt ?? 0);
     const sessionSpeed = useMusicStore(s => s.session?.playbackSpeed ?? 1);
@@ -1397,7 +1385,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const effectiveLineIdx =
       syncStateProp && syncStateProp.lineIndex >= 0 && !sessionPackage && storeLineIndex < 0
         ? syncStateProp.lineIndex
-        : Math.max(storeLineIndex, computedLineIdx);
+        : computedLineIdx;
 
     const interlude = useLyricsStore(s => showInterlude(activeDoc, effectiveLineIdx, s.lastPositionMs));
 

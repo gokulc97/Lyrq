@@ -41,7 +41,7 @@ class KaraokeLineView(context: Context) : View(context) {
     private var isPastLine: Boolean = false
 
     private var basePositionMs: Double = 0.0
-    private var baseUpdatedAtMs: Double = 0.0
+    private var anchorElapsedMs: Long = 0L
     private var isPlaying: Boolean = false
     private var playbackSpeed: Double = 1.0
 
@@ -210,10 +210,14 @@ class KaraokeLineView(context: Context) : View(context) {
     }
 
     fun setPlaybackSnapshot(posMs: Double, updatedAtMs: Double, playing: Boolean, speed: Double) {
-        basePositionMs = posMs
-        baseUpdatedAtMs = updatedAtMs
-        isPlaying = playing
-        playbackSpeed = if (speed > 0.0) speed else 1.0
+        // Account for bridge latency once. Keep frame timing on Android's monotonic clock.
+        isPlaying = playing && speed > 0.0
+        playbackSpeed = speed
+        val ageMs = if (isPlaying && updatedAtMs > 0.0) {
+            (System.currentTimeMillis() - updatedAtMs).coerceAtLeast(0.0)
+        } else 0.0
+        anchorElapsedMs = SystemClock.elapsedRealtime()
+        basePositionMs = posMs + ageMs * playbackSpeed
         if ((isActiveLine && isPlaying) || (!isActiveLine && isReleasing())) {
             scheduleNextFrameIfNeeded()
         } else {
@@ -308,7 +312,7 @@ class KaraokeLineView(context: Context) : View(context) {
 
     private fun computeLivePositionMs(): Double {
         if (!isPlaying) return basePositionMs
-        val elapsed = (System.currentTimeMillis().toDouble() - baseUpdatedAtMs).coerceAtLeast(0.0)
+        val elapsed = SystemClock.elapsedRealtime() - anchorElapsedMs
         return basePositionMs + elapsed * playbackSpeed
     }
 

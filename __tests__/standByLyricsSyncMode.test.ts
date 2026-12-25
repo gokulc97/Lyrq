@@ -1828,7 +1828,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       });
       expect(useMusicStore.getState().interpolatedPositionMs).toBe(10000);
 
-      // Small backward IPC jitter (-600ms) stays monotonic instead of going back and forth
+      // A 600 ms correction must realign chat with the player, even on the same track.
       act(() => {
         useMusicStore.getState().setSession({
           ...useMusicStore.getState().session!,
@@ -1837,9 +1837,9 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
           isPlaying: true,
         });
       });
-      expect(useMusicStore.getState().interpolatedPositionMs).toBeGreaterThanOrEqual(10000);
+      expect(useMusicStore.getState().interpolatedPositionMs).toBe(9400);
 
-      // Genuine user seek backward (> 1400ms) snaps cleanly
+      // A larger backward seek also snaps cleanly.
       act(() => {
         useMusicStore.getState().setSession({
           ...useMusicStore.getState().session!,

@@ -23,11 +23,12 @@ import {
 } from '@/features/lyrics/services/lyricsLocalStorageService';
 import {isStrictlyBetterLyrics} from '@/features/lyrics/services/trackSessionMatcher';
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
+import {playbackPositionMs} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {fisheyeCues} from '@/features/lyrics/synchronization/orbitCues';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {create} from 'zustand';
-import {capturePlayback} from './useMusicStore';
+import {capturePlayback, useMusicStore} from './useMusicStore';
 import {useSettingsStore} from './useSettingsStore';
 
 export type LyricsSearchStatus =
@@ -100,6 +101,16 @@ let activeAbortController: AbortController | null = null;
 let backgroundAbortController: AbortController | null = null;
 const BACKGROUND_UPGRADE_COOLDOWN_MS = 90_000;
 const backgroundCheckedAt = new Map<string, number>();
+
+// Parsing, file I/O and native payload preparation may span several playback ticks.
+// Sample at publication time so the first frame uses the current cue on every path.
+function syncAtPublication(resolvedDoc: LyricsDocument | null, fallbackMs: number) {
+  const session = useMusicStore.getState().session;
+  const lastPositionMs = session
+    ? playbackPositionMs(session) + useSettingsStore.getState().lyricsSyncOffsetMs
+    : fallbackMs;
+  return {lastPositionMs, syncState: computeSyncState(resolvedDoc, lastPositionMs)};
+}
 
 function pushNativeLyricsPayload(doc: LyricsDocument | null): void {
   if (!doc) {
@@ -308,7 +319,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
             latestSettings.updateSettings({lyricsDisplayMode: nextMode});
           }
           const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, nextMode);
-          const pos = get().lastPositionMs;
           pushNativeLyricsPayload(activeDoc);
           set({
             document: activeDoc,
@@ -321,7 +331,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
             fromCache: false,
             candidatesChecked: onlineResult.candidatesChecked,
             searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
-            syncState: computeSyncState(resolvedDoc, pos),
+            ...syncAtPublication(resolvedDoc, get().lastPositionMs),
           });
         })
         .catch(() => {
@@ -356,7 +366,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         if (latest.preferredSyncMode === 'auto_best') {
           latest.updateSettings({lyricsDisplayMode: effectiveMode});
         }
-        const pos = get().lastPositionMs;
         const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, effectiveMode);
         pushNativeLyricsPayload(activeDoc);
         set({
@@ -372,7 +381,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           isLoading: false,
           searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
           error: null,
-          syncState: computeSyncState(resolvedDoc, pos),
+          ...syncAtPublication(resolvedDoc, get().lastPositionMs),
         });
 
         const hasUnprotected = Object.values(cachedHydrated.protectedByLang).some(p => !p);
@@ -416,7 +425,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
                 isLoading: false,
                 searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
                 error: null,
-                syncState: computeSyncState(resolvedDoc, get().lastPositionMs),
+                ...syncAtPublication(resolvedDoc, get().lastPositionMs),
               });
             })
             .catch(() => {})
@@ -448,7 +457,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
               document: doc,
               activeLanguage: docLang,
               isLoading: false,
-              syncState: computeSyncState(resolvedDoc, get().lastPositionMs),
+              ...syncAtPublication(resolvedDoc, get().lastPositionMs),
             });
           },
           autoSelectBestSync: settings.autoSelectBestSync,
@@ -569,7 +578,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         latest.updateSettings({lyricsDisplayMode: effectiveMode});
       }
 
-      const pos = get().lastPositionMs;
       const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, effectiveMode);
       pushNativeLyricsPayload(activeDoc);
 
@@ -586,7 +594,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         isLoading: false,
         searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
         error: null,
-        syncState: computeSyncState(resolvedDoc, pos),
+        ...syncAtPublication(resolvedDoc, get().lastPositionMs),
       });
 
       if (activeWasPreservedFromDisk || result.fromCache) {
@@ -632,7 +640,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     // Preserve the user's currently selected displayMode (e.g., W / L / S) so switching
     // from Word-synced EN to Line-only TA cleanly turns W yellow rather than altering mode.
     const currentDisplayMode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
-    const pos = state.lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(targetDoc, currentDisplayMode);
     const canonical =
       state.canonicalByLanguage[normalized] ??
@@ -647,7 +654,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       activeLanguage: normalized,
       manualLanguage: normalized,
       libraryFilePath: filePath,
-      syncState: computeSyncState(resolvedDoc, pos),
+      ...syncAtPublication(resolvedDoc, get().lastPositionMs),
       searchStatus: targetDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
       error: null,
     });
@@ -679,7 +686,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     if (settings.preferredSyncMode === 'auto_best') {
       settings.updateSettings({lyricsDisplayMode: effectiveMode});
     }
-    const pos = get().lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, effectiveMode);
     pushNativeLyricsPayload(activeDoc);
 
@@ -695,7 +701,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       fromCache: false,
       searchStatus: activeDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
       error: null,
-      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+      ...syncAtPublication(resolvedDoc, get().lastPositionMs),
     });
   },
 
@@ -709,7 +715,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     if (settings.preferredSyncMode === 'auto_best') {
       settings.updateSettings({lyricsDisplayMode: effectiveMode});
     }
-    const pos = state.lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
     pushNativeLyricsPayload(doc);
 
@@ -731,7 +736,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       fromCache: false,
       searchStatus: 'ready',
       error: null,
-      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+      ...syncAtPublication(resolvedDoc, get().lastPositionMs),
     });
   },
 
@@ -761,7 +766,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     if (settings.preferredSyncMode === 'auto_best') {
       settings.updateSettings({lyricsDisplayMode: effectiveMode});
     }
-    const pos = state.lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
     pushNativeLyricsPayload(doc);
 
@@ -777,7 +781,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       fromCache: false,
       searchStatus: 'ready',
       error: null,
-      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+      ...syncAtPublication(resolvedDoc, get().lastPositionMs),
     });
   },
 
@@ -793,7 +797,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     if (doc && !mode && settings.preferredSyncMode === 'auto_best') {
       settings.updateSettings({lyricsDisplayMode: effectiveMode});
     }
-    const pos = get().lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
     const canonical = doc
       ? doc.canonicalSource ?? fromLyricsDocumentToCanonical(doc, 'downloaded')
@@ -815,7 +818,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       documentsByLanguage: doc ? curDocs : {},
       canonicalByLanguage: doc ? curCanon : {},
       activeLanguage: lang,
-      syncState: doc && pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+      ...syncAtPublication(resolvedDoc, get().lastPositionMs),
       searchStatus: doc ? 'ready' : 'idle',
       error: null,
     });
@@ -826,7 +829,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     backgroundAbortController?.abort();
     const displayDoc = fromCanonicalToLyricsDocument(canonical);
     const effectiveMode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
-    const pos = get().lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(displayDoc, effectiveMode);
     const lang = getEffectiveDocumentLanguage(displayDoc);
     const curDocs = {...get().documentsByLanguage, [lang]: displayDoc};
@@ -839,7 +841,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       documentsByLanguage: curDocs,
       canonicalByLanguage: curCanon,
       activeLanguage: lang,
-      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+      ...syncAtPublication(resolvedDoc, get().lastPositionMs),
       searchStatus: 'ready',
       error: null,
     });

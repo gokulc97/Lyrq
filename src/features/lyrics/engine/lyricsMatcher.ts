@@ -11,6 +11,13 @@ export interface MatchScoreOptions {
   strictDuration?: boolean;
 }
 
+// Title normalization strips edition labels. Check explicit performance tags
+// first so automatic playback does not use a different recording's timestamps.
+function performanceTag(title: string): string {
+  const match = title.match(/(?:[(\[]|\s[-–—]\s)\s*(live|acoustic|unplugged|instrumental|sped[ -]up|slowed|radio edit|remix)\b/i);
+  return match?.[1]?.toLowerCase().replace('-', ' ') ?? '';
+}
+
 function tokenSimilarity(a: string, b: string): number {
   if (!a || !b) return 0;
   if (a === b) return 1;
@@ -95,6 +102,9 @@ export function scoreLyricsCandidate(
   }
 
   const strictDuration = options.strictDuration !== false;
+  if (strictDuration && performanceTag(query.title) !== performanceTag(candidate.title)) {
+    return {score: 0, accepted: false, reason: 'Different recording version'};
+  }
   let durationScore = 1;
   if (query.durationMs && query.durationMs > 0 && candidate.durationMs > 0) {
     const diffSec = Math.abs(query.durationMs - candidate.durationMs) / 1000;

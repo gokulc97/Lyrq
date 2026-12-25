@@ -181,7 +181,8 @@ class LockscreenLyricsActivity : AppCompatActivity() {
                 orbit.setTypeface(KaraokeTextLayoutHelper.buildTypeface(prefs.orbitFontFamily))
             }
             orbit.setPlayback(((session?.positionMs ?: 0L) + prefs.lyricsSyncOffsetMs).toDouble(),
-                session?.updatedAt ?: 0L, snapshot.isPlaying, session?.playbackSpeed?.toDouble() ?: 1.0)
+                session?.updatedAt ?: 0L, snapshot.isPlaying && (session?.playbackSpeed ?: 0f) > 0f,
+                session?.playbackSpeed?.toDouble() ?: 1.0)
         }
         if (previous != null && lastPrefs == prefs && previous.allLines === snapshot.allLines &&
             previous.interlude == snapshot.interlude &&

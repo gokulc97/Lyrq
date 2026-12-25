@@ -22,6 +22,7 @@ import {
   isCustomBundledLyricsFont,
   resolveLyricsFontFamily,
 } from '../synchronization/lyricsFontResolver';
+import {isPlaybackAdvancing} from '../synchronization/lyricsPlaybackSynchronizer';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {ActiveWordSpotlightView} from './ActiveWordSpotlightView';
 import {ChatLyricsView} from './ChatLyricsView';
@@ -335,7 +336,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
 });
 
 function InstrumentalTrack() {
-  const playing = useMusicStore(s => !!s.session?.isPlaying);
+  const playing = useMusicStore(s => isPlaybackAdvancing(s.session));
   const theme = useTheme();
   return <View style={styles.centerBox}><WavingDots playing={playing} color={theme.textPrimary} /></View>;
 }
@@ -432,10 +433,10 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
     : undefined, [apple, activeDoc, styleSettings.textAlign]);
 
   const basePositionMs = session
-    ? Math.max(0, session.positionMs + lyricsSyncOffsetMs)
+    ? session.positionMs + lyricsSyncOffsetMs
     : lastPositionMs;
   const baseUpdatedAtMs = session?.updatedAt ?? 0;
-  const isPlaying = Boolean(session?.isPlaying);
+  const isPlaying = isPlaybackAdvancing(session);
   const playbackSpeed = session?.playbackSpeed || 1;
 
   const centerLine = useCallback(

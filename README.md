@@ -27,6 +27,11 @@ Lyrq connects to Android's system `MediaSession` API to detect what is currently
 - **Offline SQLite Cache & Search History**: Persists validated provider hits in SQLite (`lyrics_cache`) and keeps deduplicated search and download history (`60` entries each) in MMKV.
 
 ### Synchronization Hierarchy & Native Renderers
+
+Open **Lyrics Presentation Style → Lyrics Sync Offset** during playback. If highlighting comes before the voice, tap **Later** to delay it by 25 ms. Tap **Earlier** to advance it by 25 ms or **Reset** to return to zero. This setting applies to all songs and Android lyric surfaces. It leaves the audio and saved timestamps untouched.
+
+Lyrq checks the current playback position when synced lyrics arrive from the Library or a provider. It holds the lyric clock during buffering. Estimated word timings and differences between recordings or audio devices can still affect alignment.
+
 - **5 Sync Granularities**:
   - `line` — Full-verse highlight
   - `word` — Discrete per-word highlighting
@@ -34,7 +39,7 @@ Lyrq connects to Android's system `MediaSession` API to detect what is currently
   - `phoneme` — IPA phoneme breakdown (`/ipa/`) rendered with active unit emphasis
   - `plain` — Unsynchronized static lyrics fallback
 - **Non-Mutating Hierarchy Resolver (`resolveLyricsHierarchyForDisplay`)**: WeakMap-cached on-demand expansion that leaves source provider timestamps untouched while synthetically estimating missing child segments via Largest-Remainder integer-millisecond allocation (`allocateProportionalTimings`), visually flagging whether the active sync level is **source-native/verified** or **estimated**.
-- **Native 60fps Android Sweep (`KaraokeLineView` + `FixedLyricsSweep`)**: Hardware-synchronized `Choreographer` rendering with shaped `StaticLayout` text, fixed-baseline gradient wipes (`phonemeTimes` support so ligatures and Indic scripts like Tamil stay intact with zero reflow), luminous active glow, and smooth quadratic release fades.
+- **Native 60fps Android Sweep (`KaraokeLineView` + `FixedLyricsSweep`)**: Hardware-synchronized `Choreographer` rendering with shaped `StaticLayout` text, fixed-baseline gradient wipes (`phonemeTimes` support so ligatures and Indic scripts like Tamil stay intact with zero reflow), and smooth quadratic release fades.
 
 ### 9 Presentation Modes
 Switchable inside the app (and mirrored across lock screen / surface styles):

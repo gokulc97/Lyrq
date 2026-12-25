@@ -26,6 +26,16 @@ describe('lyricsMatcher', () => {
     expect(res.score).toBeGreaterThan(0.8);
   });
 
+  it('separates explicit recording versions during automatic playback but allows manual search', () => {
+    const acoustic = {...baseCandidate, title: 'Midnight City (Acoustic)'};
+    expect(scoreLyricsCandidate(baseCandidate, acoustic).accepted).toBe(false);
+    expect(scoreLyricsCandidate(acoustic, baseCandidate).accepted).toBe(false);
+    expect(scoreLyricsCandidate(acoustic, {...acoustic, title: 'Midnight City - Acoustic'}).accepted).toBe(true);
+    expect(scoreLyricsCandidate(baseCandidate, acoustic, {strictDuration: false}).accepted).toBe(true);
+    const literal = {...baseCandidate, title: 'Live and Learn'};
+    expect(scoreLyricsCandidate(literal, literal).accepted).toBe(true);
+  });
+
   it('rejects wrong artist', () => {
     const res = scoreLyricsCandidate(
       {title: 'Midnight City', artist: 'Totally Different Artist', durationMs: 243_000},

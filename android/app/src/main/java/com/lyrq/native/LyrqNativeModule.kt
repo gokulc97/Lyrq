@@ -127,6 +127,17 @@ class LyrqNativeModule(private val reactContext: ReactApplicationContext) :
         promise.resolve(payload?.toWritableMap())
     }
 
+    // Read the selected controller only. Refreshing the session list would also
+    // publish an event, which can race a newer seek or a different song.
+    @ReactMethod
+    fun readPlaybackSnapshot(promise: Promise) {
+        try {
+            promise.resolve(mediaTracker.getCurrentPayload()?.toWritableMap())
+        } catch (error: Exception) {
+            promise.reject("PLAYBACK_SNAPSHOT_ERROR", error)
+        }
+    }
+
     @ReactMethod
     fun getAudioOutput(promise: Promise) {
         val route = audioMonitor.getCurrentRoute()

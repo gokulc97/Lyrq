@@ -129,7 +129,7 @@ public final class OrbitView extends View {
         int w = getWidth(), h = getHeight();
         if (track == null || w <= 0 || h <= 0) return;
         long elapsed = playing ? SystemClock.elapsedRealtime() - anchorTime : 0;
-        long now = Math.max(0, (long) (anchorMs + elapsed * speed));
+        long now = (long) (anchorMs + elapsed * speed);
         int active = track.indexAt(now);
         boolean gap = active < 0 || track.cues.get(active).text.isEmpty();
         if (active != described) {

@@ -584,6 +584,19 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       act(() => { jest.advanceTimersByTime(2999); });
       const stylePopup = homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'});
       expect(stylePopup).toBeTruthy();
+      const offsetControl = (id: string) => stylePopup.findByProps({testID: 'home-lyrics-offset-' + id});
+      act(() => { offsetControl('reset').props.onPress(); });
+      act(() => {
+        offsetControl('later').props.onPress();
+        offsetControl('later').props.onPress();
+      });
+      expect(offsetControl('value').props.children).toBe('-50 ms');
+      expect(useSettingsStore.getState().lyricsSyncOffsetMs).toBe(-50);
+      act(() => { offsetControl('reset').props.onPress(); });
+      act(() => { offsetControl('earlier').props.onPress(); });
+      expect(offsetControl('value').props.children).toBe('+25 ms');
+      act(() => { offsetControl('reset').props.onPress(); });
+      expect(offsetControl('value').props.children).toBe('0 ms');
       act(() => {
         stylePopup.findByProps({testID: 'home-lyrics-style-fontsize-inc'}).props.onPress();
       });
@@ -698,6 +711,12 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(landscapeExpandedOverlay.findAllByProps({testID: 'home-expanded-prev-btn'})).toHaveLength(0);
       expect(landscapeExpandedOverlay.findAllByProps({testID: 'home-expanded-next-btn'})).toHaveLength(0);
       expect(landscapeExpandedOverlay.findByProps({testID: 'home-expanded-playpause-btn'})).toBeTruthy();
+
+      act(() => landscapeExpandedOverlay.findByProps({testID: 'home-lyrics-style-btn'}).props.onPress());
+      const widePicker = homeTree!.root.findByProps({testID: 'home-lyrics-style-picker'});
+      expect(flatStyle(widePicker).maxWidth).toBe(760);
+      expect(widePicker.findByProps({testID: 'home-lyrics-offset-value'}).props.children).toBe('0 ms');
+      act(() => widePicker.findByProps({testID: 'home-lyrics-style-close'}).props.onPress());
 
       // Collapsing in Landscape returns to Default Landscape split view with Left expand arrow on the left side
       act(() => {

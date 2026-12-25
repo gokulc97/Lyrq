@@ -18,6 +18,7 @@ export interface PlayerCutout {
 
 const nativeModule = NativeModules.LyrqNative as
   | (LyrqNativeInterface & {
+      readPlaybackSnapshot?: () => Promise<NativeMusicSession | null>;
       consumeLyricsRequest?: () => Promise<boolean>;
       getPlayerCutout?: () => Promise<PlayerCutout | null>;
       addListener: (eventName: string) => void;
@@ -27,6 +28,10 @@ const nativeModule = NativeModules.LyrqNative as
 
 const isNativeAvailable = Platform.OS === 'android' && Boolean(nativeModule);
 const emitter = isNativeAvailable && nativeModule ? new NativeEventEmitter(nativeModule) : null;
+
+export function readPlaybackSnapshot(): Promise<NativeMusicSession | null> {
+  return nativeModule?.readPlaybackSnapshot?.() ?? Promise.resolve(null);
+}
 
 export function getPlayerCutout(): Promise<PlayerCutout | null> {
   return nativeModule?.getPlayerCutout?.() ?? Promise.resolve(null);

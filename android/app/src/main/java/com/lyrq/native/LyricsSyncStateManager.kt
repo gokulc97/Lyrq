@@ -126,7 +126,7 @@ object LyricsSyncStateManager {
         synchronized(lock) {
             val isPlaying = session?.isPlaying == true
             val posMs = if (session != null) {
-                (session.positionMs + syncOffsetMs).coerceAtLeast(0L)
+                session.positionMs + syncOffsetMs
             } else {
                 0L
             }

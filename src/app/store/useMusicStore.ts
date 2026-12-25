@@ -1,4 +1,5 @@
 import {identifyMusicApp} from '@/core/constants/musicApps';
+import {isPlaybackAdvancing, playbackPositionMs} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {MediaTransportAction, NativeMusicSession} from '@/native/android/types';
 import {create} from 'zustand';
@@ -28,6 +29,12 @@ export interface MusicSession extends NativeMusicSession {
   displayAppName: string;
 }
 
+export function samePlaybackTrack(prev: NativeMusicSession, next: NativeMusicSession): boolean {
+  return prev.packageName === next.packageName && prev.sessionId === next.sessionId &&
+    prev.title === next.title && prev.artist === next.artist && (prev.album ?? '') === (next.album ?? '') &&
+    (!prev.durationMs || !next.durationMs || Math.abs(prev.durationMs - next.durationMs) <= 5000);
+}
+
 interface MusicStore {
   session: MusicSession | null;
   trackRevision: number;
@@ -54,14 +61,8 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
 
     const prev = get().session;
     const appInfo = identifyMusicApp(raw.packageName, raw.appName);
-    const sameTrack =
-      Boolean(prev) &&
-      prev!.packageName === raw.packageName &&
-      prev!.title === raw.title &&
-      prev!.artist === raw.artist &&
-      prev!.sessionId === raw.sessionId &&
-      (prev!.album ?? '') === (raw.album ?? '') &&
-      (!prev!.durationMs || !raw.durationMs || Math.abs(prev!.durationMs - raw.durationMs) <= 5000);
+    const sameTrack = prev !== null && samePlaybackTrack(prev, raw);
+    if (sameTrack && raw.updatedAt < prev.updatedAt) return;
 
     const effectiveUri = raw.artworkUri || (sameTrack ? prev?.artworkUri ?? null : null);
     const trackKey = `${raw.packageName}::${raw.artist.trim().toLowerCase()}::${raw.title.trim().toLowerCase()}`;
@@ -87,36 +88,14 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
             : undefined)
         : undefined;
 
-    let stabilizedPositionMs = raw.positionMs;
-    let stabilizedUpdatedAt = raw.updatedAt;
-    let stabilizedInterpolatedMs = raw.positionMs;
-
-    const isSamePlayingTrack =
-      sameTrack &&
-      prev!.isPlaying &&
-      raw.isPlaying &&
-      Math.abs((raw.playbackSpeed || 1) - (prev!.playbackSpeed || 1)) < 0.05;
-
-    if (isSamePlayingTrack && prev) {
-      const nowMs = Date.now();
-      const predictedMs = Math.max(
-        0,
-        prev.positionMs +
-          Math.max(0, nowMs - prev.updatedAt) * (prev.playbackSpeed || 1),
-      );
-      const clampedPredicted =
-        raw.durationMs > 0 ? Math.min(raw.durationMs, predictedMs) : predictedMs;
-      const driftMs = raw.positionMs - clampedPredicted;
-
-      if (driftMs >= -1400 && driftMs <= 500) {
-        stabilizedPositionMs = prev.positionMs;
-        stabilizedUpdatedAt = prev.updatedAt;
-        stabilizedInterpolatedMs = Math.max(
-          get().interpolatedPositionMs,
-          clampedPredicted,
-        );
-      }
-    }
+    // Compare both snapshots at the same instant. Bridge latency is not clock drift.
+    // Retain the anchor only for sub-frame noise, never across seeks, stalls or rate changes.
+    const now = Date.now();
+    const received = playbackPositionMs(raw, now);
+    const keepClock = sameTrack && isPlaybackAdvancing(prev) && isPlaybackAdvancing(raw) &&
+      prev.playbackSpeed === raw.playbackSpeed &&
+      Math.abs(received - playbackPositionMs(prev, now)) <= 16;
+    const clock = keepClock ? prev : raw;
 
     set({
       trackRevision: get().trackRevision + (sameTrack ? 0 : 1),
@@ -129,32 +108,24 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
         artworkPrimaryColor: raw.artworkPrimaryColor ?? cachedColors?.primary ?? null,
         artworkSecondaryColor: raw.artworkSecondaryColor ?? cachedColors?.secondary ?? null,
         artworkAccentColor: raw.artworkAccentColor ?? cachedColors?.accent ?? null,
-        positionMs: stabilizedPositionMs,
-        updatedAt: stabilizedUpdatedAt,
+        positionMs: clock.positionMs,
+        updatedAt: clock.updatedAt,
         brandColor: appInfo.brandColor,
         displayAppName: appInfo.displayName,
       },
-      interpolatedPositionMs: stabilizedInterpolatedMs,
+      interpolatedPositionMs: keepClock ? playbackPositionMs(clock, now) : received,
     });
   },
 
   tickPosition: () => {
     const s = get().session;
-    if (!s || !s.isPlaying) return;
-    const elapsed = Math.max(0, Date.now() - s.updatedAt);
-    const nextPos = s.positionMs + elapsed * (s.playbackSpeed || 1);
-    const clamped = s.durationMs > 0 ? Math.min(s.durationMs, nextPos) : nextPos;
+    if (!s || !isPlaybackAdvancing(s)) return;
+    const clamped = playbackPositionMs(s);
     if (s.sessionId === PREVIEW_ID && clamped >= s.durationMs) {
       get().setSession({...s, positionMs: 0, updatedAt: Date.now()});
       return;
     }
-    const prevInterpolated = get().interpolatedPositionMs;
-    set({
-      interpolatedPositionMs:
-        clamped >= prevInterpolated || prevInterpolated - clamped > 1400
-          ? clamped
-          : prevInterpolated,
-    });
+    set({interpolatedPositionMs: clamped});
   },
 
   sendAction: async (action, seekPositionMs = 0) => {

@@ -2,7 +2,7 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
-import {lyricsPlaybackSynchronizer} from './lyricsPlaybackSynchronizer';
+import {playbackPositionMs} from './lyricsPlaybackSynchronizer';
 
 export const SYNC_MODE_CYCLE: readonly LyricsDisplayMode[] = [
   'line',
@@ -66,13 +66,7 @@ export function switchLyricsDisplayMode(nextMode: LyricsDisplayMode): void {
   const session = useMusicStore.getState().session;
   const syncOffsetMs = useSettingsStore.getState().lyricsSyncOffsetMs;
   const livePositionMs = session
-    ? lyricsPlaybackSynchronizer.computeCurrentPositionMs({
-        positionMs: session.positionMs,
-        isPlaying: session.isPlaying,
-        playbackSpeed: session.playbackSpeed,
-        updatedAt: session.updatedAt,
-        syncOffsetMs,
-      })
+    ? playbackPositionMs(session) + syncOffsetMs
     : undefined;
 
   useLyricsStore.getState().recomputeForMode(safeMode, livePositionMs);

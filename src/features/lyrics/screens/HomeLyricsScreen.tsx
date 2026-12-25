@@ -164,6 +164,61 @@ const Timeline = React.memo(({color, ink, shiftLeft = 0}: {color: string; ink: s
   );
 });
 
+const OFFSET_STEPS = [
+  {id: 'later', label: 'Later −25', hint: 'Delay lyrics by 25 milliseconds', delta: -25},
+  {id: 'reset', label: 'Reset', hint: 'Reset lyrics sync offset to zero', delta: 0},
+  {id: 'earlier', label: 'Earlier +25', hint: 'Advance lyrics by 25 milliseconds', delta: 25},
+] as const;
+
+function LyricsSyncOffsetControl({onAdjust}: {onAdjust: () => void}) {
+  const theme = useTheme();
+  const offset = useSettingsStore(s => s.lyricsSyncOffsetMs);
+  return (
+    <View style={[styles.offsetPanel, {borderTopColor: theme.cardBorder}]}>
+      <View style={styles.pickerHeader}>
+        <Text style={[styles.styleSizeLabel, {color: theme.textPrimary}]}>Lyrics Sync Offset</Text>
+        <Text
+          testID="home-lyrics-offset-value"
+          accessibilityLiveRegion="polite"
+          style={[styles.offsetValue, {color: theme.accent}]}>
+          {`${offset > 0 ? '+' : ''}${offset} ms`}
+        </Text>
+      </View>
+      <View style={styles.offsetActions}>
+        {OFFSET_STEPS.map(({id, label, hint, delta}) => (
+          <Pressable
+            key={id}
+            testID={`home-lyrics-offset-${id}`}
+            accessibilityRole="button"
+            accessibilityLabel={hint}
+            onPress={() => {
+              onAdjust();
+              const settings = useSettingsStore.getState();
+              settings.updateSettings({lyricsSyncOffsetMs: delta ? settings.lyricsSyncOffsetMs + delta : 0});
+            }}
+            style={({pressed}) => [
+              styles.offsetBtn,
+              {
+                flex: delta ? 1.35 : 1,
+                backgroundColor: pressed ? theme.accent : theme.surfaceElevated,
+                borderColor: theme.cardBorder,
+              },
+            ]}>
+            {({pressed}) => (
+              <Text style={[styles.styleSizeLabel, {color: pressed ? theme.onAccent : theme.textPrimary}]}>
+                {label}
+              </Text>
+            )}
+          </Pressable>
+        ))}
+      </View>
+      <Text style={[styles.offsetHelp, {color: theme.textSecondary}]}>
+        All songs · If lyrics appear too soon, tap Later.
+      </Text>
+    </View>
+  );
+}
+
 export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
   const insets = useSafeInsets();
@@ -180,6 +235,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
       : null;
   const {width, height} = activeViewport ?? windowSize;
   const isLandscape = width > height;
+  const widePicker = isLandscape && width - insets.left - insets.right >= 640;
 
   useEffect(() => {
     if (prevWindowLandscapeRef.current !== windowIsLandscape) {
@@ -1326,6 +1382,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
             style={[
               styles.popupSheet,
               {
+                paddingTop: Math.max(10, insets.top + 6),
                 paddingLeft: Math.max(12, insets.left + 8),
                 paddingRight: Math.max(12, insets.right + 8),
                 paddingBottom: Math.max(18, insets.bottom + 10),
@@ -1336,6 +1393,7 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
               testID="home-lyrics-style-picker"
               style={[
                 styles.picker,
+                widePicker && styles.pickerWide,
                 {backgroundColor: theme.surface, borderColor: theme.cardBorder},
               ]}>
               <View style={styles.pickerHeader}>
@@ -1354,77 +1412,86 @@ export const HomeLyricsScreen: React.FC<Props> = ({navigation}) => {
                   </Text>
                 </Pressable>
               </View>
-              <View style={styles.pickerGrid}>
-                {LYRICS_PRESENTATIONS.map(id => {
-                  const active = id === presentation;
-                  return (
-                    <Pressable
-                      key={id}
-                      testID={`home-style-${id}`}
-                      accessibilityRole="button"
-                      accessibilityState={{selected: active}}
-                      onPress={() => {
-                        useSettingsStore.getState().updateSettings({lyricsPresentation: id});
-                        setStylesOpen(false);
-                      }}
-                      style={[
-                        styles.option,
-                        {
-                          backgroundColor: active ? theme.accent : theme.background,
-                          borderColor: active ? theme.accent : theme.cardBorder,
-                        },
-                      ]}>
-                      <Text
-                        numberOfLines={2}
-                        style={[styles.mode, {textAlign: 'center', color: active ? theme.onAccent : theme.textPrimary}]}>
-                        {getFullScreenStyleLabel(id)}
+              <ScrollView
+                style={styles.pickerScroll}
+                onScrollBeginDrag={clearHideTimer}
+                onScrollEndDrag={revealControls}
+                contentContainerStyle={[styles.pickerBody, widePicker && styles.pickerColumns]}>
+                <View style={[styles.pickerGrid, widePicker && styles.pickerColumn]}>
+                  {LYRICS_PRESENTATIONS.map(id => {
+                    const active = id === presentation;
+                    return (
+                      <Pressable
+                        key={id}
+                        testID={`home-style-${id}`}
+                        accessibilityRole="button"
+                        accessibilityState={{selected: active}}
+                        onPress={() => {
+                          useSettingsStore.getState().updateSettings({lyricsPresentation: id});
+                          setStylesOpen(false);
+                        }}
+                        style={[
+                          styles.option,
+                          {
+                            backgroundColor: active ? theme.accent : theme.background,
+                            borderColor: active ? theme.accent : theme.cardBorder,
+                          },
+                        ]}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.mode, {textAlign: 'center', color: active ? theme.onAccent : theme.textPrimary}]}>
+                          {getFullScreenStyleLabel(id)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={[styles.pickerBody, widePicker && styles.pickerColumn]}>
+                  <View style={[styles.styleSizeRow, {borderTopColor: theme.cardBorder}]}>
+                    <View>
+                      <Text style={[styles.styleSizeLabel, {color: theme.textPrimary}]}>
+                        Lyrics Text Size
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={[styles.styleSizeRow, {borderTopColor: theme.cardBorder}]}>
-                <View>
-                  <Text style={[styles.styleSizeLabel, {color: theme.textPrimary}]}>
-                    Lyrics Text Size
-                  </Text>
-                  <Text
-                    testID="home-lyrics-style-fontsize-value"
-                    style={[styles.styleSizeValue, {color: theme.accent}]}>
-                    {lyricsStyle.fontSize}px
-                  </Text>
+                      <Text
+                        testID="home-lyrics-style-fontsize-value"
+                        style={[styles.styleSizeValue, {color: theme.accent}]}>
+                        {lyricsStyle.fontSize}px
+                      </Text>
+                    </View>
+                    <View style={[styles.row, {gap: 8}]}>
+                      <Pressable
+                        testID="home-lyrics-style-fontsize-dec"
+                        accessibilityRole="button"
+                        accessibilityLabel="Decrease lyrics text size"
+                        onPress={() => {
+                          revealControls();
+                          updateLyricsStyle({fontSize: Math.max(18, lyricsStyle.fontSize - 2)});
+                        }}
+                        style={[
+                          styles.styleStepBtn,
+                          {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                        ]}>
+                        <Text style={[styles.styleStepBtnText, {color: theme.textPrimary}]}>-</Text>
+                      </Pressable>
+                      <Pressable
+                        testID="home-lyrics-style-fontsize-inc"
+                        accessibilityRole="button"
+                        accessibilityLabel="Increase lyrics text size"
+                        onPress={() => {
+                          revealControls();
+                          updateLyricsStyle({fontSize: Math.min(46, lyricsStyle.fontSize + 2)});
+                        }}
+                        style={[
+                          styles.styleStepBtn,
+                          {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                        ]}>
+                        <Text style={[styles.styleStepBtnText, {color: theme.textPrimary}]}>+</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  <LyricsSyncOffsetControl onAdjust={revealControls} />
                 </View>
-                <View style={[styles.row, {gap: 8}]}>
-                  <Pressable
-                    testID="home-lyrics-style-fontsize-dec"
-                    accessibilityRole="button"
-                    accessibilityLabel="Decrease lyrics text size"
-                    onPress={() => {
-                      revealControls();
-                      updateLyricsStyle({fontSize: Math.max(18, lyricsStyle.fontSize - 2)});
-                    }}
-                    style={[
-                      styles.styleStepBtn,
-                      {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
-                    ]}>
-                    <Text style={[styles.styleStepBtnText, {color: theme.textPrimary}]}>-</Text>
-                  </Pressable>
-                  <Pressable
-                    testID="home-lyrics-style-fontsize-inc"
-                    accessibilityRole="button"
-                    accessibilityLabel="Increase lyrics text size"
-                    onPress={() => {
-                      revealControls();
-                      updateLyricsStyle({fontSize: Math.min(46, lyricsStyle.fontSize + 2)});
-                    }}
-                    style={[
-                      styles.styleStepBtn,
-                      {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
-                    ]}>
-                    <Text style={[styles.styleStepBtnText, {color: theme.textPrimary}]}>+</Text>
-                  </Pressable>
-                </View>
-              </View>
+              </ScrollView>
             </View>
           </View>
         </View>
@@ -1600,7 +1667,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '900',
   },
+  offsetPanel: {borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 9, gap: 7},
+  offsetValue: {fontVariant: ['tabular-nums'], fontSize: 13, fontWeight: '800'},
+  offsetActions: {flexDirection: 'row', gap: 6},
+  offsetBtn: {minHeight: 40, alignItems: 'center', justifyContent: 'center', borderWidth: 1},
+  offsetHelp: {fontSize: 11, lineHeight: 16, fontWeight: '600'},
+  pickerScroll: {flexGrow: 0},
+  pickerBody: {gap: 8},
+  pickerWide: {maxWidth: 760},
+  pickerColumns: {flexDirection: 'row', alignItems: 'center', gap: 16},
+  pickerColumn: {flex: 1},
   picker: {
+    maxHeight: '100%',
     width: '100%',
     maxWidth: 420,
     padding: 10,
