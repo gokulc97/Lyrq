@@ -39,7 +39,7 @@ interface NativeKaraokeLineViewProps {
   highlightMode?: KaraokeGranularity;
   lineFlags: [boolean, boolean];
   playbackSnapshot: [number, number, number, number];
-  palette: [string, string, string, string];
+  palette: [string, string, string, string, string];
 }
 
 const COMPONENT_NAME = 'LyrqKaraokeLineView';
@@ -67,6 +67,7 @@ interface KaraokeLineTextProps {
   lineSpacing: number;
   textAlign: 'left' | 'center' | 'right';
   enableGlow: boolean;
+  inkBackground?: string;
   activeColorOverride?: string;
   completedColorOverride?: string;
   upcomingColorOverride?: string;
@@ -103,6 +104,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   lineSpacing,
   textAlign,
   enableGlow,
+  inkBackground,
   activeColorOverride,
   completedColorOverride,
   upcomingColorOverride,
@@ -131,7 +133,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
     [spec.ranges],
   );
 
-  const palette = useMemo<[string, string, string, string]>(() => {
+  const palette = useMemo<[string, string, string, string, string]>(() => {
     const defaultActive = isLight ? '#0F172A' : '#FFFFFF';
     const defaultCompleted = isLight
       ? 'rgba(15, 23, 42, 0.44)'
@@ -149,9 +151,11 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
         : isLight
         ? 'rgba(15, 23, 42, 0.0)'
         : 'rgba(255, 255, 255, 0.0)');
-    return [resolvedActive, resolvedCompleted, resolvedUpcoming, resolvedGlow];
+    return [resolvedActive, resolvedCompleted, resolvedUpcoming, resolvedGlow, inkBackground ?? theme.background];
   }, [
     isLight,
+    inkBackground,
+    theme.background,
     enableGlow,
     activeColorOverride,
     completedColorOverride,
@@ -198,7 +202,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   const upcomingTextColor = palette[2];
   const subtleGlowColor = palette[3];
 
-  const inks = lyricInks(spec.fullText);
+  const inks = lyricInks(spec.fullText, palette[4]);
   let tokenStart = 0;
   const tokens: Array<{key: string; text: string; range?: KaraokeRangeSpec; prevEndMs?: number; nextStartMs?: number}> = [];
   let cursor = 0;

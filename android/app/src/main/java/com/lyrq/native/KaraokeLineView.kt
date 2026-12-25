@@ -45,6 +45,7 @@ class KaraokeLineView(context: Context) : View(context) {
     private var isPlaying: Boolean = false
     private var playbackSpeed: Double = 1.0
 
+    private var inkBackground = Color.BLACK
     private var activeColor: Int = Color.WHITE
     private var completedColor: Int = Color.argb(150, 255, 255, 255)
     private var upcomingColor: Int = Color.argb(82, 255, 255, 255)
@@ -221,7 +222,11 @@ class KaraokeLineView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun setThemeColors(active: Int, completed: Int, upcoming: Int, glow: Int) {
+    fun setThemeColors(active: Int, completed: Int, upcoming: Int, glow: Int, background: Int) {
+        if (background != inkBackground) {
+            inkBackground = background
+            layoutDirty = true
+        }
         if (activeColor != active || upcomingColor != upcoming) sweep = null
         activeColor = active
         completedColor = completed
@@ -277,7 +282,8 @@ class KaraokeLineView(context: Context) : View(context) {
             paint = textPaint,
             widthPx = wrapWidth,
             textAlign = textAlignName,
-            lineSpacingMult = lineSpacingMult
+            lineSpacingMult = lineSpacingMult,
+            inkBackground = inkBackground
         )
         cachedLayoutWidth = width
         layoutDirty = false

@@ -7,6 +7,8 @@ import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.style.CharacterStyle;
 
+import androidx.core.graphics.ColorUtils;
+
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -24,7 +26,8 @@ import java.util.regex.Pattern;
 public final class LyricInk extends CharacterStyle {
     private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
     private static volatile Map<String, Integer> colors;
-    private final int rgb;
+    private final int onLight;
+    private final int onDark;
 
     public static synchronized void init(Context context) {
         if (colors != null) return;
@@ -47,19 +50,38 @@ public final class LyricInk extends CharacterStyle {
         colors = result;
     }
 
-    private LyricInk(int color) {
-        rgb = color;
+    private static int readable(int color, int background) {
+        int paper = background | 0xFF000000;
+        int target = ColorUtils.calculateLuminance(paper) > 0.179 ? Color.BLACK : Color.WHITE;
+        int rgb = color;
+        for (int i = 1; i <= 16 && ColorUtils.calculateContrast(rgb, paper) < 4.5; i++) {
+            rgb = ColorUtils.blendARGB(color, target, i / 16f);
+        }
+        return rgb;
+    }
+
+    private LyricInk(int color, Integer background) {
+        // Fisheye draws the same layout twice with opposite base paints.
+        // Resolve both here so drawing a frame never runs a contrast search.
+        onDark = readable(color, background == null ? 0xFF101114 : background);
+        onLight = background == null ? readable(color, Color.WHITE) : onDark;
     }
 
     @Override public void updateDrawState(TextPaint paint) {
         int alpha = paint.getAlpha();
         paint.setShader(null);
-        paint.setColor(rgb);
+        int base = paint.getColor();
+        boolean darkInk = Color.red(base) + Color.green(base) + Color.blue(base) < 384;
+        paint.setColor(darkInk ? onLight : onDark);
         paint.setAlpha(alpha);
         paint.clearShadowLayer();
     }
 
     public static CharSequence style(String text) {
+        return style(text, null);
+    }
+
+    public static CharSequence style(String text, Integer background) {
         if (colors == null) return text;
         Matcher token = TOKEN.matcher(text);
         SpannableString styled = null;
@@ -68,7 +90,7 @@ public final class LyricInk extends CharacterStyle {
                 token.group().toLowerCase(Locale.ROOT), Normalizer.Form.NFC));
             if (color == null) continue;
             if (styled == null) styled = new SpannableString(text);
-            styled.setSpan(new LyricInk(color), token.start(), token.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            styled.setSpan(new LyricInk(color, background), token.start(), token.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return styled == null ? text : styled;
     }

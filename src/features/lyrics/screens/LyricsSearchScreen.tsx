@@ -12,7 +12,7 @@ import {
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
-import {useMusicStore} from '@/app/store/useMusicStore';
+import {capturePlayback, useMusicStore} from '@/app/store/useMusicStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {hexWithAlpha} from '@/core/theme/themes';
@@ -204,7 +204,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   const handleSearch = () => executeSearch(title, artist, album);
 
   const buildTrackContextForDoc = (doc: LyricsDocument) =>
-    session && doesLyricsMatchActiveSession(session, doc.title, doc.artist, doc.album)
+    session && doesLyricsMatchActiveSession(session, doc.title, doc.artist, doc.album, doc.durationMs)
       ? {
           title: session.title,
           artist: session.artist,
@@ -215,6 +215,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
 
   const handleAddToLibrary = async (doc: LyricsDocument) => {
     try {
+      const isCurrent = capturePlayback();
       const trackContext = buildTrackContextForDoc(doc);
       const res = await lyricsDownloadService.downloadProviderDocument(doc, {
         autoDownloaded: false,
@@ -222,7 +223,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         replaceExistingMatches: true,
         trackContext,
       });
-      if (trackContext && useLyricsStore.getState().lastTrackSignature) {
+      if (trackContext && isCurrent() && useLyricsStore.getState().lastTrackSignature) {
         useLyricsStore
           .getState()
           .syncReplacedLibraryVariant(doc, res.canonical, res.filePath);
@@ -288,6 +289,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
   };
 
   const handleUseNowDoc = async (doc: LyricsDocument) => {
+    const isCurrent = capturePlayback();
     try {
       const saved = await lyricsDownloadService.downloadProviderDocument(doc, {
         autoDownloaded: false,
@@ -295,13 +297,15 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
         replaceExistingMatches: true,
         trackContext: buildTrackContextForDoc(doc),
       });
+      if (!isCurrent()) return;
       useLyricsStore
         .getState()
         .setReplacedTrackDocument(doc, saved.canonical, saved.filePath);
-      await loadHistoryAndDownloads();
     } catch {
+      if (!isCurrent()) return;
       setDocument(doc);
     }
+    void loadHistoryAndDownloads().catch(() => {});
     navigation.navigate('HomeLyrics');
   };
 
@@ -358,9 +362,10 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
     await handleExportSourceDoc(fromCanonicalToLyricsDocument(canonical), canonical);
   };
 
-  const useSavedFileNow = async (filePath: string) => {
+  const handleUseSavedFile = async (filePath: string) => {
+    const isCurrent = capturePlayback();
     const canonical = await lyricsLocalStorageService.loadDocument(filePath);
-    if (!canonical) return;
+    if (!canonical || !isCurrent()) return;
     setDocument(fromCanonicalToLyricsDocument(canonical));
     navigation.navigate('HomeLyrics');
   };
@@ -564,6 +569,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
                     item.document.title,
                     item.document.artist,
                     item.document.album,
+                    item.document.durationMs,
                   );
                   const isAdded = localFiles.some(f =>
                     doesSearchResultMatchLibraryItem(f, item.document),
@@ -825,7 +831,7 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation, route}) => {
               <View style={styles.actionsRow}>
                 {matchesPlaying ? (
                   <Pressable
-                    onPress={() => useSavedFileNow(item.filePath)}
+                    onPress={() => handleUseSavedFile(item.filePath)}
                     style={[styles.actionBtn, {backgroundColor: theme.accent}]}>
                     <Text style={{color: theme.onAccent, fontSize: 11, fontWeight: '800'}}>Use Now</Text>
                   </Pressable>

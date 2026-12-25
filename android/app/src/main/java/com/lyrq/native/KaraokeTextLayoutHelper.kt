@@ -151,12 +151,13 @@ internal object KaraokeTextLayoutHelper {
         paint: TextPaint,
         widthPx: Int,
         textAlign: String?,
-        lineSpacingMult: Float
+        lineSpacingMult: Float,
+        inkBackground: Int? = null
     ): StaticLayout {
         val safeWidth = widthPx.coerceAtLeast(1)
         val safeSpacing = lineSpacingMult.coerceIn(0.9f, 2.2f)
         return StaticLayout.Builder
-            .obtain(com.lyrq.orbit.LyricInk.style(text), 0, text.length, paint, safeWidth)
+            .obtain(com.lyrq.orbit.LyricInk.style(text, inkBackground), 0, text.length, paint, safeWidth)
             .setAlignment(buildAlignment(textAlign))
             .setLineSpacing(0f, safeSpacing)
             .setIncludePad(false)

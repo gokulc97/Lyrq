@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,7 +13,7 @@ import {
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
-import {useMusicStore} from '@/app/store/useMusicStore';
+import {capturePlayback, useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {EyeIcon, ResetIcon} from '@/core/components/LyricsIcons';
 import {lyricsDiscoveryEngine} from '../engine/lyricsDiscoveryEngine';
@@ -27,7 +27,6 @@ import {
   getEffectiveDocumentLanguage,
   normalizeLanguageCode,
 } from '@/core/utils/syllabifier';
-import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {
   BOXY_MONO_FONT,
   BoxyScreenHeader,
@@ -54,6 +53,7 @@ import {
 } from '../services/lyricsProvenanceService';
 import {
   doesLyricsMatchActiveSession,
+  sameRecording,
   formatLibraryOriginLabel,
   getEffectiveSourceSyncLevel,
   getLibraryOriginType,
@@ -118,7 +118,9 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const routeFilePath = route?.params?.filePath ?? null;
   const routeParamCanonical = route?.params?.canonicalDocument ?? null;
 
+  const variantRequest = useRef({version: 0}).current;
   const loadVariants = useCallback(async () => {
+    const request = ++variantRequest.version;
     try {
       const targetPath = routeFilePath ?? storeLibraryFilePath ?? null;
       let anchorDoc: LyricsDocument | null = null;
@@ -141,6 +143,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         anchorLang = storeActiveLang ?? getEffectiveDocumentLanguage(storeDoc);
       }
 
+      if (request !== variantRequest.version) return;
       if (!anchorDoc) {
         setDiskVariants([]);
         return;
@@ -182,15 +185,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
       }
 
       // Include any in-memory active track languages if viewing the currently playing song
-      const anchorNormTitle = normalizeForMatching(anchorDoc.title);
-      const anchorNormArtist = normalizeForMatching(anchorDoc.artist);
-      if (
-        !routeFilePath &&
-        !routeParamCanonical &&
-        storeDoc &&
-        normalizeForMatching(storeDoc.title) === anchorNormTitle &&
-        normalizeForMatching(storeDoc.artist) === anchorNormArtist
-      ) {
+      if (!routeFilePath && !routeParamCanonical && storeDoc && sameRecording(storeDoc, anchorDoc)) {
         for (const [k, memDoc] of Object.entries(storeDocsByLang)) {
           const lang = normalizeLanguageCode(k);
           if (!byLang.has(lang)) {
@@ -204,6 +199,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         }
       }
 
+      if (request !== variantRequest.version) return;
       const collected = Array.from(byLang.values());
       setDiskVariants(collected);
       setSelectedLang(prev => {
@@ -215,6 +211,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
       // Retain synchronous fallback below
     }
   }, [
+    variantRequest,
     routeFilePath,
     routeParamCanonical,
     storeLibraryFilePath,
@@ -230,12 +227,16 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     loadVariants();
     const unsub = navigation.addListener?.('focus', loadVariants);
     return () => {
+      variantRequest.version++;
       if (typeof unsub === 'function') unsub();
     };
-  }, [navigation, loadVariants]);
+  }, [navigation, loadVariants, variantRequest]);
 
   const variants: LanguageVariantEntry[] = useMemo(() => {
-    if (diskVariants.length > 0) return diskVariants;
+    const diskAnchor = diskVariants[0]?.lyricsDoc;
+    if (diskAnchor && (routeFilePath || routeParamCanonical || (storeDoc && sameRecording(storeDoc, diskAnchor)))) {
+      return diskVariants;
+    }
     if (routeParamCanonical) {
       const d = fromCanonicalToLyricsDocument(routeParamCanonical);
       return [
@@ -249,11 +250,10 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     }
     const storeKeys = Object.keys(storeDocsByLang);
     if (!routeFilePath && storeKeys.length > 0 && storeDoc) {
-      const anchorNorm = normalizeForMatching(storeDoc.title);
       const out: LanguageVariantEntry[] = [];
       for (const k of storeKeys) {
         const d = storeDocsByLang[k]!;
-        if (normalizeForMatching(d.title) === anchorNorm) {
+        if (sameRecording(d, storeDoc)) {
           out.push({
             lang: normalizeLanguageCode(k),
             lyricsDoc: d,
@@ -342,6 +342,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         effectiveLyricsDoc.title,
         effectiveLyricsDoc.artist,
         effectiveLyricsDoc.album,
+        effectiveLyricsDoc.durationMs,
       ),
   );
   const artworkUri = sessionMatchesTrack ? session?.artworkUri : undefined;
@@ -394,7 +395,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const handleUseNow = () => {
     if (!effectiveLyricsDoc) return;
     const lang = activeVariant?.lang ?? getEffectiveDocumentLanguage(effectiveLyricsDoc);
-    if (storeDocsByLang[lang]) {
+    if (storeDocsByLang[lang] && sameRecording(storeDocsByLang[lang]!, effectiveLyricsDoc)) {
       switchActiveLanguage(lang);
     } else {
       setDocument(effectiveLyricsDoc);
@@ -515,9 +516,9 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     );
   };
 
-  const handleResetToBestOnline = async () => {
+  const handleResetToBestOnline = async (isCurrent: () => boolean) => {
     const anchor = songAnchorDoc;
-    if (!anchor || resetting) return;
+    if (!anchor || resetting || (!routeFilePath && !isCurrent())) return;
     setResetting(true);
     setActionFeedback(null);
     try {
@@ -574,11 +575,8 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         }
       }
 
-      if (
-        storeDoc &&
-        normalizeForMatching(storeDoc.title) === normalizeForMatching(anchor.title) &&
-        normalizeForMatching(storeDoc.artist) === normalizeForMatching(anchor.artist)
-      ) {
+      const current = useLyricsStore.getState().document;
+      if (isCurrent() && current && sameRecording(current, anchor)) {
         useLyricsStore.getState().applyResetTrackLanguages({
           docsByLang: nextDocs,
           canonicalByLang: nextCanonical,
@@ -586,6 +584,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
         });
       }
 
+      if (!isCurrent() && !routeFilePath) return;
       await loadVariants();
       const summaryLangs = discoveredLangs.map(l => l.toUpperCase()).join(', ');
       setActionFeedback(`Reset to best online lyrics (${summaryLangs})`);
@@ -596,7 +595,24 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     }
   };
 
-  const convLines = provenance?.convertedCanonical.tracks[0]?.lines ?? [];
+  const confirmReset = () => {
+    if (!songAnchorDoc || resetting) return;
+    const isCurrent = capturePlayback();
+    Alert.alert(
+      'Reset saved lyrics?',
+      `Replace lyrics for “${songAnchorDoc.title}” with the best online versions? This will overwrite manual edits and timing changes. Languages without online results will stay unchanged.`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {text: 'Reset', style: 'destructive', onPress: () => handleResetToBestOnline(isCurrent)},
+      ],
+      {cancelable: true},
+    );
+  };
+
+  const convLines = useMemo(
+    () => provenance?.convertedCanonical.tracks[0]?.lines ?? [],
+    [provenance],
+  );
   const sourceFilenameDisplay = managedFilePath
     ? managedFilePath.split(/[\\/]/).pop() ?? managedFilePath
     : null;
@@ -691,7 +707,7 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 accessibilityRole="button"
                 accessibilityLabel="Reset lyrics to best online results"
                 disabled={resetting}
-                onPress={handleResetToBestOnline}
+                onPress={confirmReset}
                 style={({pressed}) => [
                   styles.resetIconBox,
                   {

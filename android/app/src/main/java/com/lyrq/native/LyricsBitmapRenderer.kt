@@ -143,7 +143,14 @@ object LyricsBitmapRenderer {
             val maxWidth = if (chat) (contentWidth * 0.87f).toInt() - 36 else contentWidth - 26 - iconSpace.toInt()
             val limit = if (active) 2 else 1
             val target = (if (active) size else size * 0.82f).coerceAtMost(slot * 0.64f)
-            val styled = com.lyrq.orbit.LyricInk.style(value)
+            val inkBackground = when {
+                chat -> LyricStyle.bubbleColor(outgoing)
+                fisheye && active -> textColor
+                poster && active -> accent
+                background == "solid_color" -> primary
+                else -> Color.rgb(16, 17, 20)
+            }
+            val styled = com.lyrq.orbit.LyricInk.style(value, inkBackground)
             var text = layout(styled, color, target, maxWidth, limit, fisheye)
             // Fit both wrapped lyrics and fonts with large ascent/descent metrics.
             if (text.height > slot - 17) {

@@ -87,6 +87,8 @@ export interface LocalLyricsFileResult {
 }
 
 export interface LocalLyricsIndexNative {
+  durationMs?: number;
+  userProtected?: boolean;
   documentId: string;
   filePath: string;
   category: 'Downloads' | 'Created' | 'Exports';

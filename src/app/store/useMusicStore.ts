@@ -30,6 +30,7 @@ export interface MusicSession extends NativeMusicSession {
 
 interface MusicStore {
   session: MusicSession | null;
+  trackRevision: number;
   interpolatedPositionMs: number;
   setSession: (raw: NativeMusicSession | null) => void;
   tickPosition: () => void;
@@ -38,11 +39,16 @@ interface MusicStore {
 
 export const useMusicStore = create<MusicStore>((set, get) => ({
   session: null,
+  trackRevision: 0,
   interpolatedPositionMs: 0,
 
   setSession: raw => {
     if (!raw || (!raw.title && !raw.artist)) {
-      set({session: null, interpolatedPositionMs: 0});
+      set(state => ({
+        session: null,
+        trackRevision: state.trackRevision + (state.session ? 1 : 0),
+        interpolatedPositionMs: 0,
+      }));
       return;
     }
 
@@ -52,7 +58,10 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
       Boolean(prev) &&
       prev!.packageName === raw.packageName &&
       prev!.title === raw.title &&
-      prev!.artist === raw.artist;
+      prev!.artist === raw.artist &&
+      prev!.sessionId === raw.sessionId &&
+      (prev!.album ?? '') === (raw.album ?? '') &&
+      (!prev!.durationMs || !raw.durationMs || Math.abs(prev!.durationMs - raw.durationMs) <= 5000);
 
     const effectiveUri = raw.artworkUri || (sameTrack ? prev?.artworkUri ?? null : null);
     const trackKey = `${raw.packageName}::${raw.artist.trim().toLowerCase()}::${raw.title.trim().toLowerCase()}`;
@@ -83,10 +92,7 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     let stabilizedInterpolatedMs = raw.positionMs;
 
     const isSamePlayingTrack =
-      Boolean(prev) &&
-      prev!.packageName === raw.packageName &&
-      prev!.title === raw.title &&
-      prev!.artist === raw.artist &&
+      sameTrack &&
       prev!.isPlaying &&
       raw.isPlaying &&
       Math.abs((raw.playbackSpeed || 1) - (prev!.playbackSpeed || 1)) < 0.05;
@@ -113,6 +119,7 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     }
 
     set({
+      trackRevision: get().trackRevision + (sameTrack ? 0 : 1),
       session: {
         ...raw,
         appIconUri:
@@ -165,3 +172,9 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     return LyrqNative.dispatchMediaAction(action, seekPositionMs);
   },
 }));
+
+// A title check alone cannot detect switching away and back during an await.
+export function capturePlayback(): () => boolean {
+  const revision = useMusicStore.getState().trackRevision;
+  return () => useMusicStore.getState().trackRevision === revision;
+}

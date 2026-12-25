@@ -163,7 +163,9 @@ export class LyricsDiscoveryEngine {
     const prefLang = normalizeLanguageCode(options.preferredLanguage);
     const cachedByLang = options.bypassCache
       ? {}
-      : lyricsCacheRepository.findBestByTrackPerLanguage(query.artist, query.title);
+      : lyricsCacheRepository.findBestByTrackPerLanguage(
+          query.artist, query.title, query.album, query.durationMs,
+        );
     const cachedDocs = Object.values(cachedByLang).filter(
       d => d.lines.length > 0 && scoreLyricsCandidate(query, d).accepted,
     );

@@ -175,6 +175,10 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
   ): Promise<LocalLyricsFileResult> {
     const name = sourceFilename || `${songTitle || 'Untitled'}.lrc`;
     const filePath = `mock://Lyrq/Lyrics/${category}/${artist}/${name}`;
+    const stem = filePath.replace(/\.[^.]+$/, '');
+    for (const path of this.localSourceFiles.keys()) {
+      if (path.replace(/\.[^.]+$/, '') === stem) this.localSourceFiles.delete(path);
+    }
     this.localSourceFiles.set(filePath, rawContent);
     return {filePath, filename: name, category};
   }
@@ -187,7 +191,7 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
   ): Promise<boolean> {
     const name = (customFilename || songTitle || 'Untitled').replace(/\.json$/i, '') + '.json';
     const filePath = `mock://Lyrq/Lyrics/${category}/${artist}/${name}`;
-    return this.localFiles.has(filePath);
+    return this.localFiles.has(filePath) || this.findMockSourceForJson(filePath) !== null;
   }
 
   async listLocalLyrics(): Promise<LocalLyricsIndexNative[]> {
@@ -196,6 +200,9 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
       try {
         const parsed = JSON.parse(entry.json);
         list.push({
+          durationMs: parsed.metadata?.durationMs,
+          userProtected: Boolean(parsed.metadata?.userSelected ||
+            parsed.sync?.timingSource === 'manually_verified' || parsed.processing?.manualCorrectionsCount > 0),
           documentId: parsed.documentId ?? filePath,
           filePath,
           category: entry.category,
@@ -234,7 +241,7 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
     for (const key of this.localSourceFiles.keys()) {
       if (key.startsWith(dir)) {
         const fname = key.slice(dir.length);
-        if (fname.startsWith(stem)) return key;
+        if (fname.replace(/\.(lrc|ttml|yrc|ya?ml|txt|source-json)$/i, '') === stem) return key;
       }
     }
     return null;
@@ -245,6 +252,7 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
   }
 
   async deleteLyricsJson(filePath: string): Promise<boolean> {
+    if (!this.localFiles.has(filePath)) return false;
     const comp = this.findMockSourceForJson(filePath);
     if (comp) this.localSourceFiles.delete(comp);
     return this.localFiles.delete(filePath);
@@ -253,11 +261,12 @@ export class MockLyrqNativeBridge implements LyrqNativeInterface {
   async renameLyricsJson(filePath: string, newFilename: string): Promise<LocalLyricsFileResult | null> {
     const existing = this.localFiles.get(filePath);
     if (!existing) return null;
-    this.localFiles.delete(filePath);
     const dir = filePath.split('/').slice(0, -1).join('/');
     const cleanStem = newFilename.replace(/\.json$/i, '');
     const clean = `${cleanStem}.json`;
     const nextPath = `${dir}/${clean}`;
+    if (nextPath !== filePath && (this.localFiles.has(nextPath) || this.findMockSourceForJson(nextPath))) return null;
+    this.localFiles.delete(filePath);
     this.localFiles.set(nextPath, existing);
     const comp = this.findMockSourceForJson(filePath);
     if (comp) {

@@ -27,6 +27,7 @@ import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {fisheyeCues} from '@/features/lyrics/synchronization/orbitCues';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {create} from 'zustand';
+import {capturePlayback} from './useMusicStore';
 import {useSettingsStore} from './useSettingsStore';
 
 export type LyricsSearchStatus =
@@ -44,6 +45,7 @@ interface LyricsStore {
   canonicalByLanguage: Record<string, CanonicalLyricsDocument>;
   libraryFilePathsByLanguage: Record<string, string>;
   activeLanguage: string | null;
+  manualLanguage: string | null;
   isLoading: boolean;
   searchStatus: LyricsSearchStatus;
   candidatesChecked: number;
@@ -173,6 +175,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
   canonicalByLanguage: {},
   libraryFilePathsByLanguage: {},
   activeLanguage: null,
+  manualLanguage: null,
   isLoading: false,
   searchStatus: 'idle',
   candidatesChecked: 0,
@@ -184,7 +187,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
   lastTrackSignature: null,
 
   fetchForTrack: async ({title, artist, album, durationMs, bypassCache}) => {
-    const sig = `${artist.trim().toLowerCase()}::${title.trim().toLowerCase()}`;
+    const sig = JSON.stringify([artist.trim().toLowerCase(), title.trim().toLowerCase(), album?.trim().toLowerCase()]);
     if (!bypassCache && sig === get().lastTrackSignature && get().document) {
       return;
     }
@@ -193,6 +196,9 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     backgroundAbortController?.abort();
     const request = new AbortController();
     activeAbortController = request;
+    const playbackCurrent = capturePlayback();
+    const stale = (signal: AbortSignal) =>
+      signal.aborted || !playbackCurrent() || get().lastTrackSignature !== sig;
 
     const isTrackChange = sig !== get().lastTrackSignature;
     if (isTrackChange) pushNativeLyricsPayload(null);
@@ -209,6 +215,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
             canonicalByLanguage: {},
             libraryFilePathsByLanguage: {},
             activeLanguage: null,
+            manualLanguage: null,
             libraryFilePath: null,
             syncState: EMPTY_SYNC,
             fromCache: false,
@@ -244,7 +251,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           },
         )
         .then(async onlineResult => {
-          if (bgController.signal.aborted || !onlineResult.document) return;
+          if (stale(bgController.signal) || !onlineResult.document) return;
           const onlineByLang =
             onlineResult.documentsByLanguage &&
             Object.keys(onlineResult.documentsByLanguage).length > 0
@@ -254,7 +261,6 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           const curDocs = {...get().documentsByLanguage};
           const curCanon = {...get().canonicalByLanguage};
           const curPaths = {...get().libraryFilePathsByLanguage};
-          const curActiveLang = get().activeLanguage;
           let changed = false;
 
           for (const [lang, onlineDoc] of Object.entries(onlineByLang)) {
@@ -275,9 +281,9 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
                 trackContext: {title, artist, album, durationMs},
               })
               .catch(() => null);
+            if (stale(bgController.signal)) return;
+            if (saved?.preserved) continue;
             lyricsCacheRepository.save(onlineDoc);
-
-            if (bgController.signal.aborted || get().lastTrackSignature !== sig) return;
             curDocs[lang] = onlineDoc;
             curCanon[lang] =
               saved?.canonical ??
@@ -289,9 +295,11 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
             changed = true;
           }
 
-          if (!changed || bgController.signal.aborted || get().lastTrackSignature !== sig) return;
+          if (!changed || stale(bgController.signal)) return;
 
           const latestSettings = useSettingsStore.getState();
+          // The user can switch language while any of the saves above is pending.
+          const {activeLanguage: curActiveLang, manualLanguage} = get();
           const prefLang = normalizeLanguageCode(latestSettings.defaultLyricsLanguage);
           const nextActiveLang =
             curActiveLang && curDocs[curActiveLang]
@@ -300,11 +308,10 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
               ? prefLang
               : Object.keys(curDocs)[0]!;
           const activeDoc = curDocs[nextActiveLang] ?? onlineResult.document;
-          const nextMode = resolveEffectiveDisplayMode(
-            activeDoc,
-            latestSettings.preferredSyncMode,
-          );
-          if (latestSettings.preferredSyncMode === 'auto_best') {
+          const nextMode = manualLanguage
+            ? latestSettings.lyricsDisplayMode
+            : resolveEffectiveDisplayMode(activeDoc, latestSettings.preferredSyncMode);
+          if (!manualLanguage && latestSettings.preferredSyncMode === 'auto_best') {
             latestSettings.updateSettings({lyricsDisplayMode: nextMode});
           }
           const {resolvedDoc} = resolveLyricsHierarchyForDisplay(activeDoc, nextMode);
@@ -393,8 +400,9 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
                 useSettingsStore.getState().autoConvertToPhoneme,
                 useSettingsStore.getState().defaultLyricsLanguage,
               );
-              if (!hydrated || request.signal.aborted || get().lastTrackSignature !== sig) return;
+              if (!hydrated || stale(request.signal)) return;
               diskLibRef.current = hydrated;
+              if (get().manualLanguage) return;
               const activeDoc = hydrated.docsByLang[hydrated.primaryLang]!;
               const latest = useSettingsStore.getState();
               const mode = resolveEffectiveDisplayMode(activeDoc, latest.preferredSyncMode);
@@ -427,7 +435,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           bypassCache,
           signal: request.signal,
           onProgress: doc => {
-            if (request.signal.aborted) return;
+            if (stale(request.signal) || get().manualLanguage) return;
             const diskEntry = diskLibRef.current;
             const docLang = getEffectiveDocumentLanguage(doc);
             if (diskEntry) {
@@ -457,7 +465,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         },
       );
       await diskCheckPromise;
-      if (request.signal.aborted) return;
+      if (stale(request.signal)) return;
 
       const diskEntry = diskLibRef.current;
       const onlineByLang =
@@ -491,9 +499,11 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
             trackContext: {title, artist, album, durationMs},
           })
           .catch(() => null);
-        if (request.signal.aborted) return;
+        if (stale(request.signal)) return;
 
-        mergedDocs[lang] = onlineDoc;
+        mergedDocs[lang] = bundled?.preserved
+          ? fromCanonicalToLyricsDocument(bundled.canonical)
+          : onlineDoc;
         mergedCanon[lang] =
           bundled?.canonical ??
           onlineDoc.canonicalSource ??
@@ -503,10 +513,16 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         }
       }
 
-      if (request.signal.aborted) return;
+      if (stale(request.signal)) return;
 
       const latest = useSettingsStore.getState();
       const prefLang = normalizeLanguageCode(latest.defaultLyricsLanguage);
+      const {manualLanguage, documentsByLanguage, canonicalByLanguage, libraryFilePathsByLanguage} = get();
+      if (manualLanguage && !mergedDocs[manualLanguage] && documentsByLanguage[manualLanguage]) {
+        mergedDocs[manualLanguage] = documentsByLanguage[manualLanguage]!;
+        if (canonicalByLanguage[manualLanguage]) mergedCanon[manualLanguage] = canonicalByLanguage[manualLanguage]!;
+        if (libraryFilePathsByLanguage[manualLanguage]) mergedPaths[manualLanguage] = libraryFilePathsByLanguage[manualLanguage]!;
+      }
       const finalLangs = Object.keys(mergedDocs);
 
       if (finalLangs.length === 0) {
@@ -517,6 +533,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           canonicalByLanguage: {},
           libraryFilePathsByLanguage: {},
           activeLanguage: null,
+          manualLanguage: null,
           libraryFilePath: null,
           fromCache: false,
           candidatesChecked: result.candidatesChecked,
@@ -529,6 +546,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       }
 
       const activeLang =
+        (manualLanguage && mergedDocs[manualLanguage] ? manualLanguage : null) ??
         (diskEntry && diskEntry.primaryLang && mergedDocs[diskEntry.primaryLang]
           ? diskEntry.primaryLang
           : null) ??
@@ -551,11 +569,10 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
           diskEntry.docsByLang[activeLang] === activeDoc,
       );
 
-      const effectiveMode = resolveEffectiveDisplayMode(
-        activeDoc,
-        latest.preferredSyncMode,
-      );
-      if (latest.preferredSyncMode === 'auto_best') {
+      const effectiveMode = manualLanguage
+        ? latest.lyricsDisplayMode
+        : resolveEffectiveDisplayMode(activeDoc, latest.preferredSyncMode);
+      if (!manualLanguage && latest.preferredSyncMode === 'auto_best') {
         latest.updateSettings({lyricsDisplayMode: effectiveMode});
       }
 
@@ -588,7 +605,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
         }
       }
     } catch (e) {
-      if (request.signal.aborted || (e as {name?: string})?.name === 'AbortError') return;
+      if (stale(request.signal) || (e as {name?: string})?.name === 'AbortError') return;
       set({
         isLoading: false,
         searchStatus: 'unavailable',
@@ -635,6 +652,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       document: targetDoc,
       canonicalDocument: canonical,
       activeLanguage: normalized,
+      manualLanguage: normalized,
       libraryFilePath: filePath,
       syncState: computeSyncState(resolvedDoc, pos),
       searchStatus: targetDoc.syncLevel === 'plain' ? 'ready' : 'synchronizing',
@@ -647,11 +665,16 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     backgroundAbortController?.abort();
     const langs = Object.keys(docsByLang);
     if (langs.length === 0) return;
+    // A reset can only replace languages returned by the providers.
+    docsByLang = {...get().documentsByLanguage, ...docsByLang};
+    canonicalByLang = {...get().canonicalByLanguage, ...canonicalByLang};
+    pathsByLang = {...get().libraryFilePathsByLanguage, ...pathsByLang};
 
     const settings = useSettingsStore.getState();
     const pref = normalizeLanguageCode(settings.defaultLyricsLanguage);
     const curActive = get().activeLanguage;
     const nextLang =
+      (get().manualLanguage && curActive && docsByLang[curActive] ? curActive : null) ??
       (pref && pref !== 'und' && docsByLang[pref] ? pref : null) ??
       (curActive && docsByLang[curActive] ? curActive : null) ??
       langs[0]!;
@@ -709,6 +732,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       canonicalByLanguage: nextCanon,
       libraryFilePathsByLanguage: nextPaths,
       activeLanguage: lang,
+      manualLanguage: lang,
       libraryFilePath: filePath,
       isLoading: false,
       fromCache: false,
@@ -719,6 +743,8 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
   },
 
   syncReplacedLibraryVariant: (doc, canonical, filePath) => {
+    activeAbortController?.abort();
+    backgroundAbortController?.abort();
     const lang = getEffectiveDocumentLanguage(doc);
     const state = get();
     const nextDocs = {...state.documentsByLanguage, [lang]: doc};
@@ -729,6 +755,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     const shouldActivate = !state.document || state.activeLanguage === lang;
     if (!shouldActivate) {
       set({
+        isLoading: false,
         documentsByLanguage: nextDocs,
         canonicalByLanguage: nextCanon,
         libraryFilePathsByLanguage: nextPaths,
@@ -836,6 +863,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       canonicalByLanguage: {},
       libraryFilePathsByLanguage: {},
       activeLanguage: null,
+      manualLanguage: null,
       libraryFilePath: null,
       isLoading: false,
       searchStatus: 'idle',

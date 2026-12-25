@@ -1,4 +1,5 @@
 import {getEffectiveDocumentLanguage} from '@/core/utils/syllabifier';
+import {sameRecording} from '@/features/lyrics/services/trackSessionMatcher';
 import {buildTrackKey} from '@/core/utils/textNormalize';
 import {LyricLine, LyricsDocument, SyncLevel} from '@/features/lyrics/models/lyrics';
 import {getDatabase} from '../sqliteClient';
@@ -73,7 +74,7 @@ export class LyricsCacheRepository {
 
     for (const trackKey of keys) {
       const existing = db.execute(
-        `SELECT id, language, plain_lyrics FROM lyrics_cache WHERE track_key = ?`,
+        `SELECT id, title, artist, album, duration_ms, language, plain_lyrics FROM lyrics_cache WHERE track_key = ?`,
         [trackKey],
       );
       const rows = existing.rows?._array ?? [];
@@ -82,7 +83,10 @@ export class LyricsCacheRepository {
           language: row.language ? String(row.language) : undefined,
           plainLyrics: row.plain_lyrics ? String(row.plain_lyrics) : undefined,
         });
-        if (rowLang === targetLang && String(row.id) !== doc.id) {
+        if (rowLang === targetLang && String(row.id) !== doc.id && sameRecording(doc, {
+          title: String(row.title), artist: String(row.artist), album: String(row.album ?? ''),
+          durationMs: Number(row.duration_ms),
+        })) {
           db.execute(`DELETE FROM lyrics_cache WHERE id = ?`, [row.id]);
         }
       }
@@ -146,7 +150,9 @@ export class LyricsCacheRepository {
     };
   }
 
-  findBestByTrackPerLanguage(artist: string, title: string): Record<string, LyricsDocument> {
+  findBestByTrackPerLanguage(
+    artist: string, title: string, album?: string, durationMs?: number,
+  ): Record<string, LyricsDocument> {
     this.ensureInit();
     const db = getDatabase();
     const trackKey = buildTrackKey(artist, title);
@@ -164,6 +170,7 @@ export class LyricsCacheRepository {
     });
     for (const row of sorted) {
       const mapped = this.mapRowToDocument(row);
+      if (!sameRecording(mapped, {artist, title, album, durationMs})) continue;
       const lang = getEffectiveDocumentLanguage(mapped);
       if (!byLang[lang]) {
         byLang[lang] = mapped;

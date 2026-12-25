@@ -1,4 +1,4 @@
-import {normalizeForMatching} from '@/core/utils/textNormalize';
+import {extractAllArtists, normalizeUnicode} from '@/core/utils/textNormalize';
 import {CanonicalLyricsDocument, LocalLyricsIndexItem, SyncStatus} from '../canonical/canonicalSchema';
 import {scoreLyricsCandidate} from '../engine/lyricsMatcher';
 import {LyricsDocument, SyncLevel, TimingProvenance, TimingSource} from '../models/lyrics';
@@ -20,6 +20,55 @@ const SOURCE_SYNC_LEVELS: ReadonlySet<string> = new Set([
   'line',
   'plain',
 ]);
+
+// Search can tolerate subtitles. File identity must retain live, acoustic,
+// remix and soundtrack tags, and must never be inferred from a prefix.
+const featured = /\s*[(\[]\s*(?:feat\.?|ft\.?|featuring)\s+([^)\]]+)[)\]]$/i;
+
+export function recordingTitle(value: string): string {
+  return value.normalize('NFC').replace(/[’‘]/g, "'").toLowerCase()
+    .trim().replace(/\s+/g, ' ').replace(featured, '');
+}
+
+interface Recording {
+  title: string;
+  artist: string;
+  album?: string | null;
+  durationMs?: number | null;
+}
+
+function albumKey(value?: string | null) {
+  return (value ?? '').normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ')
+    .replace(/\s*[(\[]\s*(?:original motion picture soundtrack|soundtrack|ost)\s*[\])]/g, '')
+    .replace(/\s*-\s*(?:ep|single)$/, '').trim();
+}
+
+export function sameRecording(a: Recording, b: Recording): boolean {
+  const title = recordingTitle(a.title);
+  if (!title || title !== recordingTitle(b.title)) return false;
+  const albumA = albumKey(a.album), albumB = albumKey(b.album);
+  if (albumA && albumB && albumA !== albumB) return false;
+  if (a.durationMs && b.durationMs && Math.abs(a.durationMs - b.durationMs) > 5000) return false;
+  const name = (s: string) => normalizeUnicode(s).replace(/\s+-\s+Topic$/i, '').toLowerCase().trim();
+  const left = name(a.artist), right = name(b.artist);
+  if (!left || !right) return false;
+  // Some players put a featured credit in the title, others in the artist.
+  // Only equate those when the full set of credits agrees.
+  const featA = a.title.trim().match(featured)?.[1];
+  const featB = b.title.trim().match(featured)?.[1];
+  if (featA || featB) {
+    const credits = (artist: string, feat?: string) => {
+      const names = extractAllArtists(artist);
+      if (names.length > 1) names.pop(); // extractAllArtists appends the full string
+      if (feat) names.push(name(feat));
+      return [...new Set(names)].sort().join('|');
+    };
+    return credits(left, featA) === credits(right, featB);
+  }
+  // Accept a single credit vs the same credit on a collaborative release.
+  // Two unrelated collaborations sharing only one artist are ambiguous.
+  return left === right || extractAllArtists(left).includes(right) || extractAllArtists(right).includes(left);
+}
 
 export function doesLyricsMatchActiveSession(
   session: {
@@ -199,18 +248,7 @@ export function doesSearchResultMatchLibraryItem(
     return true;
   }
 
-  if (
-    item.title.trim().toLowerCase() !== doc.title.trim().toLowerCase() &&
-    normalizeForMatching(item.title) !== normalizeForMatching(doc.title)
-  ) {
-    return false;
-  }
-  if (normalizeForMatching(item.title) !== normalizeForMatching(doc.title)) {
-    return false;
-  }
-  if (normalizeForMatching(item.artist) !== normalizeForMatching(doc.artist)) {
-    return false;
-  }
+  if (!sameRecording(item, doc)) return false;
   if (
     item.originalFormat &&
     doc.originalFormat &&
@@ -227,7 +265,7 @@ export function isUserProtectedLibraryCanonical(
 ): boolean {
   if (!canonical) return false;
   if (category === 'Created') return true;
-  if (canonical.metadata.sourceType === 'created') return true;
+  if (canonical.metadata.sourceType === 'created' || canonical.metadata.sourceType === 'imported') return true;
   if (canonical.metadata.userSelected === true) return true;
   if (canonical.sync.timingSource === 'manually_verified') return true;
   if ((canonical.processing.manualCorrectionsCount ?? 0) > 0) return true;

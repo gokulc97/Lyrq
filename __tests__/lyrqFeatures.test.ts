@@ -21,7 +21,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Dimensions, Pressable, StyleSheet, View} from 'react-native';
+import {Dimensions, Pressable, StyleSheet} from 'react-native';
 import {SafeAreaInsetsContext} from 'react-native-safe-area-context';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -1112,6 +1112,30 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(savedEntry?.sourceFilePath).toContain('Godzilla.lrc');
       expect(savedEntry?.language).toBe('en');
 
+      // A failed save used to take the fallback path and apply the old track.
+      const {lyricsDownloadService} = require('@/features/lyrics/services/lyricsDownloadService');
+      for (const fail of [false, true]) {
+        const session = useMusicStore.getState().session!;
+        const save = jest.spyOn(lyricsDownloadService, 'downloadProviderDocument').mockImplementationOnce(async () => {
+          useMusicStore.getState().setSession({...session, title: 'New track'});
+          useLyricsStore.getState().clear();
+          if (fail) throw new Error('Storage full');
+          return savedEntry;
+        });
+        mockNav.navigate.mockClear();
+        try {
+          await act(async () => {
+            await tree!.root.findByProps({testID: 'search-use-now-lrclib:godzilla-1'}).props.onPress();
+          });
+          expect(save).toHaveBeenCalled();
+          expect(useLyricsStore.getState().document).toBeNull();
+          expect(mockNav.navigate).not.toHaveBeenCalled();
+        } finally {
+          save.mockRestore();
+          act(() => { useMusicStore.getState().setSession(session); });
+        }
+      }
+
       // Render Library -> minimal card shows title, artist, album, DOWNLOADS, SYNC: WORD and opens LyricsDetails
       let libTree: renderer.ReactTestRenderer | null = null;
       let detailsTree: renderer.ReactTestRenderer | null = null;
@@ -2191,9 +2215,23 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(headerToCardText).not.toContain('Kaadhal Ennulle');
       expect(headerToCardText).not.toContain('Yuvan');
 
-      await act(async () => {
-        await detailsTree!.root.findByProps({testID: 'details-song-reset-btn'}).props.onPress();
-      });
+      const resetAlert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+      try {
+        const pressReset = () => detailsTree!.root.findByProps({testID: 'details-song-reset-btn'}).props.onPress();
+        const before = discoverSpy.mock.calls.length;
+        act(() => { pressReset(); });
+        const buttons = resetAlert.mock.calls[0]![2] as {style: string; onPress?: () => Promise<void>}[];
+        expect(buttons[0]!.style).toBe('cancel');
+        await buttons[0]!.onPress?.();
+        expect(discoverSpy.mock.calls).toHaveLength(before);
+        expect(useLyricsStore.getState().document?.sourceTrackId).toBe('9999');
+        act(() => { pressReset(); });
+        const confirm = (resetAlert.mock.calls[1]![2] as typeof buttons).find(b => b.style === 'destructive');
+        expect(confirm?.onPress).toBeDefined();
+        await act(async () => { await confirm!.onPress!(); });
+      } finally {
+        resetAlert.mockRestore();
+      }
       const resetMatches = await lyricsLocalStorageService.findAllForTrack('Yuvan', 'Kaadhal Ennulle');
       const resetEn = resetMatches.find((m: any) => m.canonical.metadata.language === 'en');
       expect(resetEn?.canonical.metadata.sourceTrackId).toBe('9001');
@@ -2375,13 +2413,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(matchesMultiLang).toHaveLength(2);
       expect(matchesMultiLang.map((m: any) => m.canonical.metadata.language).sort()).toEqual(['en', 'ta']);
 
-      // 5. Simulate legacy duplicate TA entry on disk (like old pre-fix Library state) -> listAll auto-deduplicates, preserving MANUAL over AUTO
-      await LyrqNative.saveLyricsJson(
-        'Downloads',
-        'Vidyasagar',
-        'Thaen Thaen Thaen',
-        'Thaen Thaen Thaen.json',
-        JSON.stringify({
+      // A legacy duplicate should be hidden in the list, never deleted from disk.
+      const legacy = await lyricsLocalStorageService.saveDocument(
+        {
           ...autoSaved.canonical,
           documentId: 'legacy_auto_dup',
           metadata: {
@@ -2391,7 +2425,9 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
             autoDownloaded: true,
             userSelected: false,
           },
-        }),
+        },
+        'Downloads',
+        'Thaen Thaen Thaen.json',
       );
       const afterDedup = await lyricsLocalStorageService.listAll();
       const taTrackItems = afterDedup.filter(
@@ -2401,6 +2437,7 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(taTrackItems).toHaveLength(1);
       expect(taTrackItems[0]!.sourceTrackId).toBe('100');
       expect(taTrackItems[0]!.autoDownloaded).toBe(false);
+      expect(await LyrqNative.readLyricsJson(legacy.filePath)).toBeTruthy();
     } finally {
       alertSpy.mockRestore();
       searchSpy.mockRestore();

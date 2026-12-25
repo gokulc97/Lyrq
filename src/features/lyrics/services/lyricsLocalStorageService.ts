@@ -2,7 +2,6 @@ import {
   getEffectiveDocumentLanguage,
   normalizeLanguageCode,
 } from '@/core/utils/syllabifier';
-import {normalizeForMatching} from '@/core/utils/textNormalize';
 import {LyrqNative} from '@/native/android/LyrqNative';
 import {LocalLyricsFileResult} from '@/native/android/types';
 import {CanonicalLyricsDocument, LocalLyricsIndexItem} from '../canonical/canonicalSchema';
@@ -10,7 +9,8 @@ import {parseCanonicalLyricsJson} from '../canonical/lyricsJsonParser';
 import {validateCanonicalDocument} from '../canonical/lyricsJsonValidator';
 import {lyricsHistoryService} from './lyricsHistoryService';
 import {
-  doesLyricsMatchActiveSession,
+  recordingTitle,
+  sameRecording,
   getIndexItemSourceSyncLevel,
   isUserProtectedLibraryCanonical,
   SYNC_TIER_RANK,
@@ -33,6 +33,74 @@ export interface LibraryTrackMatch {
 const memoryIndexByPath = new Map<string, LocalLyricsIndexItem>();
 const memoryCanonicalByPath = new Map<string, CanonicalLyricsDocument>();
 
+// Only the app writes its private Library. Share the first scan across startup,
+// playback and Library screens, then update the metadata index on every write.
+const pathsByTitle = new Map<string, Set<string>>();
+let indexReady: Promise<void> | undefined;
+let visibleIndex: LocalLyricsIndexItem[] | undefined;
+const MAX_LOADED_DOCUMENTS = 16;
+const pendingReads = new WeakMap<LocalLyricsIndexItem, Promise<CanonicalLyricsDocument | null>>();
+
+function rememberDocument(path: string, doc: CanonicalLyricsDocument) {
+  memoryCanonicalByPath.delete(path);
+  memoryCanonicalByPath.set(path, doc);
+  if (memoryCanonicalByPath.size > MAX_LOADED_DOCUMENTS) {
+    memoryCanonicalByPath.delete(memoryCanonicalByPath.keys().next().value!);
+  }
+}
+
+function forgetItem(path: string) {
+  const prev = memoryIndexByPath.get(path);
+  if (prev) {
+    const title = recordingTitle(prev.title);
+    const paths = pathsByTitle.get(title);
+    paths?.delete(path);
+    if (!paths?.size) pathsByTitle.delete(title);
+  }
+  memoryIndexByPath.delete(path);
+  memoryCanonicalByPath.delete(path);
+  visibleIndex = undefined;
+}
+
+function indexItem(item: LocalLyricsIndexItem) {
+  if (memoryIndexByPath.has(item.filePath)) forgetItem(item.filePath);
+  memoryIndexByPath.set(item.filePath, item);
+  const title = recordingTitle(item.title);
+  const paths = pathsByTitle.get(title) ?? new Set<string>();
+  paths.add(item.filePath);
+  pathsByTitle.set(title, paths);
+  visibleIndex = undefined;
+}
+
+function ensureIndex(): Promise<void> {
+  if (!indexReady) {
+    indexReady = LyrqNative.listLocalLyrics().then(items => {
+      for (const item of items) {
+        indexItem({...item, syncStatus: item.syncStatus as LocalLyricsIndexItem['syncStatus']});
+      }
+    }).catch(error => {
+      indexReady = undefined;
+      throw error;
+    });
+  }
+  return indexReady;
+}
+
+// Serialize filename selection with writes, including the companion file.
+// Concurrent downloads for different languages must never claim the same path.
+let writes = Promise.resolve();
+export function withLibraryWrite<T>(action: () => Promise<T>): Promise<T> {
+  const task = writes.then(action);
+  writes = task.then(() => undefined, () => undefined);
+  return task;
+}
+
+async function removeIndexedFile(filePath: string): Promise<boolean> {
+  const deleted = await LyrqNative.deleteLyricsJson(filePath);
+  if (deleted) forgetItem(filePath);
+  return deleted;
+}
+
 export function getLibraryItemEffectiveLanguage(
   item: Pick<LocalLyricsIndexItem, 'filePath' | 'language'>,
   canonical?: CanonicalLyricsDocument | null,
@@ -49,8 +117,7 @@ export function getLibraryItemEffectiveLanguage(
 }
 
 function originDedupPriority(item: LocalLyricsIndexItem): number {
-  const canonical = memoryCanonicalByPath.get(item.filePath);
-  if (canonical?.metadata.userSelected || canonical?.sync.timingSource === 'manually_verified') {
+  if (item.userProtected) {
     return 4;
   }
   if (
@@ -77,45 +144,36 @@ function compareIndexItemsForDedup(a: LocalLyricsIndexItem, b: LocalLyricsIndexI
   return (b.updatedAt || '').localeCompare(a.updatedAt || '');
 }
 
-function deduplicateLibraryIndex(items: LocalLyricsIndexItem[]): {
-  kept: LocalLyricsIndexItem[];
-  removed: LocalLyricsIndexItem[];
-} {
-  const exportsOnly: LocalLyricsIndexItem[] = [];
-  const libraryItems: LocalLyricsIndexItem[] = [];
-  for (const item of items) {
-    if (item.category === 'Exports') exportsOnly.push(item);
-    else libraryItems.push(item);
+// Suppress duplicate rows only. Even exact legacy duplicates remain on disk.
+// Unknown language is never a safe reason to hide a second document.
+function visibleLibraryItems(): LocalLyricsIndexItem[] {
+  if (visibleIndex) return visibleIndex;
+  const groups = new Map<string, LocalLyricsIndexItem[]>();
+  const kept: LocalLyricsIndexItem[] = [];
+  for (const item of [...memoryIndexByPath.values()].sort(compareIndexItemsForDedup)) {
+    const lang = normalizeLanguageCode(item.language);
+    if (item.category !== 'Exports' && lang !== 'und') {
+      const key = lang + ':' + recordingTitle(item.title);
+      const group = groups.get(key) ?? [];
+      if (group.some(other => sameRecording(other, item))) continue;
+      group.push(item);
+      groups.set(key, group);
+    }
+    kept.push(item);
   }
-  if (libraryItems.length <= 1) {
-    return {kept: items, removed: []};
-  }
+  visibleIndex = kept;
+  return kept;
+}
 
-  const sorted = [...libraryItems].sort(compareIndexItemsForDedup);
-  const keptLibrary: LocalLyricsIndexItem[] = [];
-  const removed: LocalLyricsIndexItem[] = [];
-  const keptByLang = new Map<string, LocalLyricsIndexItem[]>();
-
-  for (const item of sorted) {
-    const lang = getLibraryItemEffectiveLanguage(item);
-    const sameLangKeepers = keptByLang.get(lang) ?? [];
-    const duplicateOf = sameLangKeepers.find(
-      keeper =>
-        itemMatchesTrack(keeper, item.artist, item.title, item.album) ||
-        itemMatchesTrack(item, keeper.artist, keeper.title, keeper.album),
-    );
-    if (duplicateOf) {
-      removed.push(item);
-    } else {
-      keptLibrary.push(item);
-      keptByLang.set(lang, [...sameLangKeepers, item]);
+function candidatesFor(artist: string, title: string, album?: string, durationMs?: number) {
+  const found: LocalLyricsIndexItem[] = [];
+  for (const path of pathsByTitle.get(recordingTitle(title)) ?? []) {
+    const item = memoryIndexByPath.get(path);
+    if (item && item.category !== 'Exports' && sameRecording(item, {artist, title, album, durationMs})) {
+      found.push(item);
     }
   }
-
-  return {
-    kept: [...keptLibrary, ...exportsOnly],
-    removed,
-  };
+  return found;
 }
 
 function rankLoadedMatches(
@@ -154,40 +212,8 @@ function sortLoadedMatches(
   });
 }
 
-function itemMatchesTrack(
-  item: LocalLyricsIndexItem,
-  artist: string,
-  title: string,
-  album?: string,
-  durationMs?: number,
-): boolean {
-  if (item.category === 'Exports') return false;
-  const normArtist = normalizeForMatching(artist);
-  const normTitle = normalizeForMatching(title);
-  if (
-    normalizeForMatching(item.title) === normTitle &&
-    normalizeForMatching(item.artist) === normArtist
-  ) {
-    return true;
-  }
-  return doesLyricsMatchActiveSession(
-    {title, artist, album, durationMs},
-    item.title,
-    item.artist,
-    item.album,
-  );
-}
-
 export const lyricsLocalStorageService = {
-  async warmCache(): Promise<void> {
-    const items = await this.listAll().catch(() => []);
-    for (const item of items) {
-      if (item.category === 'Exports') continue;
-      if (!memoryCanonicalByPath.has(item.filePath)) {
-        await this.loadDocument(item.filePath).catch(() => null);
-      }
-    }
-  },
+  warmCache: ensureIndex,
 
   findAllCachedForTrackSync(
     artist: string,
@@ -195,25 +221,12 @@ export const lyricsLocalStorageService = {
     album?: string,
     durationMs?: number,
     preferredLanguage?: string,
-    trackContext?: TrackMatchContext | null,
   ): LibraryTrackMatch[] {
-    if (memoryIndexByPath.size === 0 || memoryCanonicalByPath.size === 0) return [];
     const matches: LibraryTrackMatch[] = [];
-    for (const item of memoryIndexByPath.values()) {
-      const directMatch = itemMatchesTrack(item, artist, title, album, durationMs);
-      const contextMatch =
-        !directMatch &&
-        Boolean(trackContext?.title?.trim() && trackContext?.artist?.trim()) &&
-        itemMatchesTrack(
-          item,
-          trackContext!.artist!,
-          trackContext!.title!,
-          trackContext?.album ?? undefined,
-          trackContext?.durationMs ?? undefined,
-        );
-      if (!directMatch && !contextMatch) continue;
+    for (const item of candidatesFor(artist, title, album, durationMs)) {
       const canonical = memoryCanonicalByPath.get(item.filePath);
-      if (!canonical || !canonical.tracks[0]?.lines?.length) continue;
+      // Never treat a partially cached set of languages as the full track.
+      if (!canonical?.tracks[0]?.lines?.length) return [];
       matches.push({
         indexItem: item,
         canonical,
@@ -229,7 +242,6 @@ export const lyricsLocalStorageService = {
     album?: string,
     durationMs?: number,
     preferredLanguage?: string,
-    trackContext?: TrackMatchContext | null,
   ): LibraryTrackMatch | null {
     const all = this.findAllCachedForTrackSync(
       artist,
@@ -237,7 +249,6 @@ export const lyricsLocalStorageService = {
       album,
       durationMs,
       preferredLanguage,
-      trackContext,
     );
     return all.length > 0 ? all[0]! : null;
   },
@@ -247,6 +258,7 @@ export const lyricsLocalStorageService = {
     category: 'Downloads' | 'Created' | 'Exports' = 'Downloads',
     customFilename: string | null = null,
   ): Promise<LocalLyricsFileResult> {
+    await ensureIndex();
     const val = validateCanonicalDocument(doc);
     const toSave: CanonicalLyricsDocument = {
       ...doc,
@@ -266,8 +278,10 @@ export const lyricsLocalStorageService = {
       customFilename,
       JSON.stringify(toSave, null, 2),
     );
-    memoryCanonicalByPath.set(res.filePath, toSave);
-    memoryIndexByPath.set(res.filePath, {
+    indexItem({
+      durationMs: toSave.metadata.durationMs,
+      userProtected: isUserProtectedLibraryCanonical(toSave, category),
+      sourceFilePath: memoryIndexByPath.get(res.filePath)?.sourceFilePath,
       documentId: toSave.documentId,
       filePath: res.filePath,
       category,
@@ -289,6 +303,7 @@ export const lyricsLocalStorageService = {
         toSave.sync.timingSource === 'provider',
       updatedAt: toSave.metadata.updatedAt,
     });
+    rememberDocument(res.filePath, toSave);
     return res;
   },
 
@@ -299,13 +314,17 @@ export const lyricsLocalStorageService = {
     sourceFilename: string,
     rawContent: string,
   ): Promise<LocalLyricsFileResult> {
-    return LyrqNative.saveSourceFile(
+    const source = await LyrqNative.saveSourceFile(
       category,
       artist,
       title,
       sourceFilename,
       rawContent,
     );
+    const path = source.filePath.replace(/\.[^./]+$/, '.json');
+    const item = memoryIndexByPath.get(path);
+    if (item) item.sourceFilePath = source.filePath;
+    return source;
   },
 
   async exists(
@@ -318,31 +337,8 @@ export const lyricsLocalStorageService = {
   },
 
   async listAll(): Promise<LocalLyricsIndexItem[]> {
-    const items = await LyrqNative.listLocalLyrics();
-    const mapped = items.map(it => ({
-      ...it,
-      syncStatus: it.syncStatus as LocalLyricsIndexItem['syncStatus'],
-    }));
-    const {kept, removed} = deduplicateLibraryIndex(mapped);
-
-    for (const dup of removed) {
-      memoryIndexByPath.delete(dup.filePath);
-      memoryCanonicalByPath.delete(dup.filePath);
-      await LyrqNative.deleteLyricsJson(dup.filePath).catch(() => false);
-      lyricsHistoryService.removeDownloadEntry(dup.filePath);
-    }
-
-    const validPaths = new Set(kept.map(i => i.filePath));
-    for (const k of memoryIndexByPath.keys()) {
-      if (!validPaths.has(k)) {
-        memoryIndexByPath.delete(k);
-        memoryCanonicalByPath.delete(k);
-      }
-    }
-    for (const it of kept) {
-      memoryIndexByPath.set(it.filePath, it);
-    }
-    return kept;
+    await ensureIndex();
+    return [...visibleLibraryItems()];
   },
 
   async findAllForTrack(
@@ -351,30 +347,13 @@ export const lyricsLocalStorageService = {
     album?: string,
     durationMs?: number,
     preferredLanguage?: string,
-    trackContext?: TrackMatchContext | null,
   ): Promise<LibraryTrackMatch[]> {
-    const all = await this.listAll().catch(() => []);
-    if (all.length === 0) return [];
-
-    const candidates = all.filter(item => {
-      if (itemMatchesTrack(item, artist, title, album, durationMs)) return true;
-      if (trackContext?.title?.trim() && trackContext?.artist?.trim()) {
-        return itemMatchesTrack(
-          item,
-          trackContext.artist,
-          trackContext.title,
-          trackContext.album ?? undefined,
-          trackContext.durationMs ?? undefined,
-        );
-      }
-      return false;
-    });
-    if (candidates.length === 0) return [];
-
+    await ensureIndex();
+    const candidates = candidatesFor(artist, title, album, durationMs);
     const loadedMatches: LibraryTrackMatch[] = [];
     for (const item of candidates) {
       try {
-        const canonical = await this.loadDocument(item.filePath);
+        const canonical = memoryCanonicalByPath.get(item.filePath) ?? await this.loadDocument(item.filePath);
         if (!canonical || !canonical.tracks[0]?.lines?.length) continue;
         loadedMatches.push({
           indexItem: item,
@@ -388,76 +367,66 @@ export const lyricsLocalStorageService = {
     return sortLoadedMatches(loadedMatches, preferredLanguage);
   },
 
-  async deleteReplacedPaths(paths: string[], keepFilePath: string): Promise<void> {
-    const seen = new Set<string>();
-    for (const oldPath of paths) {
-      if (!oldPath || oldPath === keepFilePath || seen.has(oldPath)) continue;
-      seen.add(oldPath);
-      await this.deleteDocument(oldPath).catch(() => false);
-      lyricsHistoryService.removeDownloadEntry(oldPath);
-    }
-  },
-
   async saveUniqueForTrackLanguage(
     doc: CanonicalLyricsDocument,
     category: 'Downloads' | 'Created' = 'Downloads',
+    options: {customFilename?: string | null; existingFilePath?: string | null} = {},
+  ): Promise<LocalLyricsFileResult> {
+    return withLibraryWrite(() => this.saveVariant(doc, category, options));
+  },
+
+  // Caller holds the write queue through the optional raw-source write.
+  async saveVariant(
+    doc: CanonicalLyricsDocument,
+    category: 'Downloads' | 'Created',
     options: {
       customFilename?: string | null;
       existingFilePath?: string | null;
-      trackContext?: TrackMatchContext | null;
-    } = {},
-  ): Promise<LocalLyricsFileResult> {
-    const plainLyrics = doc.tracks[0]?.lines.map(l => l.text).join('\n');
+      protectManual?: boolean;
+    },
+  ): Promise<LocalLyricsFileResult & {preserved?: LibraryTrackMatch}> {
+    const {artist, title, album, durationMs} = doc.metadata;
     const lang = getEffectiveDocumentLanguage({
       language: doc.metadata.language,
-      plainLyrics,
+      plainLyrics: doc.tracks[0]?.lines.map(l => l.text).join('\n'),
     });
-    const normalizedDoc: CanonicalLyricsDocument = {
-      ...doc,
-      metadata: {
-        ...doc.metadata,
-        language: lang,
-      },
-    };
-    const existingMatches = await this.findAllForTrack(
-      normalizedDoc.metadata.artist,
-      normalizedDoc.metadata.title,
-      normalizedDoc.metadata.album,
-      normalizedDoc.metadata.durationMs,
-      lang,
-      options.trackContext,
-    ).catch(() => []);
-    const sameLangMatches = existingMatches.filter(
-      m => getLibraryItemEffectiveLanguage(m.indexItem, m.canonical) === lang,
+    const matches = await this.findAllForTrack(artist, title, album, durationMs, lang);
+    const sameLang = matches.filter(m =>
+      sameRecording(m.canonical.metadata, doc.metadata) &&
+      getLibraryItemEffectiveLanguage(m.indexItem, m.canonical) === lang,
     );
-
-    let customFilename =
-      options.customFilename ??
-      (options.existingFilePath
-        ? options.existingFilePath.split(/[\\/]/).pop() ?? null
-        : null);
-    if (!customFilename) {
-      if (sameLangMatches.length > 0) {
-        customFilename = sameLangMatches[0]!.indexItem.filename;
-      } else if (existingMatches.length > 0) {
-        const cleanStem =
-          normalizedDoc.metadata.title
-            .trim()
-            .replace(/[\\/:*?"<>|]/g, '_')
-            .replace(/\s+/g, ' ')
-            .slice(0, 64) || 'Untitled';
-        customFilename = `${cleanStem}_${lang.toUpperCase()}.json`;
-      }
+    const protectedMatch = sameLang.find(m => m.userProtected);
+    if (options.protectManual && protectedMatch) {
+      const {filePath, filename} = protectedMatch.indexItem;
+      return {filePath, filename, category: protectedMatch.indexItem.category, preserved: protectedMatch};
     }
 
-    const saved = await this.saveDocument(normalizedDoc, category, customFilename);
-    await this.deleteReplacedPaths(
-      [
-        ...sameLangMatches.map(m => m.indexItem.filePath),
-        ...(options.existingFilePath ? [options.existingFilePath] : []),
-      ],
-      saved.filePath,
+    // A stale input path is a hint only. Authorize replacement against the
+    // actual recording and language, and never sweep other legacy files.
+    const explicit = sameLang.find(m => m.indexItem.filePath === options.existingFilePath);
+    const first = sameLang[0];
+    // Missing album/duration can match multiple distinct recordings. In
+    // that case allocate a fresh name unless the editor supplied a valid path.
+    const ambiguous = first && sameLang.some(m => !sameRecording(m.indexItem, first.indexItem));
+    const previous = (explicit ?? (ambiguous ? undefined : first))?.indexItem;
+    const stem = title.trim().replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').slice(0, 64) || 'Untitled';
+    const suffix = lang.toUpperCase().replace(/[^A-Z0-9]/g, '') || 'UND';
+    let name = options.customFilename ?? previous?.filename ??
+      (matches.length ? stem + '_' + suffix + '.json' : null);
+    const reuse = previous && previous.category === category && previous.artist === artist &&
+      name === previous.filename;
+    if (!reuse) {
+      let n = 1;
+      while (await this.exists(category, artist, title, name)) {
+        name = stem + '_' + suffix + '_' + n++ + '.json';
+      }
+    }
+    const saved = await this.saveDocument(
+      {...doc, metadata: {...doc.metadata, language: lang}}, category, name,
     );
+    if (previous && previous.filePath !== saved.filePath && await removeIndexedFile(previous.filePath)) {
+      lyricsHistoryService.removeDownloadEntry(previous.filePath);
+    }
     return saved;
   },
 
@@ -481,35 +450,49 @@ export const lyricsLocalStorageService = {
   },
 
   async loadDocument(filePath: string): Promise<CanonicalLyricsDocument | null> {
-    const raw = await LyrqNative.readLyricsJson(filePath);
-    if (!raw) return null;
-    const parsed = parseCanonicalLyricsJson(raw);
-    memoryCanonicalByPath.set(filePath, parsed);
-    return parsed;
+    const item = memoryIndexByPath.get(filePath);
+    const pending = item && pendingReads.get(item);
+    if (pending) return pending;
+    const read = LyrqNative.readLyricsJson(filePath).then(raw => {
+      // The file may have been replaced, renamed or deleted during the read.
+      if (item && memoryIndexByPath.get(filePath) !== item) return null;
+      if (!raw) return null;
+      const parsed = parseCanonicalLyricsJson(raw);
+      if (item) rememberDocument(filePath, parsed);
+      return parsed;
+    });
+    if (item) pendingReads.set(item, read);
+    try {
+      return await read;
+    } finally {
+      if (item) pendingReads.delete(item);
+    }
   },
 
   async deleteDocument(filePath: string): Promise<boolean> {
-    memoryIndexByPath.delete(filePath);
-    memoryCanonicalByPath.delete(filePath);
-    return LyrqNative.deleteLyricsJson(filePath);
+    return withLibraryWrite(async () => {
+      await ensureIndex();
+      return removeIndexedFile(filePath);
+    });
   },
 
   async renameDocument(filePath: string, newFilename: string): Promise<LocalLyricsFileResult | null> {
-    const res = await LyrqNative.renameLyricsJson(filePath, newFilename);
-    if (res) {
-      const prevIdx = memoryIndexByPath.get(filePath);
-      const prevCan = memoryCanonicalByPath.get(filePath);
-      memoryIndexByPath.delete(filePath);
-      memoryCanonicalByPath.delete(filePath);
-      if (prevIdx) {
-        memoryIndexByPath.set(res.filePath, {
-          ...prevIdx,
-          filePath: res.filePath,
-          filename: res.filename,
-        });
+    return withLibraryWrite(async () => {
+      await ensureIndex();
+      const res = await LyrqNative.renameLyricsJson(filePath, newFilename);
+      if (res) {
+        const prev = memoryIndexByPath.get(filePath);
+        const canonical = memoryCanonicalByPath.get(filePath);
+        forgetItem(filePath);
+        if (prev) {
+          const sourceFilePath = prev.sourceFilePath
+            ? res.filePath.replace(/\.json$/i, '.' + prev.sourceFilePath.split('.').pop())
+            : null;
+          indexItem({...prev, filePath: res.filePath, filename: res.filename, sourceFilePath});
+          if (canonical) rememberDocument(res.filePath, canonical);
+        }
       }
-      if (prevCan) memoryCanonicalByPath.set(res.filePath, prevCan);
-    }
-    return res;
+      return res;
+    });
   },
 };

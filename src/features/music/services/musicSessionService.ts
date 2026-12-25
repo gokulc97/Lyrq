@@ -63,23 +63,22 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
   }
 
   const unsubMusic = LyrqNative.onMusicSessionChanged(session => {
-    const prev = useMusicStore.getState().session;
+    const {session: prev, trackRevision} = useMusicStore.getState();
     if (!session && prev?.sessionId === PREVIEW_ID) return;
-    if (prev?.sessionId === PREVIEW_ID) useLyricsStore.getState().clear();
     useMusicStore.getState().setSession(session);
+    const trackChanged = useMusicStore.getState().trackRevision !== trackRevision;
+    if (trackChanged && prev) useLyricsStore.getState().clear();
 
     if (!session || (!session.title && !session.artist)) {
       return;
     }
 
     const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
-    const prevKey = prev ? `${prev.artist.trim().toLowerCase()}::${prev.title.trim().toLowerCase()}` : '';
-    const nextKey = `${session.artist.trim().toLowerCase()}::${session.title.trim().toLowerCase()}`;
     const stabilizedPosMs = useMusicStore.getState().interpolatedPositionMs;
 
     useLyricsStore.getState().updatePosition(stabilizedPosMs + lyricsSyncOffsetMs, lyricsDisplayMode);
 
-    if (prevKey !== nextKey) {
+    if (trackChanged) {
       triggerAutoLyricsIfEnabled(session);
     }
   });

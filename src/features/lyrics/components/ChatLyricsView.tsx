@@ -1,6 +1,6 @@
 import {isInterlude, showInterlude} from '../synchronization/interlude';
 import {WavingDots} from './WavingDots';
-import {coloredLyricText, lyricInks} from './LyricColors';
+import {coloredLyricText, lyricInks, lyricTextOn} from './LyricColors';
 import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {
   FlatList,
@@ -60,7 +60,6 @@ import {
   ChatBubbleDescriptor,
   formatChatDayTimeStamp,
   formatMusicSourceLabel,
-  formatPlaybackMmSs,
   getRevealedSyllableCount,
   getRevealedWordCount,
   MUSIC_CARD_PALETTES,
@@ -179,7 +178,6 @@ const ChatAnimatedSyllable: React.FC<{
   fontFamily?: string;
   textColor: string;
   activeTextColor: string;
-  glowColor: string;
 }> = React.memo(
   ({
     syllable,
@@ -191,7 +189,6 @@ const ChatAnimatedSyllable: React.FC<{
     fontFamily,
     textColor,
     activeTextColor,
-    glowColor,
   }) => {
     const reveal = useSharedValue(isSettledInitial ? 1 : 0);
     const sylDurMs = Math.max(65, syllable.endTimeMs - syllable.startTimeMs);
@@ -261,8 +258,8 @@ const ChatAnimatedWord: React.FC<{
   fontSize: number;
   fontFamily?: string;
   textColor: string;
+  inkBackground: string;
   activeTextColor: string;
-  glowColor: string;
 }> = React.memo(
   ({
     lineIndex,
@@ -275,10 +272,10 @@ const ChatAnimatedWord: React.FC<{
     fontSize,
     fontFamily,
     textColor,
+    inkBackground,
     activeTextColor,
-    glowColor,
   }) => {
-    const inks = useMemo(() => lyricInks(word.text), [word.text]);
+    const inks = useMemo(() => lyricInks(word.text, inkBackground), [word.text, inkBackground]);
     const startSettled = displayMode === 'line';
     const reveal = useSharedValue(startSettled ? 1 : 0);
 
@@ -353,7 +350,6 @@ const ChatAnimatedWord: React.FC<{
                 fontFamily={fontFamily}
                 textColor={textColor}
                 activeTextColor={activeTextColor}
-                glowColor={glowColor}
               />
             );
           })}
@@ -400,7 +396,8 @@ const ChatSettledBubbleBody: React.FC<{
   fontSize: number;
   fontFamily?: string;
   textColor: string;
-}> = React.memo(({line, fontSize, fontFamily, textColor}) => {
+  inkBackground: string;
+}> = React.memo(({line, fontSize, fontFamily, textColor, inkBackground}) => {
   const lineHeight = Math.round(fontSize * 1.28);
   return (
     <Text
@@ -414,7 +411,7 @@ const ChatSettledBubbleBody: React.FC<{
           fontWeight: '600',
         },
       ]}>
-      {coloredLyricText(line.text)}
+      {lyricTextOn(line.text, inkBackground)}
     </Text>
   );
 });
@@ -429,8 +426,8 @@ const ChatActiveBubbleBody: React.FC<{
   fontSize: number;
   fontFamily?: string;
   textColor: string;
+  inkBackground: string;
   activeHighlightColor: string;
-  glowColor: string;
   fallbackSyncState?: ActiveSyncState;
   onTokenReveal?: () => void;
 }> = React.memo(
@@ -440,15 +437,14 @@ const ChatActiveBubbleBody: React.FC<{
     fontSize,
     fontFamily,
     textColor,
+    inkBackground,
     activeHighlightColor,
-    glowColor,
     fallbackSyncState,
     onTokenReveal,
   }) => {
     const session = useMusicStore(s => s.session);
     const storeLastPositionMs = useLyricsStore(s => session ? 0 : s.lastPositionMs);
     const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
-    const customFonts = useSettingsStore(s => s.customFonts);
     const [boundaryTick, setBoundaryTick] = useState(0);
     const lastRevealedTokenCountRef = useRef(-1);
 
@@ -597,8 +593,8 @@ const ChatActiveBubbleBody: React.FC<{
                 fontSize={fontSize}
                 fontFamily={fontFamily}
                 textColor={textColor}
+                inkBackground={inkBackground}
                 activeTextColor={activeHighlightColor}
-                glowColor={glowColor}
               />
             );
           })}
@@ -653,7 +649,6 @@ const ChatBubbleRow: React.FC<{
   syncLevelLabel: string;
   isPlayingTrack: boolean;
   activeTextColor: string;
-  glowColor: string;
   sessionStartEpochMs: number;
   fallbackSyncState?: ActiveSyncState;
 }> = React.memo(
@@ -679,7 +674,6 @@ const ChatBubbleRow: React.FC<{
     syncLevelLabel,
     isPlayingTrack,
     activeTextColor,
-    glowColor,
     sessionStartEpochMs,
     fallbackSyncState,
   }) => {
@@ -772,6 +766,9 @@ const ChatBubbleRow: React.FC<{
       ? '#E5E5EA'
       : '#262629';
 
+    const inkBackground = isMusicCard
+      ? MUSIC_CARD_PALETTES[descriptor.musicPaletteIndex % MUSIC_CARD_PALETTES.length]!.gradientTop
+      : bubbleBg;
     const settledTextColor =
       isOutgoing ||
       isMusicCard ||
@@ -830,8 +827,8 @@ const ChatBubbleRow: React.FC<{
         fontSize={isRichCard || isMusicCard ? fontSize + 1 : fontSize}
         fontFamily={fontFamily}
         textColor={settledTextColor}
+        inkBackground={inkBackground}
         activeHighlightColor={activeHighlightColor}
-        glowColor={glowColor}
         fallbackSyncState={fallbackSyncState}
         onTokenReveal={triggerWordBounce}
       />
@@ -841,6 +838,7 @@ const ChatBubbleRow: React.FC<{
         fontSize={isRichCard || isMusicCard ? fontSize + 1 : fontSize}
         fontFamily={fontFamily}
         textColor={settledTextColor}
+        inkBackground={inkBackground}
       />
     );
 
@@ -1352,8 +1350,8 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
 
     const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
     const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-    const [lineAdvanceTick, setLineAdvanceTick] = useState(0);
-    const sessionStartEpochMs = useMemo(() => Date.now(), [document]);
+    const [lineWakeMs, setLineWakeMs] = useState(0);
+    const sessionStartEpochMs = useMemo(() => document ? Date.now() : 0, [document]);
     const dayTimeHeader = useMemo(
       () => formatChatDayTimeStamp(sessionStartEpochMs),
       [sessionStartEpochMs],
@@ -1381,10 +1379,10 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         playbackSpeed: sessionSpeed,
         updatedAt: sessionUpdatedAt,
         syncOffsetMs: lyricsSyncOffsetMs,
-      });
+      }, Math.max(lineWakeMs, Date.now()));
       return computeSyncState(activeDoc, pos).lineIndex;
     }, [
-      lineAdvanceTick,
+      lineWakeMs,
       activeDoc,
       syncStateProp,
       sessionPackage,
@@ -1427,7 +1425,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         16,
         Math.round((nextLine.startTimeMs - nowPos) / (sessionSpeed || 1)) + 8,
       );
-      const t = setTimeout(() => setLineAdvanceTick(v => v + 1), waitMs);
+      const t = setTimeout(() => setLineWakeMs(Date.now()), waitMs);
       return () => clearTimeout(t);
     }, [
       sessionIsPlaying,
@@ -1556,7 +1554,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
             syncLevelLabel={`${syncLevelLabel} SYNC`}
             isPlayingTrack={sessionIsPlaying}
             activeTextColor={resolvedColors.activeColor}
-            glowColor={resolvedColors.glowColor}
             sessionStartEpochMs={sessionStartEpochMs}
             fallbackSyncState={isActive ? syncStateProp : undefined}
           />
@@ -1584,7 +1581,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         syncLevelLabel,
         sessionIsPlaying,
         resolvedColors.activeColor,
-        resolvedColors.glowColor,
         sessionStartEpochMs,
         syncStateProp,
       ],

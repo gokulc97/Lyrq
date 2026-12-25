@@ -260,11 +260,13 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val isFocused = prefs.lockscreenPresentation == "active_word"
         val isMinimal = prefs.lockscreenPresentation == "minimal_centered"
 
-        fun neighbor(text: String?) = LyricInk.style(text?.takeUnless { it == "•••" } ?: "")
-        prevLineView.text = if (isFocused || isMinimal) "" else neighbor(snapshot.previousLine)
-        activeLineView.text = LyricInk.style(snapshot.activeLine)
-        nextLineView.text = if (isFocused) "" else neighbor(snapshot.nextLine)
-        nextLine2View.text = if (isFocused || isMinimal) "" else neighbor(snapshot.nextLine2)
+        fun neighbor(text: String?) = text?.takeUnless { it == "•••" } ?: ""
+        val lines = listOf(
+            if (isFocused || isMinimal) "" else neighbor(snapshot.previousLine),
+            snapshot.activeLine,
+            if (isFocused) "" else neighbor(snapshot.nextLine),
+            if (isFocused || isMinimal) "" else neighbor(snapshot.nextLine2)
+        )
 
         val chat = prefs.lockscreenPresentation == "chat_messages"
         val poster = prefs.lockscreenPresentation == "poster"
@@ -275,6 +277,13 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         listOf(prevLineView, activeLineView, nextLineView, nextLine2View).forEachIndexed { index, view ->
             val active = index == 1
             val outgoing = snapshot.allLines.getOrNull(firstIndex + index - 1)?.outgoing ?: (index % 2 == 0)
+            val inkBackground = when {
+                chat -> LyricStyle.bubbleColor(outgoing)
+                poster && active -> secondaryColor
+                prefs.lockscreenBackgroundMode == "solid_color" -> primaryColor
+                else -> Color.rgb(16, 17, 20)
+            }
+            view.text = LyricInk.style(lines[index], inkBackground)
             val params = view.layoutParams as LinearLayout.LayoutParams
             params.width = if (chat) LinearLayout.LayoutParams.WRAP_CONTENT else LinearLayout.LayoutParams.MATCH_PARENT
             params.gravity = if (chat && outgoing) Gravity.RIGHT else Gravity.LEFT

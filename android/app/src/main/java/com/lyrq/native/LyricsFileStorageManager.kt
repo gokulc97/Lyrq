@@ -1,6 +1,7 @@
 package com.lyrq.native
 
 import android.content.Context
+import android.util.AtomicFile
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
@@ -13,7 +14,7 @@ class LyricsFileStorageManager(private val context: Context) {
 
     private fun sanitizeName(name: String, fallback: String): String {
         val cleaned = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ")
-        return if (cleaned.isBlank()) fallback else cleaned.take(80)
+        return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") fallback else cleaned.take(80)
     }
 
     private fun resolveTargetFile(
@@ -27,14 +28,16 @@ class LyricsFileStorageManager(private val context: Context) {
             else -> "Downloads"
         }
         val safeArtist = sanitizeName(artist, "Unknown Artist")
-        val rawName = customFilename?.takeIf { it.isNotBlank() } ?: sanitizeName(songTitle, "Untitled")
+        val rawName = customFilename?.takeIf { it.isNotBlank() }?.also {
+            require(it == File(it).name && !it.contains('\\')) { "Invalid lyrics file name" }
+        } ?: sanitizeName(songTitle, "Untitled")
         val finalName = if (rawName.endsWith(".json", ignoreCase = true)) rawName else "$rawName.json"
         val folder = File(File(baseDir, safeCat), safeArtist)
         if (!folder.exists()) folder.mkdirs()
         return File(folder, finalName)
     }
 
-    private val sourceExtensions = listOf("lrc", "ttml", "yrc", "yaml", "yml", "txt")
+    private val sourceExtensions = listOf("lrc", "ttml", "yrc", "yaml", "yml", "txt", "source-json")
 
     private fun resolveTargetSourceFile(
         category: String,
@@ -51,35 +54,28 @@ class LyricsFileStorageManager(private val context: Context) {
             .ifBlank { "${sanitizeName(songTitle, "Untitled")}.lrc" }
         val folder = File(File(baseDir, safeCat), safeArtist)
         if (!folder.exists()) folder.mkdirs()
-        val dest = File(folder, cleaned)
-        val stem = dest.nameWithoutExtension
-        folder.listFiles()?.forEach { sibling ->
-            if (
-                sibling.isFile &&
-                sibling.absolutePath != dest.absolutePath &&
-                sibling.nameWithoutExtension == stem &&
-                !sibling.name.endsWith(".json", ignoreCase = true) &&
-                sourceExtensions.contains(sibling.extension.lowercase())
-            ) {
-                try {
-                    sibling.delete()
-                } catch (_: Exception) {
-                }
-            }
-        }
-        return dest
+        require(sourceExtensions.contains(File(cleaned).extension.lowercase())) { "Invalid source format" }
+        return File(folder, cleaned)
     }
 
+    // A suffix such as "_EN" belongs to another JSON document. Checking
+    // exact paths also avoids listing the entire artist folder per song.
     private fun findCompanionSourceFiles(jsonFile: File): List<File> {
         val parent = jsonFile.parentFile ?: return emptyList()
-        val stem = jsonFile.nameWithoutExtension
-        val prefix = "${stem}_"
-        return parent.listFiles()?.filter { sibling ->
-            sibling.isFile &&
-                !sibling.name.endsWith(".json", ignoreCase = true) &&
-                sourceExtensions.contains(sibling.extension.lowercase()) &&
-                (sibling.nameWithoutExtension == stem || sibling.nameWithoutExtension.startsWith(prefix))
-        } ?: emptyList()
+        return sourceExtensions.map { File(parent, "${jsonFile.nameWithoutExtension}.$it") }
+            .filter { it.isFile }
+    }
+
+    private fun writeAtomic(file: File, text: String) {
+        val atomic = AtomicFile(file)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(text.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (e: Exception) {
+            atomic.failWrite(stream)
+            throw e
+        }
     }
 
     fun saveLyricsJson(
@@ -90,7 +86,7 @@ class LyricsFileStorageManager(private val context: Context) {
         jsonContent: String
     ): WritableMap {
         val target = resolveTargetFile(category, artist, songTitle, customFilename)
-        target.writeText(jsonContent, Charsets.UTF_8)
+        writeAtomic(target, jsonContent)
         return Arguments.createMap().apply {
             putString("filePath", target.absolutePath)
             putString("filename", target.name)
@@ -106,7 +102,8 @@ class LyricsFileStorageManager(private val context: Context) {
         rawContent: String
     ): WritableMap {
         val target = resolveTargetSourceFile(category, artist, songTitle, sourceFilename)
-        target.writeText(rawContent, Charsets.UTF_8)
+        writeAtomic(target, rawContent)
+        findCompanionSourceFiles(target).filter { it != target }.forEach { it.delete() }
         return Arguments.createMap().apply {
             putString("filePath", target.absolutePath)
             putString("filename", target.name)
@@ -121,12 +118,13 @@ class LyricsFileStorageManager(private val context: Context) {
         customFilename: String?
     ): Boolean {
         val target = resolveTargetFile(category, artist, songTitle, customFilename)
-        return target.exists()
+        return target.exists() || findCompanionSourceFiles(target).isNotEmpty()
     }
 
     fun readLyricsJson(filePath: String): String? {
         val file = File(filePath)
-        if (!file.exists() || !file.canonicalPath.startsWith(baseDir.canonicalPath)) {
+        if (!file.isFile || !file.extension.equals("json", true) ||
+            !file.canonicalPath.startsWith(baseDir.canonicalPath + File.separator)) {
             return null
         }
         return file.readText(Charsets.UTF_8)
@@ -134,40 +132,36 @@ class LyricsFileStorageManager(private val context: Context) {
 
     fun deleteLyricsJson(filePath: String): Boolean {
         val file = File(filePath)
-        if (!file.exists() || !file.canonicalPath.startsWith(baseDir.canonicalPath)) {
+        if (!file.isFile || !file.extension.equals("json", true) ||
+            !file.canonicalPath.startsWith(baseDir.canonicalPath + File.separator)) {
             return false
         }
         val companions = findCompanionSourceFiles(file)
-        val deletedMain = file.delete()
-        companions.forEach { companion ->
-            try {
-                if (companion.canonicalPath.startsWith(baseDir.canonicalPath)) {
-                    companion.delete()
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return deletedMain
+        if (!file.delete()) return false
+        companions.forEach { it.delete() }
+        return true
     }
 
     fun renameLyricsJson(filePath: String, newFilename: String): WritableMap? {
         val file = File(filePath)
-        if (!file.exists() || !file.canonicalPath.startsWith(baseDir.canonicalPath)) {
+        if (!file.isFile || !file.extension.equals("json", true) ||
+            !file.canonicalPath.startsWith(baseDir.canonicalPath + File.separator)) {
             return null
         }
         val companions = findCompanionSourceFiles(file)
         val safeStem = sanitizeName(newFilename.removeSuffix(".json"), "Lyrics")
         val safeName = "$safeStem.json"
         val dest = File(file.parentFile, safeName)
-        if (!file.renameTo(dest)) return null
-        if (companions.size == 1) {
-            val comp = companions.first()
-            val ext = comp.extension
-            if (ext.isNotBlank()) {
-                try {
-                    comp.renameTo(File(file.parentFile, "$safeStem.$ext"))
-                } catch (_: Exception) {
+        if (file != dest) {
+            if (dest.exists() || findCompanionSourceFiles(dest).isNotEmpty()) return null
+            val moved = mutableListOf<Pair<File, File>>()
+            for (src in companions + file) {
+                val next = if (src == file) dest else File(file.parentFile, "$safeStem.${src.extension}")
+                if (!src.renameTo(next)) {
+                    moved.asReversed().forEach { (from, to) -> to.renameTo(from) }
+                    return null
                 }
+                moved.add(src to next)
             }
         }
         return Arguments.createMap().apply {
@@ -206,6 +200,7 @@ class LyricsFileStorageManager(private val context: Context) {
             val status = sync?.optString("status", "not_synchronized") ?: "not_synchronized"
             val timingSource = sync?.optString("timingSource", "none") ?: "none"
             val companionSource = findCompanionSourceFiles(file).firstOrNull()?.absolutePath
+            val sourceType = meta?.optString("sourceType", "downloaded") ?: "downloaded"
 
             Arguments.createMap().apply {
                 putString("documentId", json.optString("documentId", file.nameWithoutExtension))
@@ -215,6 +210,11 @@ class LyricsFileStorageManager(private val context: Context) {
                 putString("title", meta?.optString("title", file.nameWithoutExtension) ?: file.nameWithoutExtension)
                 putString("artist", meta?.optString("artist", file.parentFile?.name ?: "Unknown") ?: "Unknown")
                 putString("album", meta?.optString("album", "") ?: "")
+                putDouble("durationMs", meta?.optDouble("durationMs", 0.0) ?: 0.0)
+                putBoolean("userProtected", category == "Created" ||
+                    sourceType == "created" || sourceType == "imported" ||
+                    meta?.optBoolean("userSelected") == true ||
+                    timingSource == "manually_verified" || (processing?.optInt("manualCorrectionsCount") ?: 0) > 0)
                 putString("provider", meta?.optString("provider", "manual") ?: "manual")
                 putString("syncStatus", status)
                 if (sourceSyncLevel.isNotBlank()) {
@@ -226,7 +226,7 @@ class LyricsFileStorageManager(private val context: Context) {
                 if (sourceTrackId != null) {
                     putString("sourceTrackId", sourceTrackId)
                 }
-                putString("sourceType", meta?.optString("sourceType", "downloaded") ?: "downloaded")
+                putString("sourceType", sourceType)
                 putBoolean("autoDownloaded", meta?.optBoolean("autoDownloaded", false) ?: false)
                 if (companionSource != null) {
                     putString("sourceFilePath", companionSource)

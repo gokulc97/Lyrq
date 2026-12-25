@@ -1,6 +1,6 @@
 import {isInterlude, showInterlude} from '../synchronization/interlude';
 import {WavingDots} from './WavingDots';
-import {coloredLyricText} from './LyricColors';
+import {lyricTextOn} from './LyricColors';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import Animated, {useAnimatedStyle, withTiming} from 'react-native-reanimated';
@@ -58,6 +58,7 @@ interface AnimatedLyricLineProps {
   customFonts: CustomFontEntry[];
   isLightTheme: boolean;
   solidThemeTextColor: string | null;
+  backdrop: string;
   mutedColor: string;
   accentColor: string;
   basePositionMs: number;
@@ -86,6 +87,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   customFonts,
   isLightTheme,
   solidThemeTextColor,
+  backdrop,
   mutedColor,
   accentColor,
   basePositionMs,
@@ -134,6 +136,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
       ? {enabled: true, textColor: solidThemeTextColor}
       : undefined,
   );
+  const inkBackground = poster && isActive ? accentColor : backdrop;
   const paper = solidThemeTextColor ?? '#FFFFFF';
   const resolvedColors = poster
     ? {
@@ -200,6 +203,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
       >
         {isTypographyProgressiveMode ? (
           <KaraokeLineText
+            inkBackground={inkBackground}
             line={line}
             granularity={displayMode}
             fixedLayout={apple}
@@ -237,6 +241,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
               const isActiveWord = isActive && wIdx === syncState.wordIndex;
               return (
                 <SyllableText
+                  inkBackground={inkBackground}
                   key={`${word.id ?? wIdx}-${word.text}`}
                   word={word}
                   isActiveLine={isActive}
@@ -272,19 +277,19 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
               textShadowRadius: enableGlow && isActive ? 9 : 0,
             }}
           >
-            {coloredLyricText(line.text)}
+            {lyricTextOn(line.text, inkBackground)}
           </Text>
         )}
       </Pressable>
       {styleSettings.showRomanized && line.romanized ? (
         <Text style={[styles.subText, {color: poster && isActive ? ink : mutedColor}, apple && {textAlign: align, maxWidth: '91%'}]}>
-          {coloredLyricText(line.romanized)}
+          {lyricTextOn(line.romanized, inkBackground)}
         </Text>
       ) : null}
 
       {styleSettings.showTranslation && line.translation ? (
         <Text style={[styles.subText, {color: poster && isActive ? ink : accentColor}, apple && {textAlign: align, maxWidth: '91%'}]}>
-          {coloredLyricText(line.translation)}
+          {lyricTextOn(line.translation, inkBackground)}
         </Text>
       ) : null}
     </Animated.View>
@@ -305,6 +310,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     prev.presentation !== next.presentation ||
     prev.styleSettings !== next.styleSettings ||
     prev.isLightTheme !== next.isLightTheme ||
+    prev.backdrop !== next.backdrop ||
     prev.solidThemeTextColor !== next.solidThemeTextColor ||
     prev.accentColor !== next.accentColor
   ) {
@@ -621,6 +627,7 @@ const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
           customFonts={customFonts}
           isLightTheme={isLightTheme}
           solidThemeTextColor={solidThemeTextColor}
+          backdrop={visualEffectType === 'solid_color' ? theme.background : '#101114'}
           mutedColor={theme.textMuted}
           accentColor={theme.accent}
           basePositionMs={basePositionMs}

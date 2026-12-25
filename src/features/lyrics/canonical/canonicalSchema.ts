@@ -155,6 +155,8 @@ export interface CanonicalLyricsDocument {
 }
 
 export interface LocalLyricsIndexItem {
+  durationMs?: number;
+  userProtected?: boolean;
   documentId: string;
   filePath: string;
   category: 'Downloads' | 'Created' | 'Exports';

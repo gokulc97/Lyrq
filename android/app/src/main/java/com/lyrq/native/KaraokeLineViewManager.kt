@@ -122,6 +122,10 @@ class KaraokeLineViewManager : BaseViewManager<KaraokeLineView, KaraokeLineShado
             if (arr.size() > 3) arr.getString(3) else null,
             Color.argb(145, 255, 255, 255)
         )
-        view.setThemeColors(active, completed, upcoming, glow)
+        val background = KaraokeTextLayoutHelper.parseColorCompat(
+            if (arr.size() > 4) arr.getString(4) else null,
+            Color.BLACK
+        )
+        view.setThemeColors(active, completed, upcoming, glow, background)
     }
 }
