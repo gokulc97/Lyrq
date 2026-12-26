@@ -258,7 +258,7 @@ class FloatingLyricsOverlayService : Service() {
         pulse.visibility = if (gap == null) View.GONE else View.VISIBLE
         activeView.visibility = if (gap == null) View.VISIBLE else View.GONE
         if (gap != null) {
-            pulse.setBreakWindow(gap.start, gap.end, prefs.presentation == "chat_messages")
+            pulse.setBreakWindow(gap.start, gap.end, prefs.presentation == "chat_messages" || prefs.presentation == "chat_motion")
             pulse.setBreakColor(mainText)
         }
         activeView.text = LyricInk.style(snapshot.activeLine, inkBackground)

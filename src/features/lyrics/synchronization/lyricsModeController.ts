@@ -38,6 +38,7 @@ const FULLSCREEN_STYLE_LABELS: Record<LyricsPresentationStyle, string> = {
   fullscreen_immersive: 'IMMERSIVE',
   active_word: 'FOCUS',
   chat_messages: 'CHAT',
+  chat_motion: 'CHAT MOTION',
 };
 
 export function getFullScreenStyleLabel(current: LyricsPresentationStyle): string {

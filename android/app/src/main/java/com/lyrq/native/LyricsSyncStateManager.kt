@@ -205,7 +205,7 @@ object LyricsSyncStateManager {
 
             val duration = session?.durationMs?.takeIf { it > 0L } ?: docDuration
             val style = if (lockscreen) prefs.lockscreenPresentation else prefs.presentation
-            val chat = style == "chat_messages"
+            val chat = style == "chat_messages" || style == "chat_motion"
             if (timelineDuration != duration || timelineMinimum != prefs.musicGapMinimumMs) {
                 gapTimeline = null
                 chatTimeline = null

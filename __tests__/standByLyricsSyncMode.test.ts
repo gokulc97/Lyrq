@@ -161,7 +161,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     useMusicStore.getState().setSession(null);
     useLyricsStore.getState().setDocument(document, 'word');
     useLyricsStore.getState().updatePosition(6000, 'word');
-    for (const presentation of ['chat_messages', 'active_word', 'poster', 'apple_music',
+    for (const presentation of ['chat_messages', 'chat_motion', 'active_word', 'poster', 'apple_music',
       'fullscreen_immersive', 'minimal_centered'] as const) {
       let tree: renderer.ReactTestRenderer;
       act(() => {
@@ -170,7 +170,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         }));
       });
       try {
-        const chat = presentation === 'chat_messages';
+        const chat = presentation === 'chat_messages' || presentation === 'chat_motion';
         const has = (id: string) => tree!.root.findAllByProps({testID: id}).length > 0;
         expect(has('music-pulse')).toBe(!chat);
         expect(has('chat-typing-indicator')).toBe(chat);
@@ -1485,6 +1485,9 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         .find(n => n.props.testID === 'studio-mode-chat_messages');
       expect(chatModeBtn).toBeTruthy();
       expect(studioTree!.root.findByProps({testID: 'studio-mode-orbit'})).toBeTruthy();
+      act(() => studioTree!.root.findByProps({testID: 'studio-mode-chat_motion'}).props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_motion');
+      expect(useSettingsStore.getState().surfaces.lockscreen.presentation).toBe('chat_motion');
       act(() => chatModeBtn!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
     } finally {

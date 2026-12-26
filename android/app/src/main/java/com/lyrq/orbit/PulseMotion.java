@@ -1,13 +1,13 @@
 package com.lyrq.orbit;
 
 /** Playback-time curves shared by live canvases and the compact surfaces. */
-final class PulseMotion {
+public final class PulseMotion {
     private static float ease(float t) {
         t = Math.max(0f, Math.min(t, 1f));
         return t * t * (3f - 2f * t);
     }
 
-    static float visibility(long now, long start, long end) {
+    public static float visibility(long now, long start, long end) {
         if (now <= start || now >= end) return 0;
         float span = end - start;
         return ease((now - start) / Math.min(480f, span * 0.36f))

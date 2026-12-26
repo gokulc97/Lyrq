@@ -83,6 +83,11 @@ const PRESENTATION_MODES: Array<{
     label: 'Chat',
     desc: 'Lyrics arrive as messages. Chat bubbles also appear on your lock screen, widget and notification.',
   },
+  {
+    id: 'chat_motion',
+    label: 'Chat Motion',
+    desc: 'Lyrics arrive as animated replies, voice notes, maps, payment, cash and gradient cards. Choose Line, Word or Syllable.',
+  },
 ];
 
 const ACTIVE_COLOR_SWATCHES = ['#FFFFFF', '#FF5E7E', '#5EEAD4', '#38BDF8', '#F59E0B', '#A78BFA'];

@@ -25,6 +25,7 @@ import {isPlaybackAdvancing} from '../synchronization/lyricsPlaybackSynchronizer
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {ActiveWordSpotlightView} from './ActiveWordSpotlightView';
 import {ChatLyricsView} from './ChatLyricsView';
+import {ChatMotionView, hasChatMotionRenderer} from './ChatMotionView';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
 import {appleLyricAnchor, appleLyricSides} from './appleLyricsLayout';
@@ -346,9 +347,14 @@ function InstrumentalTrack({document, chat}: {document: LyricsDocument; chat: bo
 
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (props) => {
   if (!props.isLoading && props.document?.isInstrumental && !props.document.lines.length) {
-    return <InstrumentalTrack document={props.document} chat={props.presentation === 'chat_messages'} />;
+    return <InstrumentalTrack document={props.document} chat={props.presentation === 'chat_messages' || props.presentation === 'chat_motion'} />;
   }
-  if (isCanvasPresentation(props.presentation) && props.document && !props.isLoading) {
+  if (props.presentation === 'chat_motion' && hasChatMotionRenderer && !props.isLoading &&
+      props.document?.lines.length && props.document.syncLevel !== 'plain') {
+    return <ChatMotionView document={props.document} displayMode={props.displayMode ?? 'word'}
+      styleSettings={props.styleSettings} />;
+  }
+  if (props.presentation !== 'chat_motion' && isCanvasPresentation(props.presentation) && props.document && !props.isLoading) {
     const mode = props.displayMode ?? 'word';
     const track = props.presentation === 'orbit' ? orbitCues : fisheyeCues;
     const cues = track(props.document, mode);
@@ -359,7 +365,8 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = (pr
     // Untimed lyrics remain readable and manually scrollable.
     return <OrbitFallback {...props} />;
   }
-  if (props.presentation === 'chat_messages') {
+  // Keep the scrollable Chat reader for plain lyrics and builds without the native canvas.
+  if (props.presentation === 'chat_messages' || props.presentation === 'chat_motion') {
     return (
       <ChatLyricsView
         document={props.document}

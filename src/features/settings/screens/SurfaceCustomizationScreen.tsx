@@ -55,6 +55,7 @@ const LOCKSCREEN_STYLES: Array<{id: LyricsPresentationStyle; label: string}> = [
   {id: 'active_word', label: 'Focus Line'},
   {id: 'fullscreen_immersive', label: 'Immersive'},
   {id: 'chat_messages', label: 'Chat Style'},
+  {id: 'chat_motion', label: 'Chat Motion'},
 ];
 
 const SYNC_LEVELS: Array<{id: SyncPreferenceMode; label: string}> = [

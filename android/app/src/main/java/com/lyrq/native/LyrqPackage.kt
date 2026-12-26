@@ -12,6 +12,6 @@ class LyrqPackage : ReactPackage {
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
         KaraokeTextLayoutHelper.init(reactContext)
-        return listOf(KaraokeLineViewManager(), OrbitViewManager())
+        return listOf(KaraokeLineViewManager(), OrbitViewManager(), ChatMotionViewManager())
     }
 }

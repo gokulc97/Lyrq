@@ -161,6 +161,8 @@ it('migrates retired style IDs and keeps current colors ahead of old overrides',
   expect(restorePresentation('classic_karaoke')).toBe('apple_music');
   expect(restorePresentation('floating')).toBe('apple_music');
   expect(restorePresentation('fisheye_visual')).toBe('fisheye_visual');
+  expect(restorePresentation('chat_motion')).toBe('chat_motion');
+  expect(restorePresentation('chat_messages')).toBe('chat_messages');
   expect(restorePresentation(undefined)).toBe('poster');
   const saved = {
     fontSize: 32, inactiveOpacity: 0.36, backgroundOpacity: 0.8,

@@ -18,9 +18,11 @@ function packTiming(line: LyricLine, mode: 'word' | 'syllable'): number[] {
   return packed;
 }
 
-export function nativeLyricsLines(doc: LyricsDocument) {
-  const bubbles = buildChatConversation(doc);
-  const sides = appleLyricSides(doc.lines);
+// The foreground canvas and the background surfaces share exactly the same
+// resolved ranges. Never regenerate a track on a playback tick or mode switch.
+const cachedLines = new WeakMap<LyricsDocument, ReturnType<typeof resolveTimedLines>>();
+
+function resolveTimedLines(doc: LyricsDocument) {
   const resolved = doc.syncLevel === 'plain' ? undefined
     : resolveLyricsHierarchyForDisplay(doc, 'syllable').resolvedDoc;
   return doc.lines.map((line, i) => {
@@ -29,14 +31,30 @@ export function nativeLyricsLines(doc: LyricsDocument) {
     const source = resolved?.lines[i];
     const timed = !silent && source && source.text.trim() === text ? {...source, text} : undefined;
     return {
-      outgoing: bubbles[i]?.side === 'right',
-      appleRight: sides[i] === 'right',
       text,
       startMs: line.startTimeMs,
       endMs: line.endTimeMs,
-      translation: line.translation ?? null,
       wordTiming: timed ? packTiming(timed, 'word') : undefined,
       syllableTiming: timed ? packTiming(timed, 'syllable') : undefined,
     };
   });
+}
+
+export function timedLyricsLines(doc: LyricsDocument) {
+  const cached = cachedLines.get(doc);
+  if (cached) return cached;
+  const lines = resolveTimedLines(doc);
+  cachedLines.set(doc, lines);
+  return lines;
+}
+
+export function nativeLyricsLines(doc: LyricsDocument) {
+  const bubbles = buildChatConversation(doc);
+  const sides = appleLyricSides(doc.lines);
+  return timedLyricsLines(doc).map((row, i) => ({
+    ...row,
+    outgoing: bubbles[i]?.side === 'right',
+    appleRight: sides[i] === 'right',
+    translation: doc.lines[i]?.translation ?? null,
+  }));
 }

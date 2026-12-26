@@ -74,7 +74,7 @@ object LyricsBitmapRenderer {
         val reserveControl = widget && !header
         val contentWidth = width - pad * 2 - if (reserveControl) 90 else 0
         val start = snapshot.activeLineIndex.coerceAtLeast(0)
-        val chat = prefs.presentation == "chat_messages"
+        val chat = prefs.presentation == "chat_messages" || prefs.presentation == "chat_motion"
         val poster = prefs.presentation == "poster"
         val symbols = if (prefs.presentation == "fisheye_visual") SymbolArt() else null
         val size = if (widget) prefs.widgetFontSize * 2.35f else prefs.notificationFontSize * 2f

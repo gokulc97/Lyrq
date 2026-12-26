@@ -41,7 +41,7 @@ Lyrq checks the current playback position when synced lyrics arrive from the Lib
 - **Non-Mutating Hierarchy Resolver (`resolveLyricsHierarchyForDisplay`)**: WeakMap-cached on-demand expansion that leaves source provider timestamps untouched while synthetically estimating missing child segments via Largest-Remainder integer-millisecond allocation (`allocateProportionalTimings`), visually flagging whether the active sync level is **source-native/verified** or **estimated**.
 - **Native 60fps Android Sweep (`KaraokeLineView` + `FixedLyricsSweep`)**: Hardware-synchronized `Choreographer` rendering with shaped `StaticLayout` text, fixed-baseline gradient wipes (`phonemeTimes` support so ligatures and Indic scripts like Tamil stay intact with zero reflow), and smooth quadratic release fades.
 
-### 9 Presentation Modes
+### 10 Presentation Modes
 Switchable inside the app (and mirrored across lock screen / surface styles):
 1. **Poster (`poster`)** — Default editorial mode highlighting active verses inside a bold accent band with verse ordinals, beat bars, and tap-to-seek verses.
 2. **Apple Music Inspired (`apple_music`)** — Alternating left/right singer & background-vocal alignment (`appleLyricSides`), pre-scroll lookahead, and smooth gradient word sweeps.
@@ -53,10 +53,13 @@ Switchable inside the app (and mirrored across lock screen / surface styles):
 
 8. **Fisheye (`fisheye`)** — A tilted strip marks the sung word or line. It magnifies as it rolls through the center and shrinks as it leaves. Syllable mode pulses the whole word at each syllable onset.
 9. **Fisheye Visual (`fisheye_visual`)** — The same motion with an icon beside matching words. In Line mode one icon represents the line. All 141 icons have English and Tamil keywords in `LyricSymbol.java`. Matching works offline. After an icon appears, the next two lyric words cannot reuse it, even if they match another keyword for the same icon. Unmatched words stay text-only.
+10. **Chat Motion (`chat_motion`)** uses a compact stack of voice notes, map previews, payment confirmations, blue replies, cash cards and pastel cards. Each card reserves the full lyric’s width before revealing its line, words or syllables. The maps are illustrations and the payment controls are decorative. They use song metadata and never request location or payment access.
+
+Choose **Chat Motion** in the style picker or Animation Studio. The player and lock screen animate from the playback clock. Plain lyrics open in the scrollable Chat reader. Widgets and notifications use compact chat bubbles. The original **Chat** remains a separate choice.
 
 Both Fisheye styles use the app font and the existing player background. The player and lock screen animate timed lyrics. Widgets and notifications show a still highlight at each line change. Untimed lyrics remain scrollable in the player.
 
-During instrumental breaks longer than four seconds, a seven-bar music wave rises slowly and pulls back faster. Choose a cutoff from 1 to 10 seconds in **Lyrics Settings → Instrumental Breaks**. Consecutive ♪ markers count as one break. Chat shows a typing bubble for every break, regardless of this setting, and leaves it out of the message history. Widgets and notifications show a still frame.
+During instrumental breaks longer than four seconds, a seven-bar music wave rises slowly and pulls back faster. Choose a cutoff from 1 to 10 seconds in **Lyrics Settings → Instrumental Breaks**. Consecutive ♪ markers count as one break. Chat and Chat Motion show a typing bubble for every break and leave it out of the message history. Widgets and notifications show a still frame.
 
 English and Tamil color words use the shared palette in `android/app/src/main/assets/lyric_colors.json`. Matching preserves word and syllable offsets. A light or dark shadow keeps each color visible on contrasting backgrounds.
 

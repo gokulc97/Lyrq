@@ -7,6 +7,7 @@ export const LYRICS_PRESENTATIONS = [
   'fullscreen_immersive',
   'active_word',
   'chat_messages',
+  'chat_motion',
   'poster',
 ] as const;
 
@@ -14,10 +15,10 @@ export type LyricsPresentationStyle = (typeof LYRICS_PRESENTATIONS)[number];
 
 export type LyricsDisplayMode = 'line' | 'word' | 'syllable' | 'phoneme';
 
-export type CanvasPresentation = 'orbit' | 'fisheye' | 'fisheye_visual';
+export type CanvasPresentation = 'orbit' | 'fisheye' | 'fisheye_visual' | 'chat_motion';
 
 export function isCanvasPresentation(style: LyricsPresentationStyle): style is CanvasPresentation {
-  return style === 'orbit' || style === 'fisheye' || style === 'fisheye_visual';
+  return style === 'orbit' || style === 'fisheye' || style === 'fisheye_visual' || style === 'chat_motion';
 }
 
 export type SyncPreferenceMode = 'auto_best' | LyricsDisplayMode;

@@ -25,6 +25,7 @@ import com.lyrq.MainActivity
 import com.lyrq.R
 import com.lyrq.orbit.OrbitTimeline.Cue
 import com.lyrq.orbit.OrbitView
+import com.lyrq.motion.ChatMotionView
 import com.lyrq.orbit.LyricInk
 
 /**
@@ -48,6 +49,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
     private lateinit var nextLineView: TextView
     private lateinit var nextLine2View: TextView
     private lateinit var orbit: OrbitView
+    private lateinit var motionChat: ChatMotionView
     private lateinit var linesContainer: View
     private lateinit var playPauseBtn: ImageButton
     private lateinit var prevBtn: ImageButton
@@ -94,6 +96,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         nextLineView = findViewById(R.id.lockscreen_next_line)
         nextLine2View = findViewById(R.id.lockscreen_next_line_2)
         orbit = findViewById(R.id.lockscreen_orbit)
+        motionChat = findViewById(R.id.lockscreen_chat_motion)
         linesContainer = findViewById(R.id.lockscreen_lines)
         playPauseBtn = findViewById(R.id.lockscreen_play_btn)
         prevBtn = findViewById(R.id.lockscreen_prev_btn)
@@ -162,10 +165,26 @@ class LockscreenLyricsActivity : AppCompatActivity() {
         val style = prefs.lockscreenPresentation
         val canvasLyrics = (style == "orbit" || style == "fisheye" || style == "fisheye_visual") &&
             snapshot.orbitWords.isNotEmpty()
-        val showCanvas = canvasLyrics || snapshot.interlude
+        val animatedChat = style == "chat_motion" && snapshot.allLines.isNotEmpty() && snapshot.syncLevel != "plain"
+        val showCanvas = animatedChat || canvasLyrics || snapshot.interlude
         val speed = if (!showCanvas && snapshot.isPlaying) session?.playbackSpeed ?: 1f else 0f
         activeLineView.sync(snapshot.positionMs, speed)
-        if (showCanvas) {
+        if (animatedChat) {
+            if (previous?.allLines !== snapshot.allLines || lastPrefs?.lockscreenPresentation != style) {
+                motionChat.setTrack(snapshot.motionTrack())
+            }
+            if (lastPrefs != prefs || previous?.allLines !== snapshot.allLines || previous?.durationMs != snapshot.durationMs) {
+                motionChat.setArtist(snapshot.artist)
+                motionChat.setSubtitle(session?.album?.takeIf { it.isNotBlank() } ?: snapshot.title)
+                motionChat.setDurationMs(snapshot.durationMs)
+                motionChat.setMode(prefs.displayMode)
+                motionChat.setFontSize(prefs.lockscreenFontSize.coerceIn(16f, 40f))
+                motionChat.setTypeface(KaraokeTextLayoutHelper.buildTypeface(prefs.orbitFontFamily))
+            }
+            motionChat.setPlayback(snapshot.positionMs.toDouble(), session?.updatedAt ?: 0L,
+                snapshot.isPlaying && session?.playbackState != "buffering" && (session?.playbackSpeed ?: 0f) > 0f,
+                session?.playbackSpeed?.toDouble() ?: 1.0)
+        } else if (showCanvas) {
             // A seek within one line must also update the word animation.
             if (previous?.allLines !== snapshot.allLines || lastPrefs != prefs ||
                 previous?.durationMs != snapshot.durationMs ||
@@ -190,19 +209,21 @@ class LockscreenLyricsActivity : AppCompatActivity() {
                 session?.playbackSpeed?.toDouble() ?: 1.0)
         }
         if (previous != null && lastPrefs == prefs && previous.allLines === snapshot.allLines &&
-            previous.interlude == snapshot.interlude &&
+            previous.durationMs == snapshot.durationMs && previous.interlude == snapshot.interlude &&
             previous.activeLineIndex == snapshot.activeLineIndex && previous.isPlaying == snapshot.isPlaying &&
             previous.title == snapshot.title && previous.artist == snapshot.artist) return
         lastPrefs = prefs
         lastSnapshot = snapshot
-        orbit.visibility = if (showCanvas) View.VISIBLE else View.GONE
+        motionChat.visibility = if (animatedChat) View.VISIBLE else View.GONE
+        orbit.visibility = if (showCanvas && !animatedChat) View.VISIBLE else View.GONE
         linesContainer.visibility = if (showCanvas) View.GONE else View.VISIBLE
 
         val primaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.primaryColor, Color.parseColor("#09090E"))
         val secondaryColor = KaraokeTextLayoutHelper.parseColorCompat(prefs.secondaryColor, Color.parseColor("#FF5E7E"))
         if (showCanvas) {
-            orbit.setDarkText(prefs.lockscreenBackgroundMode == "solid_color" &&
-                ColorUtils.calculateLuminance(primaryColor) > 0.42)
+            val dark = prefs.lockscreenBackgroundMode == "solid_color" &&
+                ColorUtils.calculateLuminance(primaryColor) > 0.42
+            if (animatedChat) motionChat.setDarkText(dark) else orbit.setDarkText(dark)
         }
         val artAccent = KaraokeTextLayoutHelper.parseColorCompat(
             session?.artworkAccentColor ?: session?.artworkSecondaryColor,
@@ -275,7 +296,7 @@ class LockscreenLyricsActivity : AppCompatActivity() {
             if (isFocused || isMinimal) "" else snapshot.nextLine2.orEmpty()
         )
 
-        val chat = prefs.lockscreenPresentation == "chat_messages"
+        val chat = style == "chat_messages" || style == "chat_motion"
         val poster = prefs.lockscreenPresentation == "poster"
         val density = resources.displayMetrics.density
         val inset = (14 * density).toInt()

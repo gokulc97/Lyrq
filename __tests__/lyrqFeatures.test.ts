@@ -604,6 +604,8 @@ describe('Lyrq Color Pairs, Custom Fonts, Surfaces & Sync Auto-Selection', () =>
       expect(homeTree!.root.findByProps({testID: 'home-style-orbit'})).toBeTruthy();
       expect(homeTree!.root.findByProps({testID: 'home-style-fisheye'})).toBeTruthy();
       expect(homeTree!.root.findByProps({testID: 'home-style-fisheye_visual'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-style-chat_messages'})).toBeTruthy();
+      expect(homeTree!.root.findByProps({testID: 'home-style-chat_motion'})).toBeTruthy();
       expect(overlay.props.pointerEvents).toBe('auto');
       act(() => {
         jest.advanceTimersByTime(2999);

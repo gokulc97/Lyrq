@@ -49,7 +49,7 @@ export function useMusicGap(doc: LyricsDocument | null, mode: 'line' | 'word' | 
   return useLyricsStore(s => findMusicGap(gaps, s.lastPositionMs));
 }
 
-function useCanvasPlayback() {
+export function useCanvasPlayback() {
   const session = useMusicStore(s => s.session);
   const offset = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const position = useLyricsStore(s => session ? 0 : s.lastPositionMs);
